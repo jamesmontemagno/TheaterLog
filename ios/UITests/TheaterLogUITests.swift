@@ -36,10 +36,24 @@ import XCTest
         let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "log-movie-")).firstMatch
         XCTAssertTrue(movie.waitForExistence(timeout: 5))
         movie.tap()
+        let locationMode = app.segmentedControls["viewingLocationMode"]
+        XCTAssertTrue(locationMode.waitForExistence(timeout: 5))
+        let location = app.textFields["visitLocation"]
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertEqual(location.value as? String, "Cinema")
+        locationMode.buttons["At home"].tap()
+        XCTAssertFalse(location.isEnabled)
+        XCTAssertEqual(location.value as? String, "Home")
+        locationMode.buttons["At cinema"].tap()
+        XCTAssertTrue(location.isEnabled)
+        XCTAssertEqual(location.value as? String, "Cinema")
+        locationMode.buttons["At home"].tap()
         app.buttons["reaction-amazing"].tap()
         app.buttons["saveVisit"].tap()
         app.tabBars.buttons["Diary"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-")).firstMatch.waitForExistence(timeout: 5))
+        let demoEntry = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-")).firstMatch
+        XCTAssertTrue(demoEntry.waitForExistence(timeout: 5))
+        XCTAssertTrue(demoEntry.label.contains("Home"))
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Reset demo data"].waitForExistence(timeout: 5))

@@ -6,7 +6,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
-- Log repeat theater visits with optional reactions, half-star ratings, reviews, date, and manually entered theater location.
+- Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
@@ -83,7 +83,7 @@ Use an HTTPS development endpoint reachable from the simulator/device. The shipp
 
 Set `AppConfiguration.demoMode` to `true` in `ios/App/DemoMode.swift`, then rebuild and launch. The flag defaults to `false`; keep it disabled for production builds.
 
-Demo mode skips onboarding and opens a sample circle with movies, friends, ratings, reviews, theater locations, and repeat visits. Discover searches only the sample catalog. Logging, editing, deleting, private/shared visits, and movie statistics work locally without Azure, TMDB credentials, or connectivity. Artwork uses the app's built-in placeholders, so no images need downloading.
+Demo mode skips onboarding and opens a sample circle with movies, friends, ratings, reviews, theater locations, and repeat visits. Discover searches only the sample catalog. Logging, editing, deleting, private/shared visits, and movie statistics work locally without Azure, TMDB credentials, or connectivity. Sample poster and backdrop paths are included locally; artwork loads from TMDB over HTTPS and falls back to built-in placeholders when unavailable. An internet connection is needed to fetch artwork that is not already cached.
 
 The demo uses a separate **in-memory SwiftData store** and never reads or writes Keychain credentials or the real diary. Changes reset on each launch; **Settings → Reset demo data** also restores the samples. Group administration, identity recovery/deletion, and server sync are disabled. A persistent banner identifies demo mode. Turn the flag off and rebuild to return to the normal app.
 
@@ -151,7 +151,7 @@ The initial service bounds groups to 20 members and pages to 100 items. Movie st
 - Recovery restores **server-synced** data, not unsynced edits on a lost phone. It revokes the previous device credential and rotates the recovery code.
 - Save the recovery code somewhere private. Losing both it and the device credential means losing access; there is no email-based reset.
 - An owner must transfer ownership or delete the group before leaving/deleting their identity.
-- Theater locations are optional text, not precise location tracking.
+- Viewing location is a home/cinema choice with an optional cinema name; the app does not track precise location.
 
 ## Deploy to Azure
 

@@ -120,16 +120,20 @@ struct LogVisitView: View {
     @State private var seenDate = Date.now
     @State private var review = ""
     @State private var location = ""
+    @State private var atHome = false
     @State private var sharing = true
     @State private var savingError: String?
 
     init(movie: Movie, editing: Viewing? = nil) {
         self.movie = movie; self.editing = editing
+        let editingLocation = editing?.location
+        let startsAtHome = Self.isHomeLocation(editingLocation)
         _reaction = State(initialValue: editing?.reaction)
         _rating = State(initialValue: editing?.ratingHalfStars ?? 0)
         _seenDate = State(initialValue: editing?.seenDate ?? .now)
         _review = State(initialValue: editing?.review ?? "")
-        _location = State(initialValue: editing?.location ?? "")
+        _location = State(initialValue: startsAtHome ? "Cinema" : editingLocation ?? (editing == nil ? "Cinema" : ""))
+        _atHome = State(initialValue: startsAtHome)
         _sharing = State(initialValue: editing == nil || editing?.groupId != nil)
     }
     var body: some View {
@@ -172,9 +176,20 @@ struct LogVisitView: View {
                         }
                     }
                     DatePicker("Seen on", selection: $seenDate, in: ...Date.now, displayedComponents: .date)
-                    TextField("Cinema or location", text: $location).textInputAutocapitalization(.words)
+                    Picker("Watched at", selection: $atHome) {
+                        Text("At home").tag(true)
+                        Text("At cinema").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("viewingLocationMode")
+                    TextField("Cinema or venue", text: Binding(
+                        get: { atHome ? "Home" : location },
+                        set: { if !atHome { location = $0 } }
+                    ))
+                        .textInputAutocapitalization(.words)
+                        .disabled(atHome)
                         .accessibilityIdentifier("visitLocation")
-                    if !model.recentLocations.isEmpty {
+                    if !atHome && !model.recentLocations.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack {
                                 ForEach(model.recentLocations, id: \.self) { place in
@@ -198,7 +213,7 @@ struct LogVisitView: View {
                 }
                 if let savingError { Section { Text(savingError).foregroundStyle(.red) } }
             }
-            .navigationTitle(editing == nil ? "Log a visit" : "Edit visit").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(editing == nil ? "Log a movie viewing" : "Edit movie viewing").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -212,12 +227,18 @@ struct LogVisitView: View {
     private func save() {
         var entry = editing ?? Viewing(movieId: movie.id)
         entry.reaction = reaction; entry.ratingHalfStars = rating == 0 ? nil : rating
-        entry.seenDate = seenDate; entry.review = review.nilIfEmpty; entry.location = location.nilIfEmpty
+        entry.seenDate = seenDate; entry.review = review.nilIfEmpty
+        entry.location = atHome ? "Home" : location.nilIfEmpty
         entry.groupId = sharing ? model.group?.id : nil
         entry.membershipId = sharing ? model.group?.membershipId : nil
         entry.updatedAt = .now
         do { try model.save(entry, movie: movie); dismiss() }
         catch { savingError = error.localizedDescription }
+    }
+
+    private static func isHomeLocation(_ location: String?) -> Bool {
+        guard let location else { return false }
+        return ["home", "at home"].contains(location.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 }
 

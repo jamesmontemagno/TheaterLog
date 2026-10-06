@@ -102,7 +102,7 @@ struct SearchView: View {
                 }.padding(20)
             }
             .background(Color.cinemaBlack)
-            .navigationTitle(loggingMode ? "Log a visit" : "Discover")
+            .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .sheet(item: $loggingMovie) { LogVisitView(movie: $0) }
@@ -178,7 +178,7 @@ struct MovieDetailView: View {
                 }
                 VStack(alignment: .leading, spacing: 24) {
                     Button { log = true } label: {
-                        Label("Log a cinema visit", systemImage: "ticket.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        Label("Log a movie viewing", systemImage: "ticket.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
                     }.buttonStyle(.glassProminent).accessibilityIdentifier("logVisit")
                     if !displayed.overview.isEmpty { Text(displayed.overview).foregroundStyle(.secondary).lineSpacing(5) }
                     let own = model.liveEntries.filter { $0.movieId == movie.id }

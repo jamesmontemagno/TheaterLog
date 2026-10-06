@@ -2,16 +2,18 @@ import Foundation
 import Testing
 @testable import TheaterLogCore
 
-@Suite("Offline demo catalog")
+@Suite("Demo catalog")
 struct DemoCatalogTests {
     private let now = Date(timeIntervalSince1970: 1_780_000_000)
 
-    @Test func catalogIsLocalAndHasDemoRoster() {
+    @Test func catalogIncludesArtworkAndDemoRoster() {
         #expect((6...8).contains(DemoCatalog.movies.count))
         #expect(Set(DemoCatalog.movies.map(\.id)).count == DemoCatalog.movies.count)
-        #expect(DemoCatalog.movies.allSatisfy {
-            !$0.overview.isEmpty && $0.posterPath == nil && $0.backdropPath == nil && $0.artworkURL() == nil
-        })
+        let allMoviesHaveArtwork = DemoCatalog.movies.allSatisfy {
+            !$0.overview.isEmpty && $0.posterPath != nil && $0.backdropPath != nil
+                && $0.artworkURL() != nil && $0.artworkURL(backdrop: true) != nil
+        }
+        #expect(allMoviesHaveArtwork)
         #expect(DemoCatalog.group.name == "Movie Night Crew")
         #expect(DemoCatalog.group.joinCode?.contains("DEMO") == true)
         #expect(DemoCatalog.group.members.count == 4)

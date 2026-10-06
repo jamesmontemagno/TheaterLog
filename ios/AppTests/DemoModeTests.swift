@@ -16,7 +16,8 @@ struct DemoModeTests {
         #expect(!model.liveEntries.isEmpty)
         #expect(model.pending.isEmpty)
         #expect(model.errorMessage == nil)
-        #expect(model.store.container.configurations.allSatisfy(\.isStoredInMemoryOnly))
+        let configurationsAreInMemoryOnly = model.store.container.configurations.allSatisfy { $0.isStoredInMemoryOnly }
+        #expect(configurationsAreInMemoryOnly)
 
         let count = model.liveEntries.count
         await model.start()
@@ -34,13 +35,14 @@ struct DemoModeTests {
         await model.start()
         let movie = try #require(DemoCatalog.movies.first)
         var viewing = Viewing(movieId: movie.id, ratingHalfStars: 9, reaction: .amazing,
-                              review: "A demo visit", location: "Sample Cinema",
+                              review: "A demo visit", location: "Home",
                               groupId: DemoCatalog.group.id, membershipId: DemoCatalog.group.membershipId)
         try model.save(viewing, movie: movie)
         #expect(model.feed.contains { $0.id == viewing.id && $0.review == viewing.review })
         let stats = try #require(try await model.stats(for: movie))
         #expect(stats.seen.contains { $0.identityId == DemoCatalog.identityId })
         #expect(model.pending.isEmpty)
+        #expect(!model.recentLocations.contains { $0.lowercased() == "home" })
 
         viewing.review = "Edited demo visit"
         try model.save(viewing, movie: movie)

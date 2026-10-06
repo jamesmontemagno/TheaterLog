@@ -27,7 +27,10 @@ import TheaterLogCore
     var conflicts: [Mutation] { pending.filter { $0.status != .queued } }
     var recentLocations: [String] {
         var seen = Set<String>()
-        return liveEntries.compactMap(\.location).filter { seen.insert($0).inserted }.prefix(6).map { $0 }
+        return liveEntries.compactMap(\.location).filter { location in
+            let normalized = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !["home", "at home"].contains(normalized.lowercased()) && seen.insert(normalized).inserted
+        }.prefix(6).map { $0 }
     }
 
     @ObservationIgnored private let monitor = NWPathMonitor()

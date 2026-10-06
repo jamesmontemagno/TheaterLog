@@ -36,6 +36,31 @@ struct PersistenceTests {
         #expect(pending.filter { $0.entryId == first.id }.count == 2)
     }
 
+    @Test func committedDraftAndPreparedMutationSurviveContextReload() throws {
+        let store = try LocalStore(inMemory: true)
+        let visit = Viewing(movieId: 42, review: "Durable draft")
+        try store.saveDraft(visit, movie: Movie(id: 42, title: "Film"))
+        let queued = try #require(store.pending().first)
+        var mutation = try queued.value()
+        mutation.prepare(serverVersion: nil)
+        mutation.retry()
+        try queued.set(mutation)
+        try store.context.save()
+
+        let reloaded = ModelContext(store.container)
+        reloaded.autosaveEnabled = false
+        let entries = try reloaded.fetch(FetchDescriptor<LocalEntry>())
+        let pending = try reloaded.fetch(FetchDescriptor<PendingWrite>())
+        #expect(entries.count == 1)
+        #expect(pending.count == 1)
+        #expect(try entries[0].value().review == "Durable draft")
+        let restored = try pending[0].value()
+        #expect(restored.id == mutation.id)
+        #expect(restored.prepared)
+        #expect(restored.attempts == 1)
+        #expect(try Wire.encoder().encode(restored.write) == Wire.encoder().encode(mutation.write))
+    }
+
     @Test func identityResetClearsEveryPrivateTableAndCursor() throws {
         let store = try LocalStore(inMemory: true)
         store.state.identityId = "old"
@@ -83,6 +108,71 @@ struct PersistenceTests {
         #expect(model.pending.first?.status == .blocked)
         #expect(model.liveEntries.first?.groupId == nil)
         #expect(await transport.paths() == ["/api/v1/groups/circle/shares", "/api/v1/me"])
+    }
+
+    @Test func cachedFeedOrdersByNewestActivityNotViewingDate() throws {
+        let store = try LocalStore(inMemory: true)
+        let group = try Wire.decoder().decode(Group.self, from: Data(#"{"id":"g","name":"Circle","ownerId":"me","joinCode":null,"membershipId":"m","members":[]}"#.utf8))
+        for (id, seen, updated) in [
+            ("a", "2025-01-01", "2026-03-01"),
+            ("b", "2026-02-01", "2026-02-01"),
+            ("c", "2024-01-01", "2026-03-01")
+        ] {
+            let json = """
+            {"id":"\(id)","identityId":"me","displayName":"Me","movie":{"id":1,"title":"Film","overview":""},
+             "seenDate":"\(seen)T00:00:00Z","updatedAt":"\(updated)T00:00:00Z"}
+            """
+            let item = try Wire.decoder().decode(FeedItem.self, from: Data(json.utf8))
+            store.context.insert(try CachedFeed(item: item, group: group))
+        }
+        try store.context.save()
+        #expect(try store.feed().map(\.id) == ["c", "a", "b"])
+    }
+
+    @Test func metadataPruningPreservesDiaryAndPendingTitles() throws {
+        let store = try LocalStore(inMemory: true)
+        try store.saveDraft(Viewing(movieId: 1), movie: Movie(id: 1, title: "My diary film"))
+        var pendingDelete = Viewing(movieId: 2)
+        pendingDelete.deleted = true
+        try store.saveDraft(pendingDelete, movie: Movie(id: 2, title: "Pending change"), deleting: true)
+        for id in 3...7 { try store.cache(Movie(id: id, title: "Search result \(id)")) }
+        try store.pruneMetadata(limit: 2)
+        try store.context.save()
+        let ids = Set(try store.movies().map(\.id))
+        #expect(ids.contains(1))
+        #expect(ids.contains(2))
+        #expect(ids.count == 4)
+    }
+
+    @Test func successfulRemovalClearsFeedEvenWhenRosterRefreshFails() async throws {
+        let store = try LocalStore(inMemory: true)
+        let group = try Wire.decoder().decode(Group.self, from: Data(#"{"id":"g","name":"Circle","ownerId":"owner","joinCode":null,"membershipId":"m","members":[{"identityId":"owner","displayName":"Owner"},{"identityId":"removed","displayName":"Removed"}]}"#.utf8))
+        let item = try Wire.decoder().decode(FeedItem.self, from: Data(#"{"id":"visit","identityId":"removed","displayName":"Removed","movie":{"id":1,"title":"Film","overview":""},"seenDate":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}"#.utf8))
+        store.state.identityId = "owner"
+        try store.setGroup(group)
+        store.context.insert(try CachedFeed(item: item, group: group))
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: RemovalTransport())
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isAuthenticated = true
+        try model.reload()
+        #expect(model.feed.count == 1)
+        await model.removeMember(group.members[1])
+        #expect(model.feed.isEmpty)
+        #expect(try store.feed().isEmpty)
+        #expect(model.group?.members.map(\.identityId) == ["owner"])
+        #expect(model.errorMessage != nil)
+    }
+}
+
+private actor RemovalTransport: HTTPTransport {
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        if request.httpMethod == "DELETE" {
+            return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: nil, headerFields: nil)!)
+        }
+        let data = Data(#"{"code":"unavailable","message":"Roster refresh unavailable"}"#.utf8)
+        return (data, HTTPURLResponse(url: url, statusCode: 503, httpVersion: nil, headerFields: nil)!)
     }
 }
 

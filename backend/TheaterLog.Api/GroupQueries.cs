@@ -21,7 +21,8 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         var page = candidates.Where(c => fresh.Members.Any(m => m.IdentityId == c.Member.IdentityId && m.MembershipId == c.Member.MembershipId))
             .OrderBy(c => DiaryService.ActivityKey(c.Member.IdentityId, c.Viewing), StringComparer.Ordinal).Take(limit + 1).ToArray();
         var items = new List<FeedItem>();
-        foreach (var item in page.Take(limit)) items.Add(await Map(item.Member, item.Viewing));
+        var metadata = new Dictionary<int, Movie>();
+        foreach (var item in page.Take(limit)) items.Add(await Map(item.Member, item.Viewing, metadata));
         return new(items, page.Length > limit ? Cursor.Encode("feed:" + groupId,
             DiaryService.ActivityKey(page[limit - 1].Member.IdentityId, page[limit - 1].Viewing)) : null);
     }
@@ -48,13 +49,23 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         var seenMembers = seen.Where(Live).Select(m => new Member(m.IdentityId, m.DisplayName)).ToArray();
         var values = ratings.Where(r => Live(r.Member)).Select(r => r.Rating / 2.0).ToArray();
         var items = new List<FeedItem>();
+        var metadata = new Dictionary<int, Movie>();
         foreach (var item in reviews.Where(r => Live(r.Member)).OrderByDescending(r => r.Viewing.UpdatedAt).ThenBy(r => r.Viewing.Id).Take(100))
-            items.Add(await Map(item.Member, item.Viewing));
+            items.Add(await Map(item.Member, item.Viewing, metadata));
         return new(values.Length == 0 ? null : values.Average(), seenMembers,
             fresh.Members.Where(m => seenMembers.All(s => s.IdentityId != m.IdentityId)).Select(m => new Member(m.IdentityId, m.DisplayName)).ToArray(), items);
     }
 
-    private async Task<FeedItem> Map(Membership member, Viewing viewing) => new(viewing.Id, member.IdentityId, member.DisplayName,
-        await movies.Get(viewing.MovieId), viewing.SeenDate, viewing.RatingHalfStars, viewing.Reaction, viewing.Review,
-        viewing.Location, viewing.UpdatedAt);
+    private async Task<FeedItem> Map(Membership member, Viewing viewing, Dictionary<int, Movie> metadata)
+    {
+        if (!metadata.TryGetValue(viewing.MovieId, out var movie))
+        {
+            try { movie = await movies.Get(viewing.MovieId); }
+            catch (ApiException e) when (e.Status is 404 or 429 or 503)
+            { movie = new Movie(viewing.MovieId, "Movie unavailable", "", null, null, null); }
+            metadata[viewing.MovieId] = movie;
+        }
+        return new(viewing.Id, member.IdentityId, member.DisplayName, movie, viewing.SeenDate,
+            viewing.RatingHalfStars, viewing.Reaction, viewing.Review, viewing.Location, viewing.UpdatedAt);
+    }
 }

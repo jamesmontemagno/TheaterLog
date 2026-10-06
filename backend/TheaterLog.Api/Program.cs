@@ -1,9 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.ApplicationInsights;
 using TheaterLog;
 
 var host = new HostBuilder()
     .ConfigureFunctionsWorkerDefaults()
+    .ConfigureLogging(logging => logging.AddFilter<ApplicationInsightsLoggerProvider>("", LogLevel.None))
     .ConfigureServices(services =>
     {
         services.AddSingleton(TimeProvider.System);
@@ -15,6 +18,18 @@ var host = new HostBuilder()
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 1_000_000 });
         services.AddSingleton<IMovies, TmdbMovies>();
         services.AddSingleton<GroupQueries>();
+        services.AddSingleton<MovieCacheMaintenance>();
+        services.AddApplicationInsightsTelemetryWorkerService(options =>
+        {
+            options.EnableDependencyTrackingTelemetryModule = false;
+            options.EnablePerformanceCounterCollectionModule = false;
+            options.EnableEventCounterCollectionModule = false;
+            options.EnableQuickPulseMetricStream = false;
+            options.EnableHeartbeat = false;
+            options.EnableAdaptiveSampling = false;
+        });
+        services.AddApplicationInsightsTelemetryProcessor<SafeTelemetryProcessor>();
+        services.AddSingleton<IAppEvents, AppEvents>();
     })
     .Build();
 await host.RunAsync();

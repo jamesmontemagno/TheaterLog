@@ -56,13 +56,14 @@ public sealed class Fixture
     public DiaryService Diary { get; }
     public GroupQueries Groups { get; }
     public Throttle Throttle { get; }
-    public Fixture(IStore? store = null)
+    public Fixture(IStore? store = null, IMovies? movies = null)
     {
         Store = store ?? new MemoryStore();
         Throttle = new(Store, Clock);
-        Directory = new(Store, Throttle, new InviteCodes(Enumerable.Range(0, 32).Select(i => (byte)i).ToArray()));
-        Diary = new(Store, Directory, Clock);
-        Groups = new(Store, Directory, new FakeMovies());
+        Directory = new(Store, Throttle, new InviteCodes());
+        movies ??= new FakeMovies();
+        Diary = new(Store, Directory, Clock, movies);
+        Groups = new(Store, Directory, movies);
     }
     public PutViewing Input(Group? group = null, int? rating = 8, string? version = null) =>
         new(42, Clock.Now.AddDays(-1), rating, "liked", "Good movie", "Home", group?.Id, group?.MembershipId, version, Security.Id());

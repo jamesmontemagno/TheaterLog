@@ -33,7 +33,8 @@ From the repository root:
 ```sh
 docker run --rm --name theaterlog-azurite \
   -p 127.0.0.1:10000:10000 -p 127.0.0.1:10001:10001 -p 127.0.0.1:10002:10002 \
-  mcr.microsoft.com/azure-storage/azurite:3.35.0
+  mcr.microsoft.com/azure-storage/azurite:3.35.0 \
+  azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck
 ```
 
 In a second terminal, create **untracked** `backend/TheaterLog.Api/local.settings.json`:
@@ -59,6 +60,8 @@ func start
 
 The API prefix is `/api/v1`. Keep local settings, credentials, recovery codes, and populated deployment parameter files out of source control.
 
+The emulator's version check is disabled for compatibility with current Azure SDK request headers; this does not alter production Azure validation.
+
 For Azure, set `TABLE_SERVICE_URI` and grant the app's managed identity Storage Table Data Contributor. The template creates the `TheaterLog` table. Local Azurite creates it automatically; other development connection strings require `TABLE_AUTO_CREATE=true` or pre-created tables. `TABLE_NAME` optionally overrides the table name.
 
 ## Run the iOS app
@@ -72,7 +75,7 @@ xcodegen generate
 open TheaterLog.xcodeproj
 ```
 
-Select the **TheaterLog** scheme and an iPhone simulator. Configure the app's API base URL with the HTTPS Functions URL, including `/api/v1`, using the project setting described in `ios/project.yml`. Select your Apple development team for physical-device builds. The generated Xcode project is intentionally ignored; `project.yml` is the source of truth.
+Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_URL` in `ios/project.yml` to the HTTPS Functions URL, including `/api/v1`, and regenerate the project (or override that build setting in Xcode). Select your Apple development team for physical-device builds. The generated Xcode project is intentionally ignored; `project.yml` is the source of truth.
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 
@@ -114,7 +117,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | DELETE | `/groups/{id}/shares` | Withdraw caller's group sharing, retaining diary |
 | GET | `/movies/search?q=...&page=1` | Paginated TMDB search |
 | GET | `/movies/{movieId}` | Movie metadata |
-| PUT / DELETE | `/viewings/{id}` | Create/update viewing or delete with tombstone |
+| GET / PUT / DELETE | `/viewings/{id}` | Read current viewing, create/update, or delete with tombstone |
 | GET | `/diary?cursor=...&limit=...` | Paginated personal diary |
 | GET | `/sync?cursor=...&limit=...` | Incremental changes, including tombstones |
 | GET | `/groups/{id}/feed?cursor=...&limit=...` | Paginated current group activity |
@@ -122,7 +125,11 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 
 Each visit has a client-generated ID. Writes carry a stable `mutationId`; edits/deletions also carry `expectedVersion`. Reusing a mutation identifier with different content is invalid. A version conflict must be resolved explicitly, not silently overwritten. Deleted entries cannot be resurrected; another visit needs a new ID.
 
+Recovery requests include `recoveryCode`, `replacementCredential`, and `replacementRecoveryCode`. The client generates and saves the replacement secrets in Keychain before sending the request. Retrying that exact attempt returns the same credentials after a lost response rather than rotating again or locking the person out. Secrets are high-entropy and bound to the existing identity; the server stores only verifiers.
+
 Sharing records include both group ID and membership incarnation. Leaving/removal invalidates old sharing even if the same person rejoins. A diary is owned by the identity, not by the group. Group ratings use each member's latest nonempty shared rating (half-stars divided by two), so repeat visits do not overweight that person.
+
+The initial service bounds groups to 20 members and pages to 100 items. Movie statistics return up to 100 recent reviews; seen/not-seen and latest-rating calculations use dedicated indexes rather than that review sample. These limits keep per-request work predictable for small private groups.
 
 ## Offline behavior and privacy
 
@@ -144,6 +151,8 @@ Use **Flex Consumption**, not legacy Linux Consumption: .NET 10 requires the iso
 az login
 az functionapp list-flexconsumption-runtimes --location <region> --runtime dotnet-isolated
 ```
+
+See Microsoft's [isolated-worker guide](https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide) and [Flex Consumption support matrix](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#supported-language-stack-versions).
 
 The manual **Deploy Azure** workflow checks regional runtime availability, tests/publishes the backend, provisions Bicep, and deploys the compiled package.
 
@@ -173,7 +182,7 @@ There are no publish-profile credentials. Storage shared-key access and anonymou
 - Run iOS simulator/UI tests on macOS and the backend's Azurite suite.
 - Exercise two physical devices: join, offline log, reconnect, edit/delete, removal, and recovery.
 - Verify regional deployment, TLS, managed identity, rate limits, and monitoring in an Azure subscription.
-- Supply signing, bundle identifier, app icon, privacy policy/support URLs, App Store metadata, and TestFlight configuration before distribution.
+- Supply signing, your bundle identifier, privacy policy/support URLs, App Store metadata, and TestFlight configuration before distribution. An original app icon is included.
 - Review telemetry and retention against your privacy disclosures; never log credentials, invitation/recovery codes, reviews, or theater locations.
 
 ## Movie data

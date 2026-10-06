@@ -48,6 +48,20 @@ public struct Group: Codable, Sendable, Identifiable, Hashable {
     public var members: [Member]
 }
 
+public struct GroupAccessSignature: Hashable, Sendable {
+    public let groupId: String?
+    public let membershipId: String?
+    public let members: [Member]
+
+    public init(_ group: Group?) {
+        groupId = group?.id
+        membershipId = group?.membershipId
+        members = (group?.members ?? []).sorted {
+            $0.identityId == $1.identityId ? $0.displayName < $1.displayName : $0.identityId < $1.identityId
+        }
+    }
+}
+
 public struct IdentityResponse: Codable, Sendable {
     public var identityId: String
     public var credential: String

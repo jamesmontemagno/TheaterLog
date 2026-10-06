@@ -1,0 +1,76 @@
+using TheaterLog;
+using Xunit;
+
+namespace TheaterLog.Tests;
+
+public sealed class MovieResilienceTests
+{
+    [Fact]
+    public async Task NewOrChangedMovieIdsAreValidatedButUnchangedEditsWorkOffline()
+    {
+        var movies = new SwitchableMovies { Error = 404 };
+        var f = new Fixture(movies: movies);
+        var user = await f.Directory.CreateIdentity();
+        var id = Security.Id();
+        Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => f.Diary.Put(user.IdentityId, id, f.Input()))).Status);
+        Assert.Empty((await f.Diary.Diary(user.IdentityId, null, 10)).Items);
+        movies.Error = null;
+        var first = await f.Diary.Put(user.IdentityId, id, f.Input());
+        movies.Error = 503;
+        var edited = await f.Diary.Put(user.IdentityId, id, f.Input(version: first.Version));
+        Assert.NotEqual(first.Version, edited.Version);
+        await Assert.ThrowsAsync<ApiException>(() => f.Diary.Put(user.IdentityId, id, f.Input(version: edited.Version) with { MovieId = 43 }));
+        Assert.Equal(42, (await f.Diary.Diary(user.IdentityId, null, 10)).Items.Single().MovieId);
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task MissingMetadataNeverHidesGroupViewings(int error)
+    {
+        var movies = new SwitchableMovies();
+        var f = new Fixture(movies: movies);
+        var user = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(user.IdentityId, "Movies", "Owner");
+        var viewing = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group));
+        movies.Error = error;
+        var feed = await f.Groups.Feed(user.IdentityId, group.Id, null, 10);
+        Assert.Equal(viewing.Id, feed.Items.Single().Id);
+        Assert.Equal("Movie unavailable", feed.Items[0].Movie.Title);
+        Assert.Equal(42, feed.Items[0].Movie.Id);
+        var stats = await f.Groups.Stats(user.IdentityId, group.Id, 42);
+        Assert.Equal(4, stats.AverageRating);
+        Assert.Single(stats.Seen);
+        Assert.Equal("Movie unavailable", stats.Reviews.Single().Movie.Title);
+    }
+
+    [Fact]
+    public async Task CacheSweepIsBoundedAndResumesAtItsCheckpoint()
+    {
+        var f = new Fixture();
+        for (var i = 0; i < 1001; i += 100)
+        {
+            var writes = Enumerable.Range(i, Math.Min(100, 1001 - i))
+                .Select(n => Write.Put("movie_" + n.ToString("D4"), new CacheValue("{}", f.Clock.Now.AddMinutes(-1)))).ToArray();
+            await f.Store.Commit("movies", writes);
+        }
+        await f.Store.Commit("movies", [Write.Put("valid", new CacheValue("{}", f.Clock.Now.AddHours(1)))]);
+        var maintenance = new MovieCacheMaintenance(f.Store, f.Clock);
+        await maintenance.Cleanup();
+        Assert.Equal(2, (await f.Store.Query("movies", "", "~", 100)).Count);
+        await maintenance.Cleanup();
+        Assert.Equal("valid", (await f.Store.Query("movies", "", "~", 100)).Single().Key);
+        await maintenance.Cleanup();
+        Assert.Single(await f.Store.Query("movies", "", "~", 100));
+    }
+
+    private sealed class SwitchableMovies : IMovies
+    {
+        public int? Error { get; set; }
+        public Task<Movie> Get(int id) => Error is int status
+            ? Task.FromException<Movie>(new ApiException(status, "movies_unavailable", "Unavailable"))
+            : Task.FromResult(new Movie(id, "Test movie", "", null, null, null));
+        public Task<MoviePage> Search(string query, int page) => Task.FromResult(new MoviePage([], page, false));
+    }
+}

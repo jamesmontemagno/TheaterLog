@@ -1,0 +1,20 @@
+#if DEBUG
+import Foundation
+import TheaterLogCore
+
+@MainActor enum UITestFixture {
+    static func seed(_ store: LocalStore) throws {
+        store.state.identityId = "00000000-0000-0000-0000-000000000001"
+        let movie = Movie(id: 42, title: "A Test Film", overview: "An isolated simulator test fixture.", releaseDate: "2025-01-01")
+        let entry = Viewing(id: "00000000-0000-0000-0000-000000000042", movieId: movie.id,
+                            seenDate: Date(timeIntervalSince1970: 1_735_776_000),
+                            ratingHalfStars: 7, reaction: .liked, review: "Opening night.",
+                            location: "Test Cinema", version: "fixture-version")
+        let row = try LocalEntry(viewing: entry)
+        row.server = try Wire.encoder().encode(entry)
+        store.context.insert(row)
+        try store.cache(movie)
+        try store.context.save()
+    }
+}
+#endif

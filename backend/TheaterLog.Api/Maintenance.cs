@@ -2,8 +2,13 @@ using Microsoft.Azure.Functions.Worker;
 
 namespace TheaterLog;
 
-public sealed class Maintenance(DirectoryService directory)
+public sealed class Maintenance(DirectoryService directory, DiaryService diary, MovieCacheMaintenance cache)
 {
     [Function("PurgeDeletedIdentities")]
-    public Task Run([TimerTrigger("0 */5 * * * *")] TimerInfo timer) => directory.CleanupDeletions();
+    public async Task Run([TimerTrigger("0 */5 * * * *")] TimerInfo timer)
+    {
+        await directory.CleanupDeletions();
+        await diary.CleanupDeletedViewings();
+        await cache.Cleanup();
+    }
 }

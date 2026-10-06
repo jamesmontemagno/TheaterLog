@@ -41,6 +41,7 @@ struct DiaryView: View {
                                          pending: model.pending.contains { $0.entryId == entry.id })
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("diary-entry-\(entry.id)")
                             .task(id: entry.movieId) {
                                 if model.movies[entry.movieId] == nil { _ = await model.movie(entry.movieId) }
                             }
@@ -172,6 +173,7 @@ struct LogVisitView: View {
                     }
                     DatePicker("Seen on", selection: $seenDate, in: ...Date.now, displayedComponents: .date)
                     TextField("Cinema or location", text: $location).textInputAutocapitalization(.words)
+                        .accessibilityIdentifier("visitLocation")
                     if !model.recentLocations.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack {
@@ -183,6 +185,7 @@ struct LogVisitView: View {
                     }
                     TextField("A few words to remember it…", text: $review, axis: .vertical)
                         .lineLimit(3...8)
+                        .accessibilityIdentifier("visitReview")
                 }
                 Section {
                     if let group = model.group {

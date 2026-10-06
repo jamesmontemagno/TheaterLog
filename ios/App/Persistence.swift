@@ -45,10 +45,10 @@ enum TheaterSchemaV1: VersionedSchema {
         var groupId: String
         var membershipId: String
         var data: Data
-        var seenDate: Date
+        var updatedAt: Date
         init(item: FeedItem, group: Group) throws {
             id = item.id; groupId = group.id; membershipId = group.membershipId
-            data = try Wire.encoder().encode(item); seenDate = item.seenDate
+            data = try Wire.encoder().encode(item); updatedAt = item.updatedAt
         }
         func value() throws -> FeedItem { try Wire.decoder().decode(FeedItem.self, from: data) }
     }
@@ -114,7 +114,9 @@ typealias AccountState = TheaterSchemaV1.AccountState
     }
     func movies() throws -> [CachedMovie] { try context.fetch(FetchDescriptor<CachedMovie>()) }
     func feed() throws -> [CachedFeed] {
-        try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [SortDescriptor(\.seenDate, order: .reverse)]))
+        try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
+            SortDescriptor(\.updatedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)
+        ]))
     }
     func entry(_ id: String) throws -> LocalEntry? {
         try context.fetch(FetchDescriptor<LocalEntry>(predicate: #Predicate { $0.id == id })).first
@@ -131,6 +133,15 @@ typealias AccountState = TheaterSchemaV1.AccountState
             existing.data = try Wire.encoder().encode(movie)
             existing.expiresAt = .now.addingTimeInterval(86_400)
         } else { context.insert(try CachedMovie(movie: movie)) }
+        try pruneMetadata()
+    }
+    func pruneMetadata(limit: Int = MetadataCachePolicy.nonDiaryLimit) throws {
+        var protected = Set(try entries().filter { !$0.deleted }.map(\.movieId))
+        for pendingRow in try pending() { protected.insert(try pendingRow.value().write.movieId) }
+        let cached = try movies()
+        let records = cached.map { MetadataCacheRecord(movieId: $0.id, expiresAt: $0.expiresAt) }
+        let evictions = MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: protected, limit: limit)
+        for row in cached where evictions.contains(row.id) { context.delete(row) }
     }
     func saveDraft(_ viewing: Viewing, movie: Movie, deleting: Bool = false) throws {
         do {

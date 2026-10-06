@@ -14,6 +14,11 @@ struct TheaterLogApp: App {
             let isolated = false
             #endif
             let store = try LocalStore(inMemory: isolated)
+            #if DEBUG
+            if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-diary") {
+                try UITestFixture.seed(store)
+            }
+            #endif
             _model = State(initialValue: AppModel(store: store, isolated: isolated))
             startupError = nil
         } catch {
@@ -49,6 +54,7 @@ struct RootView: View {
                 TabView {
                     Tab("Circle", systemImage: "person.3.fill") { FeedView() }
                     Tab("Discover", systemImage: "magnifyingglass", role: .search) { SearchView() }
+                    Tab("Log", systemImage: "plus.circle.fill") { SearchView(loggingMode: true) }
                     Tab("Diary", systemImage: "ticket.fill") { DiaryView() }
                     Tab("Settings", systemImage: "gearshape") { SettingsView() }
                 }

@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace TheaterLog;
 
-public sealed class DiaryService(IStore store, DirectoryService directory, TimeProvider clock)
+public sealed class DiaryService(IStore store, DirectoryService directory, TimeProvider clock, IMovies movies)
 {
     public async Task<Viewing> Put(string identityId, string id, PutViewing input)
     {
@@ -27,6 +27,8 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
             if (group.Members.Single(m => m.IdentityId == identityId).MembershipId != input.MembershipId)
                 throw ApiException.Conflict("Membership changed. Refresh the group before sharing.");
         }
+        var current = (await store.Get(identityId, "v_" + id))?.As<Viewing>();
+        if (current is null || current.MovieId != input.MovieId) await movies.Get(input.MovieId);
         return await Mutate(identityId, id, input.MutationId, input.ExpectedVersion, fingerprint, old =>
             new Viewing(id, input.MovieId, input.SeenDate.ToUniversalTime(), input.RatingHalfStars, input.Reaction,
                 input.Review, input.Location, input.GroupId, input.MembershipId, Security.Id(), clock.GetUtcNow(), false));
@@ -37,13 +39,85 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         Security.Uuid(id);
         Security.Uuid(input.MutationId);
         if (string.IsNullOrWhiteSpace(input.ExpectedVersion)) throw ApiException.Bad("expectedVersion is required.");
-        return await Mutate(identityId, id, input.MutationId, input.ExpectedVersion, Fingerprint("delete", id, input),
-            old => (old ?? throw ApiException.Missing()) with
-            {
-                Deleted = true, Review = null, Location = null, RatingHalfStars = null, Reaction = null,
-                GroupId = null, MembershipId = null, Version = Security.Id(), UpdatedAt = clock.GetUtcNow()
-            });
+        var fingerprint = Fingerprint("delete", id, input);
+        var replay = await Replay(identityId, input.MutationId, fingerprint);
+        if (replay is not null) return replay;
+        var current = (await store.Get(identityId, "v_" + id))?.As<Viewing>() ?? throw ApiException.Missing();
+        if (current.Deleted || current.Version != input.ExpectedVersion)
+            return await Replay(identityId, input.MutationId, fingerprint) ?? throw ApiException.Conflict();
+        var job = new ViewingDeletionJob(identityId, id, input.ExpectedVersion, input.MutationId);
+        var key = DeletionJobKey(job);
+        try { await store.Commit("directory", [Write.Put(key, job)]); }
+        catch (ApiException e) when (e.Status == 409)
+        {
+            replay = await Replay(identityId, input.MutationId, fingerprint);
+            if (replay is not null) return replay;
+            if ((await store.Get("directory", key))?.As<ViewingDeletionJob>() != job) throw ApiException.Conflict();
+        }
+        var result = await DeleteCore(job);
+        await ProcessDeletionJob(await store.Get("directory", key), 20);
+        return result;
     }
+
+    private Task<Viewing> DeleteCore(ViewingDeletionJob job) => Mutate(job.IdentityId, job.ViewingId, job.MutationId,
+        job.ExpectedVersion, Fingerprint("delete", job.ViewingId, new DeleteViewing(job.ExpectedVersion, job.MutationId)),
+        old => (old ?? throw ApiException.Missing()) with
+        {
+            Deleted = true, Review = null, Location = null, RatingHalfStars = null, Reaction = null,
+            GroupId = null, MembershipId = null, Version = Security.Id(), UpdatedAt = clock.GetUtcNow()
+        });
+
+    public async Task CleanupDeletedViewings()
+    {
+        foreach (var row in await store.Query("directory", "q_", "q`", 20))
+            await ProcessDeletionJob(row, 20);
+    }
+
+    private async Task ProcessDeletionJob(Stored? jobRow, int batches)
+    {
+        if (jobRow is null) return;
+        var job = jobRow.As<ViewingDeletionJob>();
+        var viewing = (await store.Get(job.IdentityId, "v_" + job.ViewingId))?.As<Viewing>();
+        if (viewing is { Deleted: false } && viewing.Version == job.ExpectedVersion)
+        {
+            try { viewing = await DeleteCore(job); }
+            catch (ApiException e) when (e.Status is 401 or 404 or 409)
+            { viewing = (await store.Get(job.IdentityId, "v_" + job.ViewingId))?.As<Viewing>(); }
+        }
+        if (viewing is not { Deleted: true })
+        {
+            if (viewing?.Version == job.ExpectedVersion) return;
+            await RemoveDeletionJob(jobRow);
+            return;
+        }
+        var prefix = "a_" + job.ViewingId + "_";
+        for (var batch = 0; batch < batches; batch++)
+        {
+            var references = await store.Query(job.IdentityId, prefix, prefix + "~", 30);
+            if (references.Count == 0) { await RemoveDeletionJob(jobRow); return; }
+            var writes = new List<Write>();
+            foreach (var row in references)
+            {
+                var reference = row.As<HistoryReference>();
+                var eventRow = await store.Get(job.IdentityId, reference.EventKey);
+                var mutationRow = await store.Get(job.IdentityId, reference.MutationKey);
+                if (eventRow is not null) writes.Add(Write.Put(eventRow.Key, viewing, eventRow.ETag));
+                if (mutationRow is not null)
+                    writes.Add(Write.Put(mutationRow.Key, mutationRow.As<Mutation>() with { Result = viewing }, mutationRow.ETag));
+                writes.Add(Write.Delete(row));
+            }
+            try { await store.Commit(job.IdentityId, writes); }
+            catch (ApiException e) when (e.Status == 409) { }
+        }
+    }
+
+    private async Task RemoveDeletionJob(Stored row)
+    {
+        try { await store.Commit("directory", [Write.Delete(row)]); }
+        catch (ApiException e) when (e.Status == 409) { }
+    }
+
+    private static string DeletionJobKey(ViewingDeletionJob job) => "q_" + job.IdentityId + "_" + job.MutationId;
 
     private async Task<Viewing> Mutate(string identityId, string id, string mutationId, string? expectedVersion,
         string fingerprint, Func<Viewing?, Viewing> change)
@@ -71,7 +145,9 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
                 Write.Put("h", new Head(sequence), headRow?.ETag),
                 Write.Put("v_" + id, updated, row?.ETag),
                 Write.Put(EventKey(sequence), updated),
-                Write.Put("m_" + mutationId, new Mutation(fingerprint, updated))
+                Write.Put("m_" + mutationId, new Mutation(fingerprint, updated)),
+                Write.Put("a_" + id + "_" + sequence.ToString("D20", CultureInfo.InvariantCulture),
+                    new HistoryReference(EventKey(sequence), "m_" + mutationId))
             };
             var diaryRow = await store.Get(identityId, "d_" + id);
             if (updated.Deleted) { if (diaryRow is not null) writes.Add(Write.Delete(diaryRow)); }
@@ -98,8 +174,24 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         if (after.Length > 0 && (!after.StartsWith("d_", StringComparison.Ordinal) || after.Length != 38)) throw ApiException.Bad("Invalid cursor.");
         var rows = await store.Query(identityId, after.Length == 0 ? "d_" : after + "!", "d`", limit + 1);
         var page = rows.Take(limit).ToArray();
-        return new(page.Select(r => r.As<Viewing>()).ToArray(),
+        var items = await RedactDeleted(identityId, page.Select(r => r.As<Viewing>()).ToArray());
+        return new(items.Where(v => !v.Deleted).ToArray(),
             rows.Count > limit ? Cursor.Encode("diary:" + identityId, page[^1].Key) : null);
+    }
+
+    private async Task<Viewing[]> RedactDeleted(string identityId, Viewing[] items)
+    {
+        var current = new Dictionary<string, Viewing?>();
+        for (var i = 0; i < items.Length; i++)
+        {
+            if (!current.TryGetValue(items[i].Id, out var latest))
+            {
+                latest = (await store.Get(identityId, "v_" + items[i].Id))?.As<Viewing>();
+                current[items[i].Id] = latest;
+            }
+            if (latest?.Deleted == true) items[i] = latest;
+        }
+        return items;
     }
 
     public async Task<SyncPage> Sync(string identityId, string? cursor, int limit)
@@ -113,7 +205,7 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         var page = rows.Take(limit).ToArray();
         var more = rows.Count > limit;
         var next = more ? long.Parse(page[^1].Key[2..], CultureInfo.InvariantCulture) : highwater;
-        return new(page.Select(r => r.As<Viewing>()).ToArray(),
+        return new(await RedactDeleted(identityId, page.Select(r => r.As<Viewing>()).ToArray()),
             Cursor.Encode("sync:" + identityId, next.ToString(CultureInfo.InvariantCulture)), more);
     }
 
@@ -123,7 +215,8 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         if (row is null) return null;
         var mutation = row.As<Mutation>();
         if (mutation.Fingerprint != fingerprint) throw ApiException.Conflict("mutationId has already been used for a different request.");
-        return mutation.Result;
+        var latest = (await store.Get(identityId, "v_" + mutation.Result.Id))?.As<Viewing>();
+        return latest?.Deleted == true ? latest : mutation.Result;
     }
     private static string Fingerprint<T>(string operation, string id, T input) => Security.Hash(operation + ":" + id + ":" + JsonSerializer.Serialize(input, Json.Options));
     public static void Limit(int limit) { if (limit is < 1 or > 100) throw ApiException.Bad("limit must be between 1 and 100."); }

@@ -6,16 +6,18 @@ using Microsoft.Azure.Functions.Worker.Http;
 
 namespace TheaterLog;
 
-public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle)
+public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, IAppEvents? events = null)
 {
     [Function("TheaterLog")]
     public async Task<HttpResponseData> Run(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "put", "delete", Route = "{*path}")] HttpRequestData request,
         string? path)
     {
+        var segments = (path ?? "").Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var operation = SafeTelemetryProcessor.Operation(request.Method.ToUpperInvariant(), segments);
         try
         {
-            var result = await Dispatch(request, (path ?? "").Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries));
+            var result = await Dispatch(request, segments);
             var response = request.CreateResponse(result is null ? HttpStatusCode.NoContent : HttpStatusCode.OK);
             response.Headers.Add("Cache-Control", "no-store");
             if (result is not null)
@@ -23,6 +25,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
                 response.Headers.Add("Content-Type", "application/json; charset=utf-8");
                 await response.WriteStringAsync(JsonSerializer.Serialize(result, Json.Options));
             }
+            events?.Request(operation, (int)response.StatusCode);
             return response;
         }
         catch (Exception exception)
@@ -41,6 +44,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             if (error.Status == 429) response.Headers.Add("Retry-After", "60");
             if (error.Status == 401) response.Headers.Add("WWW-Authenticate", "Bearer");
             await response.WriteStringAsync(JsonSerializer.Serialize(new { code = error.Code, message = error.Message }, Json.Options));
+            events?.Request(operation, error.Status);
             return response;
         }
     }

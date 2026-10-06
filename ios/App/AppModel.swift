@@ -74,6 +74,8 @@ import TheaterLogCore
                     isAuthenticated = true
                 }
             }
+            try store.pruneMetadata()
+            try store.context.save()
             try reload()
             if !isolated {
                 monitor.pathUpdateHandler = { [weak self] path in
@@ -154,9 +156,11 @@ import TheaterLogCore
     }
 
     private func adopt(_ newGroup: Group?) throws {
-        if group?.membershipId != newGroup?.membershipId || group?.id != newGroup?.id {
+        if GroupAccessSignature(group) != GroupAccessSignature(newGroup) {
             try store.clearFeed()
             feedCursor = nil
+        }
+        if group?.membershipId != newGroup?.membershipId || group?.id != newGroup?.id {
             try invalidateOldShares(keeping: newGroup)
         }
         try store.setGroup(newGroup)
@@ -201,6 +205,9 @@ import TheaterLogCore
         guard let group else { return }
         await groupAction {
             try await self.api.delete("groups/\(group.id)/members/\(member.identityId)")
+            var localGroup = group
+            localGroup.members.removeAll { $0.identityId == member.identityId }
+            try self.adopt(localGroup)
             let updated: Group = try await self.api.get("groups/\(group.id)")
             try self.adopt(updated)
         }
@@ -347,6 +354,7 @@ import TheaterLogCore
                 }
             }
             store.state.cursor = page.nextCursor
+            try store.pruneMetadata()
             try store.context.save()
             more = page.hasMore
         }
@@ -375,6 +383,7 @@ import TheaterLogCore
             mutation.prepare(serverVersion: remote?.version)
             try pendingRow.set(mutation)
             try store.context.save()
+            lastPullGeneration = nil
             do {
                 let result: Viewing
                 if mutation.isDelete {
@@ -394,6 +403,7 @@ import TheaterLogCore
                     }
                 }
                 store.context.delete(pendingRow)
+                try store.pruneMetadata()
                 try store.context.save()
             } catch let error as APIError where error.status == 409 {
                 mutation.conflict(error.message)
@@ -462,6 +472,7 @@ import TheaterLogCore
             } else {
                 store.context.delete(row)
             }
+            try store.pruneMetadata()
             try store.context.save()
             try reload()
             await sync()
@@ -470,8 +481,9 @@ import TheaterLogCore
 
     private func refreshFeed(epoch: UUID) async throws {
         guard let group else { return }
+        let signature = GroupAccessSignature(group)
         let page: FeedPage = try await api.get("groups/\(group.id)/feed", query: [URLQueryItem(name: "limit", value: "50")])
-        guard epoch == generation, self.group?.membershipId == group.membershipId else { return }
+        guard epoch == generation, GroupAccessSignature(self.group) == signature else { return }
         try store.clearFeed()
         for item in page.items {
             store.context.insert(try CachedFeed(item: item, group: group))
@@ -483,11 +495,12 @@ import TheaterLogCore
 
     func loadMoreFeed() async {
         guard let group, let cursor = feedCursor, !isBusy else { return }
+        let signature = GroupAccessSignature(group)
         let epoch = generation
         do {
             let page: FeedPage = try await api.get("groups/\(group.id)/feed",
                 query: [URLQueryItem(name: "cursor", value: cursor), URLQueryItem(name: "limit", value: "50")])
-            guard epoch == generation, self.group?.membershipId == group.membershipId else { return }
+            guard epoch == generation, GroupAccessSignature(self.group) == signature else { return }
             let existing = Set(try store.feed().map(\.id))
             for item in page.items where !existing.contains(item.id) {
                 store.context.insert(try CachedFeed(item: item, group: group))
@@ -572,10 +585,11 @@ import TheaterLogCore
     }
     func stats(for movie: Movie) async throws -> MovieStats? {
         guard let group, isAuthenticated, isOnline else { return nil }
+        let signature = GroupAccessSignature(group)
         let epoch = generation
         do {
             let stats: MovieStats = try await api.get("groups/\(group.id)/movies/\(movie.id)/stats")
-            guard epoch == generation, self.group?.membershipId == group.membershipId else { return nil }
+            guard epoch == generation, GroupAccessSignature(self.group) == signature else { return nil }
             return stats
         } catch {
             await handle(error)

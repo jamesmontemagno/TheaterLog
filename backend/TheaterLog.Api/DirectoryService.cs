@@ -48,23 +48,35 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         await throttle.Check("invite", id, 15);
         name = Security.Text(name, 80, true);
         displayName = Security.Text(displayName, 60, true);
-        var identity = await IdentityRow(id);
-        var user = identity.As<IdentityState>();
-        if (user.GroupId is not null) throw ApiException.Conflict("Leave your existing group first.");
-        var groupId = Security.Id();
-        var nonce = Security.Secret();
-        var group = new GroupState(groupId, name, id, Security.Hash(invites.Create(groupId, nonce)), nonce,
-            [new Membership(id, displayName, Security.Id())]);
-        await store.Commit(Partition, [Write.Put("g_" + groupId, group),
-            Write.Put(identity.Key, user with { GroupId = groupId }, identity.ETag)]);
-        return View(group, id);
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            var identity = await IdentityRow(id);
+            var user = identity.As<IdentityState>();
+            if (user.GroupId is not null) throw ApiException.Conflict("Leave your existing group first.");
+            var groupId = Security.Id();
+            var code = invites.Create();
+            var group = new GroupState(groupId, name, id, Security.Hash(code), code,
+                [new Membership(id, displayName, Security.Id())]);
+            try
+            {
+                await store.Commit(Partition, [Write.Put("g_" + groupId, group),
+                    Write.Put("j_" + group.JoinCodeHash, new InviteLookup(groupId)),
+                    Write.Put(identity.Key, user with { GroupId = groupId }, identity.ETag)]);
+                return View(group, id);
+            }
+            catch (ApiException e) when (e.Status == 409) { }
+        }
+        throw ApiException.Conflict();
     }
 
     public async Task<Group> JoinGroup(string id, string joinCode, string displayName)
     {
         await throttle.Check("invite", id, 15);
         await throttle.Check("inviteGlobal", "global", 120);
-        var groupId = Security.TokenId(joinCode);
+        joinCode = InviteCodes.Normalize(joinCode);
+        var invite = await store.Get(Partition, "j_" + Security.Hash(joinCode));
+        var groupId = invite?.As<InviteLookup>().GroupId;
+        if (groupId is null) throw new ApiException(404, "invalid_invite", "The invite is invalid or disabled.");
         displayName = Security.Text(displayName, 60, true);
         var identity = await IdentityRow(id);
         var user = identity.As<IdentityState>();
@@ -120,13 +132,26 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
     public async Task<Group> Invite(string id, string groupId, bool enabled)
     {
         await throttle.Check("invite", id, 15);
-        var row = await GroupRow(id, groupId);
-        var group = row.As<GroupState>();
-        Owner(group, id);
-        var nonce = enabled ? Security.Secret() : null;
-        group = group with { InviteNonce = nonce, JoinCodeHash = nonce is null ? null : Security.Hash(invites.Create(groupId, nonce)) };
-        await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag)]);
-        return View(group, id);
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            var row = await GroupRow(id, groupId);
+            var group = row.As<GroupState>();
+            Owner(group, id);
+            var code = enabled ? invites.Create() : null;
+            if (enabled && code == group.JoinCode) continue;
+            var writes = new List<Write>();
+            if (group.JoinCodeHash is not null)
+            {
+                var oldInvite = await store.Get(Partition, "j_" + group.JoinCodeHash);
+                if (oldInvite is not null) writes.Add(Write.Delete(oldInvite));
+            }
+            group = group with { JoinCode = code, JoinCodeHash = code is null ? null : Security.Hash(code) };
+            writes.Add(Write.Put(row.Key, group, row.ETag));
+            if (code is not null) writes.Add(Write.Put("j_" + group.JoinCodeHash, new InviteLookup(groupId)));
+            try { await store.Commit(Partition, writes); return View(group, id); }
+            catch (ApiException e) when (e.Status == 409) { }
+        }
+        throw ApiException.Conflict();
     }
 
     // Rotating the incarnation invalidates every existing share in one atomic write,
@@ -146,6 +171,11 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         var group = row.As<GroupState>();
         Owner(group, id);
         var writes = new List<Write> { Write.Delete(row) };
+        if (group.JoinCodeHash is not null)
+        {
+            var invite = await store.Get(Partition, "j_" + group.JoinCodeHash);
+            if (invite is not null) writes.Add(Write.Delete(invite));
+        }
         foreach (var member in group.Members)
         {
             var identity = await IdentityRow(member.IdentityId);
@@ -216,7 +246,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         return row;
     }
     private Group View(GroupState group, string id) => new(group.Id, group.Name, group.OwnerId,
-        group.OwnerId == id && group.InviteNonce is not null ? invites.Create(group.Id, group.InviteNonce) : null,
+        group.OwnerId == id ? group.JoinCode : null,
         group.Members.Single(m => m.IdentityId == id).MembershipId,
         group.Members.Select(m => new Member(m.IdentityId, m.DisplayName)).ToArray());
     private static void Owner(GroupState group, string id) { if (group.OwnerId != id) throw ApiException.Forbidden(); }

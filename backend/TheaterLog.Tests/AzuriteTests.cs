@@ -9,7 +9,7 @@ public sealed class AzuriteTests
     [AzuriteFact]
     public async Task RealTableTransactionsAndPagination()
     {
-        var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING")!;
+        var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";
         var table = new TableClient(connection, "TheaterLogTest" + Guid.NewGuid().ToString("N"));
         await table.CreateIfNotExistsAsync();
         try
@@ -19,7 +19,8 @@ public sealed class AzuriteTests
             var user = await f.Directory.CreateIdentity();
             var group = await f.Directory.CreateGroup(user.IdentityId, "Azurite", "Tester");
             var first = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group));
-            var second = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group));
+            var secondInput = f.Input(group) with { Review = "TEXT_TO_ERASE", Location = "LOCATION_TO_ERASE" };
+            var second = await f.Diary.Put(user.IdentityId, Security.Id(), secondInput);
             var retryInput = f.Input(group, version: first.Version);
             var retries = await Task.WhenAll(f.Diary.Put(user.IdentityId, first.Id, retryInput), f.Diary.Put(user.IdentityId, first.Id, retryInput));
             Assert.Equal(retries[0], retries[1]);
@@ -39,11 +40,27 @@ public sealed class AzuriteTests
             var sync = await f.Diary.Sync(user.IdentityId, null, 100);
             Assert.Equal(5, sync.Items.Count);
             Assert.True(sync.Items[^1].Deleted);
+            var receipt = await f.Diary.Put(user.IdentityId, second.Id, secondInput);
+            Assert.True(receipt.Deleted);
+            Assert.Null(receipt.Review);
+            Assert.All(await store.Query(user.IdentityId, "", "~", 100), row =>
+            {
+                Assert.DoesNotContain("TEXT_TO_ERASE", row.Value);
+                Assert.DoesNotContain("LOCATION_TO_ERASE", row.Value);
+            });
+            Assert.Empty(await store.Query("directory", "q_", "q`", 100));
             await Assert.ThrowsAsync<ApiException>(() => store.Commit(user.IdentityId, [Write.Put("h", new Head(999), staleHead!.ETag)]));
             Assert.Equal(updated.Id, (await f.Diary.Diary(user.IdentityId, null, 10)).Items.Single().Id);
             await f.Directory.DeleteGroup(user.IdentityId, group.Id);
             await f.Directory.DeleteIdentity(user.IdentityId);
             Assert.Single(await store.Query(user.IdentityId, "", "~", 100));
+            await store.Commit("movies", [
+                Write.Put("expired", new CacheValue("{}", f.Clock.Now.AddSeconds(-1))),
+                Write.Put("fresh", new CacheValue("{}", f.Clock.Now.AddHours(1)))
+            ]);
+            await new MovieCacheMaintenance(store, f.Clock).Cleanup();
+            Assert.Null(await store.Get("movies", "expired"));
+            Assert.NotNull(await store.Get("movies", "fresh"));
         }
         finally { await table.DeleteAsync(); }
     }
@@ -53,7 +70,8 @@ public sealed class AzuriteFactAttribute : FactAttribute
 {
     public AzuriteFactAttribute()
     {
-        if (Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") is null)
-            Skip = "Set AZURITE_CONNECTION_STRING to run real Azure Tables integration tests.";
+        if (Environment.GetEnvironmentVariable("AZURITE_TESTS") != "true" &&
+            Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") is null)
+            Skip = "Set AZURITE_TESTS=true to run real Azure Tables integration tests against development storage.";
     }
 }

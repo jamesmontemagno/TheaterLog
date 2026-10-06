@@ -51,6 +51,20 @@ struct WireTests {
         #expect(!mutation.shares(with: nil))
         #expect(Mutation(viewing: Viewing(movieId: 1)).shares(with: nil))
     }
+    @Test func groupAccessSignatureInvalidatesRosterButNotMemberOrdering() throws {
+        let json = #"{"id":"g","name":"Circle","ownerId":"a","joinCode":null,"membershipId":"m","members":[{"identityId":"a","displayName":"A"},{"identityId":"b","displayName":"B"}]}"#
+        let group = try Wire.decoder().decode(Group.self, from: Data(json.utf8))
+        var reordered = group
+        reordered.members.reverse()
+        #expect(GroupAccessSignature(group) == GroupAccessSignature(reordered))
+        var removed = group
+        removed.members.removeLast()
+        #expect(GroupAccessSignature(group) != GroupAccessSignature(removed))
+        var renamed = group
+        renamed.members[0].displayName = "New name"
+        #expect(GroupAccessSignature(group) != GroupAccessSignature(renamed))
+        #expect(GroupAccessSignature(group) != GroupAccessSignature(nil))
+    }
 }
 
 @Suite("Diary and durable mutation rules")
@@ -113,6 +127,20 @@ struct DiaryTests {
         ]
         #expect(MetadataHydration.neededMovieIDs(entries: entries, freshMovieIDs: [4]) == [1, 2])
         #expect(MetadataHydration.concurrencyLimit == 3)
+    }
+    @Test func metadataCacheCapsNonDiaryMoviesWithoutEvictingOwnedTitles() {
+        let old = Date(timeIntervalSince1970: 0)
+        let fresh = Date(timeIntervalSince1970: 100)
+        let records = [
+            MetadataCacheRecord(movieId: 1, expiresAt: old),
+            MetadataCacheRecord(movieId: 2, expiresAt: old),
+            MetadataCacheRecord(movieId: 3, expiresAt: fresh),
+            MetadataCacheRecord(movieId: 4, expiresAt: fresh)
+        ]
+        #expect(MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1], limit: 2) == [2])
+        #expect(MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1], limit: 1) == [2, 4])
+        #expect(MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1, 2, 3, 4], limit: 0).isEmpty)
+        #expect(MetadataCachePolicy.nonDiaryLimit == 200)
     }
     @Test func tombstonesCannotResurrectPendingOrDeletedEntries() {
         let local = Viewing(id: "one", movieId: 1)

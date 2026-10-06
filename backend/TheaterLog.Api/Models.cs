@@ -25,7 +25,8 @@ public sealed class ApiException(int status, string code, string message) : Exce
 
 public record Member(string IdentityId, string DisplayName);
 public record Membership(string IdentityId, string DisplayName, string MembershipId);
-public record GroupState(string Id, string Name, string OwnerId, string? JoinCodeHash, string? InviteNonce, List<Membership> Members);
+public record GroupState(string Id, string Name, string OwnerId, string? JoinCodeHash, string? JoinCode, List<Membership> Members);
+public record InviteLookup(string GroupId);
 public record IdentityState(string Id, string CredentialHash, string RecoveryHash, string? GroupId);
 public record Group(string Id, string Name, string OwnerId, string? JoinCode, string MembershipId, IReadOnlyList<Member> Members);
 public record IdentityResult(string IdentityId, string Credential, string RecoveryCode);
@@ -46,3 +47,5 @@ public record Head(long Sequence, bool Disabled = false);
 public record Mutation(string Fingerprint, Viewing Result);
 public record Counter(long Window, int Count);
 public record CacheValue(string Json, DateTimeOffset ExpiresAt);
+public record ViewingDeletionJob(string IdentityId, string ViewingId, string ExpectedVersion, string MutationId);
+public record HistoryReference(string EventKey, string MutationKey);

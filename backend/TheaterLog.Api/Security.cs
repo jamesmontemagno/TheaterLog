@@ -55,16 +55,15 @@ public sealed class Throttle(IStore store, TimeProvider clock)
     }
 }
 
-public sealed class InviteCodes
+public class InviteCodes
 {
-    private readonly byte[] key;
-    public InviteCodes() : this(Convert.FromBase64String(Environment.GetEnvironmentVariable("INVITE_SIGNING_KEY") ??
-        throw new InvalidOperationException("INVITE_SIGNING_KEY must be a base64-encoded random key of at least 32 bytes."))) { }
-    public InviteCodes(byte[] key)
+    private const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    public virtual string Create() => new(Enumerable.Range(0, 8).Select(_ => Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)]).ToArray());
+    public static string Normalize(string code)
     {
-        if (key.Length < 32) throw new InvalidOperationException("INVITE_SIGNING_KEY requires at least 32 bytes.");
-        this.key = key;
+        var normalized = code.Trim().ToUpperInvariant();
+        if (normalized.Length != 8 || normalized.Any(c => !Alphabet.Contains(c)))
+            throw new ApiException(404, "invalid_invite", "The invite is invalid or disabled.");
+        return normalized;
     }
-    public string Create(string groupId, string nonce) => groupId + "." +
-        Security.Base64(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(groupId + ":" + nonce)));
 }

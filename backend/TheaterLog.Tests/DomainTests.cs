@@ -108,7 +108,7 @@ public sealed class DomainTests
         var tombstone = await f.Diary.Delete(user.IdentityId, id, deletion);
         Assert.True(tombstone.Deleted);
         Assert.Equal(tombstone, await f.Diary.Delete(user.IdentityId, id, deletion));
-        Assert.Equal(first, await f.Diary.Put(user.IdentityId, id, firstInput));
+        Assert.Equal(tombstone, await f.Diary.Put(user.IdentityId, id, firstInput));
         Assert.Empty((await f.Diary.Diary(user.IdentityId, null, 10)).Items);
         await Assert.ThrowsAsync<ApiException>(() => f.Diary.Put(user.IdentityId, id, f.Input(version: tombstone.Version)));
     }
@@ -127,7 +127,7 @@ public sealed class DomainTests
         var update = await f.Diary.Put(user.IdentityId, first.Id, f.Input(version: first.Version));
         var deleted = await f.Diary.Delete(user.IdentityId, second.Id, new(second.Version, Security.Id()));
         var remaining = await f.Diary.Sync(user.IdentityId, page.NextCursor, 100);
-        Assert.Equal(new[] { second, update, deleted }, remaining.Items);
+        Assert.Equal(new[] { deleted, update, deleted }, remaining.Items);
         Assert.False(remaining.HasMore);
         Assert.Empty((await f.Diary.Sync(user.IdentityId, remaining.NextCursor, 100)).Items);
         Assert.Equal(4, (await f.Diary.Sync(user.IdentityId, null, 100)).Items.Count);

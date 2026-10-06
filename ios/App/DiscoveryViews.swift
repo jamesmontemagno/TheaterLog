@@ -54,20 +54,26 @@ struct FeedView: View {
 
 struct SearchView: View {
     @Environment(AppModel.self) private var model
+    var loggingMode = false
     @State private var query = ""
     @State private var results: [Movie] = []
     @State private var loading = false
     @State private var more = false
     @State private var page = 1
     @State private var message: String?
+    @State private var loggingMovie: Movie?
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 18)]
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if query.trimmed.isEmpty {
-                        Text("Find your next\nbig-screen memory.")
+                        Text(loggingMode ? "What did you see?" : "Find your next\nbig-screen memory.")
                             .font(.system(.largeTitle, design: .serif).bold()).padding(.vertical, 20)
+                        if loggingMode {
+                            Text("Choose a saved film or search for a title. Every log creates a separate cinema visit.")
+                                .foregroundStyle(.secondary)
+                        }
                         if !model.movies.isEmpty {
                             Text("ON YOUR RADAR").font(.caption.bold()).tracking(2).foregroundStyle(Color.cinemaGold)
                         }
@@ -76,7 +82,13 @@ struct SearchView: View {
                     if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                         ForEach(query.trimmed.isEmpty ? model.cachedSearch("") : results) { movie in
-                            NavigationLink(value: movie) { PosterCard(movie: movie) }.buttonStyle(.plain)
+                            if loggingMode {
+                                Button { loggingMovie = movie } label: { PosterCard(movie: movie) }
+                                    .buttonStyle(.plain).accessibilityIdentifier("log-movie-\(movie.id)")
+                            } else {
+                                NavigationLink(value: movie) { PosterCard(movie: movie) }
+                                    .buttonStyle(.plain).accessibilityIdentifier("movie-\(movie.id)")
+                            }
                         }
                     }
                     if !loading && !query.trimmed.isEmpty && results.isEmpty && message == nil {
@@ -90,9 +102,10 @@ struct SearchView: View {
                 }.padding(20)
             }
             .background(Color.cinemaBlack)
-            .navigationTitle("Discover")
+            .navigationTitle(loggingMode ? "Log a visit" : "Discover")
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
+            .sheet(item: $loggingMovie) { LogVisitView(movie: $0) }
             .task(id: query) { await search() }
         }
     }
@@ -138,10 +151,16 @@ struct MovieDetailView: View {
     let movie: Movie
     @State private var fullMovie: Movie?
     @State private var stats: MovieStats?
-    @State private var statsMembershipID: String?
+    @State private var statsSignature: GroupAccessSignature?
     @State private var statsError: String?
     @State private var log = false
     private var displayed: Movie { fullMovie ?? movie }
+    private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
+    private struct StatsRequestKey: Hashable {
+        let movieId: Int
+        let group: GroupAccessSignature
+        let isSyncing: Bool
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -169,7 +188,7 @@ struct MovieDetailView: View {
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("In \(group.name)").font(.title2.bold())
-                            if let stats, statsMembershipID == group.membershipId {
+                            if let stats, statsSignature == groupSignature {
                                 if let rating = stats.averageRating {
                                     HStack(alignment: .firstTextBaseline) {
                                         Text(rating.formatted(.number.precision(.fractionLength(1)))).font(.system(size: 46, weight: .bold, design: .rounded))
@@ -193,25 +212,25 @@ struct MovieDetailView: View {
         .background(Color.cinemaBlack)
         .navigationTitle(displayed.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $log) { LogVisitView(movie: displayed) }
-        .task(id: "\(movie.id)-\(model.group?.membershipId ?? "private")-\(model.isSyncing)") {
+        .task(id: StatsRequestKey(movieId: movie.id, group: groupSignature, isSyncing: model.isSyncing)) {
             stats = nil
-            statsMembershipID = nil
+            statsSignature = nil
             statsError = nil
-            let membership = model.group?.membershipId
+            let signature = groupSignature
             fullMovie = await model.movie(movie.id)
             guard !Task.isCancelled else { return }
             do {
                 let result = try await model.stats(for: displayed)
-                guard !Task.isCancelled, membership == model.group?.membershipId else { return }
-                statsMembershipID = membership
+                guard !Task.isCancelled, signature == groupSignature else { return }
+                statsSignature = signature
                 stats = result
             } catch {
-                guard !Task.isCancelled, membership == model.group?.membershipId else { return }
+                guard !Task.isCancelled, signature == groupSignature else { return }
                 statsError = error.localizedDescription
             }
         }
-        .onChange(of: model.group?.membershipId) { _, _ in
-            stats = nil; statsMembershipID = nil; statsError = nil
+        .onChange(of: groupSignature) { _, _ in
+            stats = nil; statsSignature = nil; statsError = nil
         }
     }
     private func memberSection(_ title: String, members: [Member], icon: String) -> some View {

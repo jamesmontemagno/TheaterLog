@@ -1,0 +1,243 @@
+import SwiftUI
+import TheaterLogCore
+
+struct DiaryView: View {
+    @Environment(AppModel.self) private var model
+    @State private var editing: Viewing?
+    @State private var deleting: Viewing?
+    private var years: [Int] {
+        Array(Set(model.liveEntries.map { Calendar.current.component(.year, from: $0.seenDate) })).sorted(by: >)
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    let counts = DiaryMath.counts(model.entries)
+                    HStack(spacing: 36) {
+                        countLabel(counts.visits, label: "cinema visits")
+                        countLabel(counts.movies, label: "unique films")
+                        Spacer()
+                    }.padding(.vertical, 12)
+                }.listRowBackground(Color.clear)
+                if !model.conflicts.isEmpty {
+                    Section {
+                        NavigationLink { ConflictView() } label: {
+                            Label("\(model.conflicts.count) changes need your decision", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
+                                .foregroundStyle(Color.cinemaGold)
+                        }
+                    }
+                }
+                if model.liveEntries.isEmpty {
+                    ContentUnavailableView("Your opening night awaits", systemImage: "ticket",
+                        description: Text("Find a film in Discover, then log your first cinema visit. Repeat visits get their own ticket."))
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(years, id: \.self) { year in
+                    let visits = model.liveEntries.filter { Calendar.current.component(.year, from: $0.seenDate) == year }
+                    Section {
+                        ForEach(visits) { entry in
+                            Button { editing = entry } label: {
+                                DiaryRow(entry: entry, movie: model.movies[entry.movieId],
+                                         pending: model.pending.contains { $0.entryId == entry.id })
+                            }
+                            .buttonStyle(.plain)
+                            .task(id: entry.movieId) {
+                                if model.movies[entry.movieId] == nil { _ = await model.movie(entry.movieId) }
+                            }
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { deleting = entry }
+                                Button("Edit") { editing = entry }.tint(.cinemaGold)
+                            }
+                        }
+                    } header: {
+                        let counts = DiaryMath.counts(visits)
+                        Text("\(String(year)) · \(counts.visits) visits · \(counts.movies) films")
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden).background(Color.cinemaBlack)
+            .navigationTitle("Your diary")
+            .refreshable { await model.sync() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: model.diaryExport) { Label("Export diary", systemImage: "square.and.arrow.up") }
+                }
+            }
+            .sheet(item: $editing) { entry in
+                LogVisitView(movie: model.movies[entry.movieId] ?? Movie(id: entry.movieId, title: "Saved movie"), editing: entry)
+            }
+            .confirmationDialog("Delete this cinema visit?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Delete visit", role: .destructive) {
+                    if let deleting { model.deleteViewing(deleting) }
+                    deleting = nil
+                }
+            } message: { Text("It will be removed from your diary and your circle after syncing. Deletion cannot be undone.") }
+        }
+    }
+    private func countLabel(_ count: Int, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(count.formatted()).font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(Color.cinemaGold)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct DiaryRow: View {
+    let entry: Viewing
+    let movie: Movie?
+    let pending: Bool
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            if let movie {
+                MovieArtwork(movie: movie).frame(width: 66, height: 99).clipShape(.rect(cornerRadius: 10))
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Text(movie?.title ?? "Movie #\(entry.movieId)").font(.headline)
+                HStack {
+                    if let reaction = entry.reaction { Text("\(reaction.symbol) \(reaction.title)").font(.subheadline) }
+                    RatingLabel(halfStars: entry.ratingHalfStars)
+                }
+                Text(entry.seenDate, format: .dateTime.month(.abbreviated).day()).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if let location = entry.location { Text(location).lineLimit(1) }
+                    Image(systemName: entry.groupId == nil ? "lock.fill" : "person.3.fill")
+                    if pending { Image(systemName: "arrow.triangle.2.circlepath").accessibilityLabel("Waiting to sync") }
+                }.font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }.padding(.vertical, 6)
+    }
+}
+
+struct LogVisitView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let movie: Movie
+    let editing: Viewing?
+    @State private var reaction: Reaction?
+    @State private var rating = 0
+    @State private var seenDate = Date.now
+    @State private var review = ""
+    @State private var location = ""
+    @State private var sharing = true
+    @State private var savingError: String?
+
+    init(movie: Movie, editing: Viewing? = nil) {
+        self.movie = movie; self.editing = editing
+        _reaction = State(initialValue: editing?.reaction)
+        _rating = State(initialValue: editing?.ratingHalfStars ?? 0)
+        _seenDate = State(initialValue: editing?.seenDate ?? .now)
+        _review = State(initialValue: editing?.review ?? "")
+        _location = State(initialValue: editing?.location ?? "")
+        _sharing = State(initialValue: editing == nil || editing?.groupId != nil)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 16) {
+                        MovieArtwork(movie: movie).frame(width: 64, height: 96).clipShape(.rect(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(movie.title).font(.headline)
+                            Text(editing == nil ? "Another night. A new memory." : "Make this memory yours.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }.listRowBackground(Color.clear)
+                Section("How did it feel?") {
+                    HStack(spacing: 6) {
+                        ForEach(Reaction.allCases, id: \.self) { value in
+                            Button {
+                                reaction = reaction == value ? nil : value
+                            } label: {
+                                VStack(spacing: 8) {
+                                    Text(value.symbol).font(.largeTitle)
+                                    Text(value.title).font(.caption)
+                                }
+                                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                                .background(reaction == value ? Color.cinemaGold.opacity(0.2) : .clear,
+                                            in: .rect(cornerRadius: 14))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(reaction == value ? .isSelected : [])
+                            .accessibilityIdentifier("reaction-\(value.rawValue)")
+                        }
+                    }
+                }
+                Section("The details · optional") {
+                    Picker("Star rating", selection: $rating) {
+                        Text("No rating").tag(0)
+                        ForEach(1...10, id: \.self) { value in
+                            Text("\((Double(value) / 2).formatted()) ★").tag(value)
+                        }
+                    }
+                    DatePicker("Seen on", selection: $seenDate, in: ...Date.now, displayedComponents: .date)
+                    TextField("Cinema or location", text: $location).textInputAutocapitalization(.words)
+                    if !model.recentLocations.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(model.recentLocations, id: \.self) { place in
+                                    Button(place) { location = place }.buttonStyle(.bordered).font(.caption)
+                                }
+                            }
+                        }
+                    }
+                    TextField("A few words to remember it…", text: $review, axis: .vertical)
+                        .lineLimit(3...8)
+                }
+                Section {
+                    if let group = model.group {
+                        Toggle("Share with \(group.name)", isOn: $sharing)
+                    } else {
+                        Label("Private · only in your diary", systemImage: "lock.fill")
+                    }
+                } footer: {
+                    Text("Shared visits include your reaction, rating, review, date, and location. Your diary is saved on this device first; sharing happens when sync succeeds.")
+                }
+                if let savingError { Section { Text(savingError).foregroundStyle(.red) } }
+            }
+            .navigationTitle(editing == nil ? "Log a visit" : "Edit visit").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", systemImage: "checkmark") { save() }
+                        .disabled(model.isBusy || review.count > 4_000 || location.count > 200)
+                        .accessibilityIdentifier("saveVisit")
+                }
+            }
+        }
+    }
+    private func save() {
+        var entry = editing ?? Viewing(movieId: movie.id)
+        entry.reaction = reaction; entry.ratingHalfStars = rating == 0 ? nil : rating
+        entry.seenDate = seenDate; entry.review = review.nilIfEmpty; entry.location = location.nilIfEmpty
+        entry.groupId = sharing ? model.group?.id : nil
+        entry.membershipId = sharing ? model.group?.membershipId : nil
+        entry.updatedAt = .now
+        do { try model.save(entry, movie: movie); dismiss() }
+        catch { savingError = error.localizedDescription }
+    }
+}
+
+struct ConflictView: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        List {
+            Section {
+                Text("No changes are silently overwritten. Sync first to obtain the latest server copy, then decide what to keep. Keeping your work creates a private visit; a server deletion is never undone.")
+                    .font(.subheadline)
+                Button("Sync now", systemImage: "arrow.clockwise") { Task { await model.sync() } }.disabled(model.isSyncing)
+            }
+            ForEach(model.conflicts) { mutation in
+                Section(model.movies[mutation.write.movieId]?.title ?? "Cinema visit") {
+                    Text(mutation.error ?? "This visit changed on another device.")
+                    if let review = mutation.write.review { Text("Your review: \(review)").foregroundStyle(.secondary) }
+                    Button("Keep my latest changes privately") { Task { await model.resolve(mutation, keepLocal: true) } }
+                        .disabled(model.isSyncing || model.isBusy)
+                    Button("Use server copy / discard local changes", role: .destructive) {
+                        Task { await model.resolve(mutation, keepLocal: false) }
+                    }.disabled(model.isSyncing || model.isBusy)
+                }
+            }
+        }.navigationTitle("Resolve changes")
+    }
+}

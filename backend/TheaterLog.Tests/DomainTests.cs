@@ -1,0 +1,208 @@
+using TheaterLog;
+using Xunit;
+
+namespace TheaterLog.Tests;
+
+public sealed class DomainTests
+{
+    [Fact]
+    public async Task RecoveryRevokesCredentialAndOldRecovery()
+    {
+        var f = new Fixture();
+        var original = await f.Directory.CreateIdentity();
+        var recovered = await f.Directory.Recover(original.RecoveryCode);
+        Assert.Equal(original.IdentityId, recovered.IdentityId);
+        Assert.Equal(401, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Authenticate("Bearer " + original.Credential))).Status);
+        Assert.Equal(401, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Recover(original.RecoveryCode))).Status);
+        Assert.Equal(original.IdentityId, (await f.Directory.Authenticate("Bearer " + recovered.Credential)).Id);
+        var stored = await f.Store.Get("directory", "i_" + original.IdentityId);
+        Assert.DoesNotContain(recovered.Credential, stored!.Value);
+        Assert.DoesNotContain(recovered.RecoveryCode, stored.Value);
+    }
+
+    [Fact]
+    public async Task OwnershipAndCrossGroupAccessAreEnforced()
+    {
+        var f = new Fixture();
+        var owner = await f.Directory.CreateIdentity();
+        var user = await f.Directory.CreateIdentity();
+        var outsider = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        await f.Directory.JoinGroup(user.IdentityId, group.JoinCode!, "Member");
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.GetGroup(outsider.IdentityId, group.Id))).Status);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Leave(owner.IdentityId, group.Id))).Status);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.DeleteIdentity(owner.IdentityId))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Invite(user.IdentityId, group.Id, false))).Status);
+        await f.Directory.Transfer(owner.IdentityId, group.Id, user.IdentityId);
+        await f.Directory.Leave(owner.IdentityId, group.Id);
+        Assert.Equal(user.IdentityId, (await f.Directory.GetGroup(user.IdentityId, group.Id)).OwnerId);
+        await f.Directory.DeleteGroup(user.IdentityId, group.Id);
+        Assert.Null((await f.Directory.Me(user.IdentityId)).Group);
+    }
+
+    [Fact]
+    public async Task ConcurrentJoinsCannotCreateTwoActiveMemberships()
+    {
+        var store = new MemoryStore();
+        var f = new Fixture(store);
+        var a = await f.Directory.CreateIdentity();
+        var b = await f.Directory.CreateIdentity();
+        var user = await f.Directory.CreateIdentity();
+        var first = await f.Directory.CreateGroup(a.IdentityId, "A", "A");
+        var second = await f.Directory.CreateGroup(b.IdentityId, "B", "B");
+        var arrived = 0;
+        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BeforeCommit = async (partition, writes) =>
+        {
+            if (partition == "directory" && writes.Any(w => w.Key == "i_" + user.IdentityId))
+            {
+                if (Interlocked.Increment(ref arrived) == 2) barrier.SetResult();
+                await barrier.Task;
+            }
+        };
+        var results = await Task.WhenAll(Attempt(first), Attempt(second));
+        Assert.Single(results, r => r);
+        var state = await f.Directory.Me(user.IdentityId);
+        Assert.NotNull(state.Group);
+        async Task<bool> Attempt(Group group)
+        {
+            try { await f.Directory.JoinGroup(user.IdentityId, group.JoinCode!, "User"); return true; }
+            catch (ApiException e) when (e.Status == 409) { return false; }
+        }
+    }
+
+    [Fact]
+    public async Task RejoiningDoesNotExposeOldSharesAndUnsharePreservesDiary()
+    {
+        var f = new Fixture();
+        var owner = await f.Directory.CreateIdentity();
+        var user = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "A", "Owner");
+        var joined = await f.Directory.JoinGroup(user.IdentityId, group.JoinCode!, "User");
+        var entry = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(joined));
+        Assert.Single((await f.Groups.Feed(owner.IdentityId, group.Id, null, 10)).Items);
+        await f.Directory.Leave(owner.IdentityId, group.Id, user.IdentityId);
+        Assert.Empty((await f.Groups.Feed(owner.IdentityId, group.Id, null, 10)).Items);
+        var rejoined = await f.Directory.JoinGroup(user.IdentityId, group.JoinCode!, "User");
+        Assert.NotEqual(joined.MembershipId, rejoined.MembershipId);
+        Assert.Empty((await f.Groups.Feed(owner.IdentityId, group.Id, null, 10)).Items);
+        await Assert.ThrowsAsync<ApiException>(() => f.Diary.Put(user.IdentityId, entry.Id, f.Input(joined, version: entry.Version)));
+        await f.Diary.Put(user.IdentityId, entry.Id, f.Input(rejoined, version: entry.Version));
+        await f.Directory.UnshareAll(user.IdentityId, group.Id);
+        Assert.Empty((await f.Groups.Feed(owner.IdentityId, group.Id, null, 10)).Items);
+        Assert.Single((await f.Diary.Diary(user.IdentityId, null, 10)).Items);
+    }
+
+    [Fact]
+    public async Task MutationRetriesReturnOriginalResultEvenAfterUpdateAndDelete()
+    {
+        var f = new Fixture();
+        var user = await f.Directory.CreateIdentity();
+        var id = Security.Id();
+        var firstInput = f.Input();
+        var first = await f.Diary.Put(user.IdentityId, id, firstInput);
+        var second = await f.Diary.Put(user.IdentityId, id, f.Input(version: first.Version));
+        Assert.Equal(first, await f.Diary.Put(user.IdentityId, id, firstInput));
+        await Assert.ThrowsAsync<ApiException>(() => f.Diary.Put(user.IdentityId, id, firstInput with { Review = "Changed" }));
+        var deletion = new DeleteViewing(second.Version, Security.Id());
+        var tombstone = await f.Diary.Delete(user.IdentityId, id, deletion);
+        Assert.True(tombstone.Deleted);
+        Assert.Equal(tombstone, await f.Diary.Delete(user.IdentityId, id, deletion));
+        Assert.Equal(first, await f.Diary.Put(user.IdentityId, id, firstInput));
+        Assert.Empty((await f.Diary.Diary(user.IdentityId, null, 10)).Items);
+        await Assert.ThrowsAsync<ApiException>(() => f.Diary.Put(user.IdentityId, id, f.Input(version: tombstone.Version)));
+    }
+
+    [Fact]
+    public async Task SyncPaginationIncludesConcurrentChangesAndTombstones()
+    {
+        var f = new Fixture();
+        var user = await f.Directory.CreateIdentity();
+        var initial = await f.Diary.Sync(user.IdentityId, null, 1);
+        Assert.NotEmpty(initial.NextCursor);
+        var first = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input());
+        var second = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input());
+        var page = await f.Diary.Sync(user.IdentityId, initial.NextCursor, 1);
+        Assert.True(page.HasMore);
+        var update = await f.Diary.Put(user.IdentityId, first.Id, f.Input(version: first.Version));
+        var deleted = await f.Diary.Delete(user.IdentityId, second.Id, new(second.Version, Security.Id()));
+        var remaining = await f.Diary.Sync(user.IdentityId, page.NextCursor, 100);
+        Assert.Equal(new[] { second, update, deleted }, remaining.Items);
+        Assert.False(remaining.HasMore);
+        Assert.Empty((await f.Diary.Sync(user.IdentityId, remaining.NextCursor, 100)).Items);
+        Assert.Equal(4, (await f.Diary.Sync(user.IdentityId, null, 100)).Items.Count);
+    }
+
+    [Fact]
+    public async Task ConcurrentDiaryWritesHaveContiguousEvents()
+    {
+        var store = new MemoryStore();
+        var f = new Fixture(store);
+        var user = await f.Directory.CreateIdentity();
+        var arrived = 0;
+        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BeforeCommit = async (partition, writes) =>
+        {
+            if (partition == user.IdentityId && Interlocked.Increment(ref arrived) <= 2)
+            {
+                if (arrived == 2) barrier.TrySetResult();
+                await barrier.Task;
+            }
+        };
+        await Task.WhenAll(f.Diary.Put(user.IdentityId, Security.Id(), f.Input()), f.Diary.Put(user.IdentityId, Security.Id(), f.Input()));
+        Assert.Equal(2, (await f.Diary.Sync(user.IdentityId, null, 10)).Items.Count);
+        Assert.Equal(2, (await store.Get(user.IdentityId, "h"))!.As<Head>().Sequence);
+    }
+
+    [Fact]
+    public async Task StatsUseLatestNonemptyRatingBySeenDateThenUpdate()
+    {
+        var f = new Fixture();
+        var user = await f.Directory.CreateIdentity();
+        var other = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(user.IdentityId, "A", "Owner");
+        var joined = await f.Directory.JoinGroup(other.IdentityId, group.JoinCode!, "Other");
+        await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group, 2) with { SeenDate = f.Clock.Now.AddDays(-5) });
+        await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group, 10));
+        f.Clock.Now = f.Clock.Now.AddSeconds(1);
+        await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group, 6) with { SeenDate = f.Clock.Now.AddDays(-1).AddSeconds(-1) });
+        await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group, null));
+        await f.Diary.Put(other.IdentityId, Security.Id(), f.Input(joined, 8));
+        var stats = await f.Groups.Stats(user.IdentityId, group.Id, 42);
+        Assert.Equal(3.5, stats.AverageRating);
+        Assert.Equal(2, stats.Seen.Count);
+        Assert.Empty(stats.NotSeen);
+        Assert.Equal(5, stats.Reviews.Count);
+    }
+
+    [Fact]
+    public async Task DeleteIdentityPurgesPrivateDataAndBlocksLateWrites()
+    {
+        var f = new Fixture();
+        var user = await f.Directory.CreateIdentity();
+        await f.Diary.Put(user.IdentityId, Security.Id(), f.Input());
+        await f.Directory.DeleteIdentity(user.IdentityId);
+        Assert.Equal(401, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Authenticate("Bearer " + user.Credential))).Status);
+        var rows = await f.Store.Query(user.IdentityId, "", "~", 100);
+        Assert.Single(rows);
+        Assert.True(rows[0].As<Head>().Disabled);
+        await Assert.ThrowsAsync<ApiException>(() => f.Diary.Put(user.IdentityId, Security.Id(), f.Input()));
+    }
+
+    [Fact]
+    public async Task DistributedThrottleAndInviteRotation()
+    {
+        var f = new Fixture();
+        await f.Throttle.Check("test", "global", 1);
+        var independent = new Throttle(f.Store, f.Clock);
+        Assert.Equal(429, (await Assert.ThrowsAsync<ApiException>(() => independent.Check("test", "global", 1))).Status);
+        var owner = await f.Directory.CreateIdentity();
+        var user = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "A", "Owner");
+        var rotated = await f.Directory.Invite(owner.IdentityId, group.Id, true);
+        Assert.NotEqual(group.JoinCode, rotated.JoinCode);
+        await Assert.ThrowsAsync<ApiException>(() => f.Directory.JoinGroup(user.IdentityId, group.JoinCode!, "User"));
+        await f.Directory.Invite(owner.IdentityId, group.Id, false);
+        await Assert.ThrowsAsync<ApiException>(() => f.Directory.JoinGroup(user.IdentityId, rotated.JoinCode!, "User"));
+    }
+}

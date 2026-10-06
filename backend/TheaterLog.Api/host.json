@@ -1,0 +1,5 @@
+{
+  "version": "2.0",
+  "extensions": { "http": { "routePrefix": "api/v1", "maxOutstandingRequests": 200, "maxConcurrentRequests": 100 } },
+  "logging": { "logLevel": { "default": "Warning", "Host.Results": "Warning", "Function": "Warning" } }
+}

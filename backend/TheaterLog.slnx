@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TheaterLog.Api/TheaterLog.Api.csproj" />
+  <Project Path="TheaterLog.Tests/TheaterLog.Tests.csproj" />
+</Solution>

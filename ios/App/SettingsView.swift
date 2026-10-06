@@ -1,0 +1,139 @@
+import SwiftUI
+import TheaterLogCore
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var setup = false
+    @State private var recover = false
+    @State private var action: DestructiveAction?
+    @State private var transferMember: Member?
+    private enum DestructiveAction: Identifiable {
+        case leave, deleteGroup, withdraw, identity, remove(Member)
+        var id: String {
+            switch self {
+            case .leave: "leave"
+            case .deleteGroup: "group"
+            case .withdraw: "withdraw"
+            case .identity: "identity"
+            case .remove(let member): member.id
+            }
+        }
+        var title: String {
+            switch self {
+            case .leave: "Leave circle"
+            case .deleteGroup: "Delete circle"
+            case .withdraw: "Withdraw all my shares"
+            case .identity: "Delete my identity"
+            case .remove(let member): "Remove \(member.displayName)"
+            }
+        }
+        var explanation: String {
+            switch self {
+            case .leave: "Your diary stays private. Your circle shares are removed. Previously downloaded copies may remain on other devices until they reconnect."
+            case .deleteGroup: "Permanently delete the circle and its feed for everyone. Members keep their private diaries."
+            case .withdraw: "Remove all your current shares. Pending shares are blocked until you choose whether to keep them private. Future new visits can still be shared."
+            case .identity: "Permanently delete your server identity and diary, then erase this device’s private cache and pending work. This cannot be undone. Owners must transfer ownership or delete their circle first."
+            case .remove: "This person loses circle access and their shares are removed. Their private diary is not deleted."
+            }
+        }
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Your circle") {
+                    if let group = model.group {
+                        LabeledContent("Name", value: group.name)
+                        LabeledContent("People", value: String(group.members.count))
+                        LabeledContent("Your role", value: model.isOwner ? "Owner" : "Member")
+                        if model.isOwner {
+                            if let code = group.joinCode {
+                                HStack {
+                                    Text("Invite code")
+                                    Spacer()
+                                    Text(code).font(.system(.body, design: .monospaced)).textSelection(.enabled).privacySensitive()
+                                }
+                                ShareLink("Share invite code", item: code)
+                            } else { Text("Invites are disabled").foregroundStyle(.secondary) }
+                            Button("Rotate invite code") { Task { await model.rotateInvite(enabled: true) } }
+                            Button("Disable invites") { Task { await model.rotateInvite(enabled: false) } }
+                                .disabled(group.joinCode == nil)
+                        }
+                        Button("Withdraw all my shares", role: .destructive) { action = .withdraw }
+                        if !model.isOwner { Button("Leave circle", role: .destructive) { action = .leave } }
+                    } else {
+                        Button("Create or join a circle") { setup = true }.disabled(!model.isAuthenticated)
+                    }
+                }
+                if let group = model.group {
+                    Section("Members") {
+                        ForEach(group.members) { member in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(member.displayName)
+                                    if member.id == group.ownerId { Text("Owner").font(.caption).foregroundStyle(Color.cinemaGold) }
+                                }
+                                Spacer()
+                                if member.id == model.identityId {
+                                    Text("You").foregroundStyle(.secondary)
+                                } else if model.isOwner {
+                                    Menu {
+                                        Button("Transfer ownership") { transferMember = member }
+                                        Button("Remove member", role: .destructive) { action = .remove(member) }
+                                    } label: { Image(systemName: "ellipsis.circle") }
+                                        .accessibilityLabel("Manage \(member.displayName)")
+                                }
+                            }
+                        }
+                        if model.isOwner { Button("Delete circle", role: .destructive) { action = .deleteGroup } }
+                    }
+                }
+                Section("Sync & identity") {
+                    LabeledContent("Pending changes", value: String(model.pending.count))
+                    if !model.conflicts.isEmpty {
+                        NavigationLink("Resolve conflicting changes") { ConflictView() }
+                    }
+                    Button(model.isSyncing ? "Syncing…" : "Sync now", systemImage: "arrow.clockwise") {
+                        Task { await model.sync() }
+                    }.disabled(model.isSyncing || !model.isAuthenticated)
+                    ShareLink("Export local diary", item: model.diaryExport)
+                    Button("Recover or switch identity") { recover = true }
+                    Button("Delete identity and diary", role: .destructive) { action = .identity }
+                        .disabled(!model.isAuthenticated)
+                }
+                Section("Your privacy") {
+                    Text("Your credential is stored only in this device’s Keychain. The app never stores your recovery code; save it in a password manager when it is shown.")
+                    Text("Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.")
+                    Text("Sync runs while the app is active and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.")
+                    Text("Recovery replaces all private local data, including unsynced entries. A revoked credential does not erase your unsynced diary: export it before recovering.")
+                }.font(.footnote).foregroundStyle(.secondary)
+                Section { TMDBAttribution() }.listRowBackground(Color.clear)
+            }
+            .navigationTitle("Settings")
+            .disabled(model.isBusy)
+            .sheet(isPresented: $setup) { GroupSetupView() }
+            .sheet(isPresented: $recover) { RecoverIdentityView() }
+            .confirmationDialog(action?.title ?? "", isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), titleVisibility: .visible) {
+                Button(action?.title ?? "Confirm", role: .destructive) {
+                    let selected = action
+                    action = nil
+                    Task {
+                        switch selected {
+                        case .leave: await model.leaveGroup()
+                        case .deleteGroup: await model.leaveGroup(delete: true)
+                        case .withdraw: await model.withdrawShares()
+                        case .identity: await model.deleteIdentity()
+                        case .remove(let member): await model.removeMember(member)
+                        case nil: break
+                        }
+                    }
+                }
+            } message: { Text(action?.explanation ?? "") }
+            .confirmationDialog("Transfer ownership?", isPresented: Binding(get: { transferMember != nil }, set: { if !$0 { transferMember = nil } }), titleVisibility: .visible) {
+                Button("Make \(transferMember?.displayName ?? "member") owner") {
+                    if let member = transferMember { Task { await model.transfer(to: member.id) } }
+                    transferMember = nil
+                }
+            } message: { Text("You will become a regular member. The new owner will control invites, membership, and circle deletion.") }
+        }
+    }
+}

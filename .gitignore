@@ -10,6 +10,19 @@
 *.userosscache
 *.sln.docstates
 *.env
+local.settings.json
+.DS_Store
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj/
+*.xcworkspace/
+*.xcresult/
+*.ipa
+*.dSYM/
+.azurite/
+.publish/
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

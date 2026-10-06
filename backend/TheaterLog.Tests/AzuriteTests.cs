@@ -1,0 +1,59 @@
+using Azure.Data.Tables;
+using TheaterLog;
+using Xunit;
+
+namespace TheaterLog.Tests;
+
+public sealed class AzuriteTests
+{
+    [AzuriteFact]
+    public async Task RealTableTransactionsAndPagination()
+    {
+        var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING")!;
+        var table = new TableClient(connection, "TheaterLogTest" + Guid.NewGuid().ToString("N"));
+        await table.CreateIfNotExistsAsync();
+        try
+        {
+            var store = new TableStore(table);
+            var f = new Fixture(store);
+            var user = await f.Directory.CreateIdentity();
+            var group = await f.Directory.CreateGroup(user.IdentityId, "Azurite", "Tester");
+            var first = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group));
+            var second = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input(group));
+            var retryInput = f.Input(group, version: first.Version);
+            var retries = await Task.WhenAll(f.Diary.Put(user.IdentityId, first.Id, retryInput), f.Diary.Put(user.IdentityId, first.Id, retryInput));
+            Assert.Equal(retries[0], retries[1]);
+            first = retries[0];
+            var firstPage = await f.Diary.Diary(user.IdentityId, null, 1);
+            var secondPage = await f.Diary.Diary(user.IdentityId, firstPage.NextCursor, 1);
+            Assert.NotEqual(firstPage.Items[0].Id, secondPage.Items[0].Id);
+            Assert.Null(secondPage.NextCursor);
+            var feed = await f.Groups.Feed(user.IdentityId, group.Id, null, 1);
+            Assert.NotNull(feed.NextCursor);
+            Assert.Single((await f.Groups.Feed(user.IdentityId, group.Id, feed.NextCursor, 1)).Items);
+            var staleHead = await store.Get(user.IdentityId, "h");
+            var updated = await f.Diary.Put(user.IdentityId, first.Id, f.Input(group, 10, first.Version));
+            var stats = await f.Groups.Stats(user.IdentityId, group.Id, 42);
+            Assert.Equal(2, stats.Reviews.Count);
+            await f.Diary.Delete(user.IdentityId, second.Id, new(second.Version, Security.Id()));
+            var sync = await f.Diary.Sync(user.IdentityId, null, 100);
+            Assert.Equal(5, sync.Items.Count);
+            Assert.True(sync.Items[^1].Deleted);
+            await Assert.ThrowsAsync<ApiException>(() => store.Commit(user.IdentityId, [Write.Put("h", new Head(999), staleHead!.ETag)]));
+            Assert.Equal(updated.Id, (await f.Diary.Diary(user.IdentityId, null, 10)).Items.Single().Id);
+            await f.Directory.DeleteGroup(user.IdentityId, group.Id);
+            await f.Directory.DeleteIdentity(user.IdentityId);
+            Assert.Single(await store.Query(user.IdentityId, "", "~", 100));
+        }
+        finally { await table.DeleteAsync(); }
+    }
+}
+
+public sealed class AzuriteFactAttribute : FactAttribute
+{
+    public AzuriteFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") is null)
+            Skip = "Set AZURITE_CONNECTION_STRING to run real Azure Tables integration tests.";
+    }
+}

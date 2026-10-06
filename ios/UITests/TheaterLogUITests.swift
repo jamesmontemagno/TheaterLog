@@ -26,6 +26,27 @@ import XCTest
         XCTAssertTrue(app.buttons["createIdentity"].exists)
     }
 
+    func testDemoLaunchAndLocalLogging() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["demoModeBanner"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["createIdentity"].exists)
+        app.tabBars.buttons["Log"].tap()
+        let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "log-movie-")).firstMatch
+        XCTAssertTrue(movie.waitForExistence(timeout: 5))
+        movie.tap()
+        app.buttons["reaction-amazing"].tap()
+        app.buttons["saveVisit"].tap()
+        app.tabBars.buttons["Diary"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["TheaterLog"].exists)
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Reset demo data"].waitForExistence(timeout: 5))
+        app.buttons["Reset demo data"].tap()
+        XCTAssertFalse(app.alerts["TheaterLog"].exists)
+    }
+
     func testLogEditAndDeleteIsolatedDiaryVisits() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]

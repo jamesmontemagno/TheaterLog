@@ -79,6 +79,16 @@ Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_UR
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 
+### Demo mode
+
+Set `AppConfiguration.demoMode` to `true` in `ios/App/DemoMode.swift`, then rebuild and launch. The flag defaults to `false`; keep it disabled for production builds.
+
+Demo mode skips onboarding and opens a sample circle with movies, friends, ratings, reviews, theater locations, and repeat visits. Discover searches only the sample catalog. Logging, editing, deleting, private/shared visits, and movie statistics work locally without Azure, TMDB credentials, or connectivity. Artwork uses the app's built-in placeholders, so no images need downloading.
+
+The demo uses a separate **in-memory SwiftData store** and never reads or writes Keychain credentials or the real diary. Changes reset on each launch; **Settings → Reset demo data** also restores the samples. Group administration, identity recovery/deletion, and server sync are disabled. A persistent banner identifies demo mode. Turn the flag off and rebuild to return to the normal app.
+
+Debug UI tests can select the demo using `-ui-testing -ui-testing-demo`; other `-ui-testing` launches retain their existing isolated fixtures regardless of the hard-coded flag.
+
 ## Validate
 
 ```sh

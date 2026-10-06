@@ -10,16 +10,22 @@ struct TheaterLogApp: App {
         do {
             #if DEBUG
             let isolated = ProcessInfo.processInfo.arguments.contains("-ui-testing")
+            let demo = isolated ? ProcessInfo.processInfo.arguments.contains("-ui-testing-demo") : AppConfiguration.demoMode
             #else
             let isolated = false
+            let demo = AppConfiguration.demoMode
             #endif
-            let store = try LocalStore(inMemory: isolated)
-            #if DEBUG
-            if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-diary") {
-                try UITestFixture.seed(store)
+            if demo {
+                _model = State(initialValue: try AppModel.demo())
+            } else {
+                let store = try LocalStore(inMemory: isolated)
+                #if DEBUG
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-diary") {
+                    try UITestFixture.seed(store)
+                }
+                #endif
+                _model = State(initialValue: AppModel(store: store, isolated: isolated))
             }
-            #endif
-            _model = State(initialValue: AppModel(store: store, isolated: isolated))
             startupError = nil
         } catch {
             _model = State(initialValue: nil)
@@ -60,7 +66,10 @@ struct RootView: View {
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if !model.isAuthenticated {
+                    if model.isDemo {
+                        StatusStrip(text: "Demo mode · sample data · resets on launch", icon: "play.rectangle")
+                            .accessibilityIdentifier("demoModeBanner")
+                    } else if !model.isAuthenticated {
                         StatusStrip(text: "Credential revoked · diary kept on this device", icon: "lock.trianglebadge.exclamationmark")
                     } else if !model.isOnline {
                         StatusStrip(text: "Offline · saved visits will sync when connected", icon: "wifi.slash")

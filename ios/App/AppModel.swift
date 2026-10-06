@@ -6,6 +6,7 @@ import TheaterLogCore
 @MainActor @Observable final class AppModel {
     let store: LocalStore
     let api: APIClient
+    private(set) var isDemo = false
     var entries: [Viewing] = []
     var movies: [Int: Movie] = [:]
     var feed: [FeedItem] = []
@@ -52,10 +53,29 @@ import TheaterLogCore
         api = apiClient ?? APIClient(baseURL: URL(string: configured ?? "") ?? URL(string: "https://localhost.invalid/api/v1")!)
     }
 
+    static func demo() throws -> AppModel {
+        let store = try LocalStore(inMemory: true)
+        try DemoStore.seed(store)
+        let api = APIClient(baseURL: URL(string: "https://localhost.invalid/api/v1")!, transport: DemoTransport())
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isDemo = true
+        return model
+    }
+
+    func resetDemo() {
+        guard isDemo else { return }
+        do {
+            try DemoStore.seed(store)
+            errorMessage = nil
+            try reload()
+        } catch { show(error) }
+    }
+
     func start() async {
         guard !started else { return }
         started = true
         do {
+            if isDemo { isAuthenticated = true }
             if !isolated {
                 _ = try KeychainVault.deviceID()
                 if let saved = try KeychainVault.read("credential"),
@@ -103,6 +123,10 @@ import TheaterLogCore
     }
 
     func authenticate(recovery: String? = nil) async {
+        guard !isDemo else {
+            errorMessage = "Identity and recovery are unavailable in demo mode."
+            return
+        }
         guard !isBusy else { return }
         isBusy = true
         let epoch = UUID()
@@ -251,6 +275,10 @@ import TheaterLogCore
         }
     }
     private func groupAction(_ action: @MainActor () async throws -> Void) async {
+        guard !isDemo else {
+            errorMessage = "Group and identity changes are unavailable in demo mode."
+            return
+        }
         guard !isBusy, !isSyncing, isAuthenticated else {
             errorMessage = "Wait for sync to finish, or recover your identity before changing group settings."
             return
@@ -270,7 +298,11 @@ import TheaterLogCore
         guard !(try store.entry(viewing.id)?.remote()?.deleted ?? false) else {
             throw APIError(status: 409, code: "deleted", message: "This visit was deleted. Log a new visit instead.")
         }
-        try store.saveDraft(viewing, movie: movie)
+        if isDemo {
+            try DemoStore.save(viewing, movie: movie, in: store)
+        } else {
+            try store.saveDraft(viewing, movie: movie)
+        }
         try reload()
         Task { await sync() }
     }
@@ -280,7 +312,11 @@ import TheaterLogCore
             var tombstone = viewing
             tombstone.deleted = true
             let movie = movies[viewing.movieId] ?? Movie(id: viewing.movieId, title: "Movie")
-            try store.saveDraft(tombstone, movie: movie, deleting: true)
+            if isDemo {
+                try DemoStore.save(tombstone, movie: movie, in: store)
+            } else {
+                try store.saveDraft(tombstone, movie: movie, deleting: true)
+            }
             try reload()
             Task { await sync() }
         } catch { show(error) }
@@ -512,6 +548,7 @@ import TheaterLogCore
     }
 
     func search(_ query: String, page: Int = 1) async throws -> SearchPage {
+        if isDemo { return DemoCatalog.search(query, page: page) }
         let epoch = generation
         let result: SearchPage = try await api.get("movies/search", query: [
             URLQueryItem(name: "q", value: query), URLQueryItem(name: "page", value: String(page))
@@ -527,6 +564,7 @@ import TheaterLogCore
             .sorted { $0.title < $1.title }
     }
     func movie(_ id: Int) async -> Movie? {
+        if isDemo { return movies[id] }
         do {
             try Task.checkCancellation()
             if let cached = try store.movies().first(where: { $0.id == id }), cached.expiresAt > .now {
@@ -584,6 +622,7 @@ import TheaterLogCore
         }
     }
     func stats(for movie: Movie) async throws -> MovieStats? {
+        if isDemo { return DemoCatalog.stats(movieId: movie.id, feed: feed) }
         guard let group, isAuthenticated, isOnline else { return nil }
         let signature = GroupAccessSignature(group)
         let epoch = generation

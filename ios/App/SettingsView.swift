@@ -40,6 +40,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if model.isDemo {
+                    Section("Demo mode") {
+                        Text("Explore sample movies and friends. Logs and edits stay in memory and reset when the app restarts. No backend or Keychain access is used.")
+                        Button("Reset demo data") { model.resetDemo() }
+                    }
+                }
                 Section("Your circle") {
                     if let group = model.group {
                         LabeledContent("Name", value: group.name)
@@ -63,7 +69,7 @@ struct SettingsView: View {
                     } else {
                         Button("Create or join a circle") { setup = true }.disabled(!model.isAuthenticated)
                     }
-                }
+                }.disabled(model.isDemo)
                 if let group = model.group {
                     Section("Members") {
                         ForEach(group.members) { member in
@@ -85,7 +91,7 @@ struct SettingsView: View {
                             }
                         }
                         if model.isOwner { Button("Delete circle", role: .destructive) { action = .deleteGroup } }
-                    }
+                    }.disabled(model.isDemo)
                 }
                 Section("Sync & identity") {
                     LabeledContent("Pending changes", value: String(model.pending.count))
@@ -94,17 +100,21 @@ struct SettingsView: View {
                     }
                     Button(model.isSyncing ? "Syncing…" : "Sync now", systemImage: "arrow.clockwise") {
                         Task { await model.sync() }
-                    }.disabled(model.isSyncing || !model.isAuthenticated)
+                    }.disabled(model.isSyncing || !model.isAuthenticated || model.isDemo)
                     ShareLink("Export local diary", item: model.diaryExport)
-                    Button("Recover or switch identity") { recover = true }
+                    Button("Recover or switch identity") { recover = true }.disabled(model.isDemo)
                     Button("Delete identity and diary", role: .destructive) { action = .identity }
-                        .disabled(!model.isAuthenticated)
+                        .disabled(!model.isAuthenticated || model.isDemo)
                 }
                 Section("Your privacy") {
-                    Text("Your credential is stored only in this device’s Keychain. The app never stores your recovery code; save it in a password manager when it is shown.")
-                    Text("Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.")
-                    Text("Sync runs while the app is active and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.")
-                    Text("Recovery replaces all private local data, including unsynced entries. A revoked credential does not erase your unsynced diary: export it before recovering.")
+                    if model.isDemo {
+                        Text("Demo mode uses fictional activity and an isolated in-memory diary. Your real diary and credentials are not read or changed. Search only covers the sample catalog; account and group administration are disabled.")
+                    } else {
+                        Text("Your credential is stored only in this device’s Keychain. The app never stores your recovery code; save it in a password manager when it is shown.")
+                        Text("Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.")
+                        Text("Sync runs while the app is active and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.")
+                        Text("Recovery replaces all private local data, including unsynced entries. A revoked credential does not erase your unsynced diary: export it before recovering.")
+                    }
                 }.font(.footnote).foregroundStyle(.secondary)
                 Section { TMDBAttribution() }.listRowBackground(Color.clear)
             }

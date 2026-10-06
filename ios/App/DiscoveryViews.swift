@@ -160,6 +160,7 @@ struct MovieDetailView: View {
         let movieId: Int
         let group: GroupAccessSignature
         let isSyncing: Bool
+        let demoRevision: Int
     }
     var body: some View {
         ScrollView {
@@ -212,7 +213,8 @@ struct MovieDetailView: View {
         .background(Color.cinemaBlack)
         .navigationTitle(displayed.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $log) { LogVisitView(movie: displayed) }
-        .task(id: StatsRequestKey(movieId: movie.id, group: groupSignature, isSyncing: model.isSyncing)) {
+        .task(id: StatsRequestKey(movieId: movie.id, group: groupSignature, isSyncing: model.isSyncing,
+                                 demoRevision: model.isDemo ? model.revision : 0)) {
             stats = nil
             statsSignature = nil
             statsError = nil

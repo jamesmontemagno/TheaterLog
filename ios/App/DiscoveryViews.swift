@@ -86,7 +86,7 @@ struct SearchView: View {
         return results
     }
     private func upcomingMovies(_ movies: [Movie]) -> [Movie] {
-        model.isDemo ? movies : MovieReleaseDate.filterUpcoming(movies)
+        model.isDemo ? movies : MovieReleaseDate.filterCurrentAndUpcoming(movies)
     }
     private var sectionHeading: String {
         if loggingMode { return "ON YOUR RADAR" }

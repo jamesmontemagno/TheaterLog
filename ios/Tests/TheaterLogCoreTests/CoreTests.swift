@@ -41,17 +41,19 @@ struct WireTests {
         #expect(Movie(id: 8, title: "X", posterPath: "/../../secret").artworkURL() == nil)
     }
 
-    @Test func upcomingMoviesIncludeTodayAndFutureDatesOnly() throws {
+    @Test func currentAndUpcomingMoviesIncludeThePriorTwoWeeks() throws {
         let timeZone = try #require(TimeZone(secondsFromGMT: 0))
         let today = try #require(ISO8601DateFormatter().date(from: "2026-10-10T12:00:00Z"))
         let movies = [
-            Movie(id: 1, title: "Yesterday", releaseDate: "2026-10-09"),
-            Movie(id: 2, title: "Today", releaseDate: "2026-10-10"),
-            Movie(id: 3, title: "Tomorrow", releaseDate: "2026-10-11"),
-            Movie(id: 4, title: "Unknown"),
-            Movie(id: 5, title: "Invalid", releaseDate: "2026-02-30")
+            Movie(id: 1, title: "Before the cutoff", releaseDate: "2026-09-25"),
+            Movie(id: 2, title: "Cutoff day", releaseDate: "2026-09-26"),
+            Movie(id: 3, title: "Yesterday", releaseDate: "2026-10-09"),
+            Movie(id: 4, title: "Today", releaseDate: "2026-10-10"),
+            Movie(id: 5, title: "Tomorrow", releaseDate: "2026-10-11"),
+            Movie(id: 6, title: "Unknown"),
+            Movie(id: 7, title: "Invalid", releaseDate: "2026-02-30")
         ]
-        #expect(MovieReleaseDate.filterUpcoming(movies, asOf: today, timeZone: timeZone).map(\.id) == [2, 3])
+        #expect(MovieReleaseDate.filterCurrentAndUpcoming(movies, asOf: today, timeZone: timeZone).map(\.id) == [2, 3, 4, 5])
     }
 
     @Test func statsUseActualStarsAndGroupMembershipIncarnation() throws {

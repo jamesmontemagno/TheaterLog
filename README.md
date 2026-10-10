@@ -7,7 +7,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
 - Save films to a local wishlist; they appear under On Your Radar in Log. Open a film's details before recording each viewing.
-- Browse upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates today or later in the device’s local time zone; search by title for other films.
+- Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.

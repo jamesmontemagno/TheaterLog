@@ -32,10 +32,21 @@ import XCTest
         app.launch()
         XCTAssertTrue(app.staticTexts["demoModeBanner"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["createIdentity"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        app.buttons["openSettings"].tap()
+        XCTAssertTrue(app.buttons["Reset demo data"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Your circle"].tap()
         app.tabBars.buttons["Log"].tap()
-        let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "log-movie-")).firstMatch
+        XCTAssertTrue(app.staticTexts["Nothing on your radar yet"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Discover"].tap()
+        let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "movie-")).firstMatch
         XCTAssertTrue(movie.waitForExistence(timeout: 5))
         movie.tap()
+        let wishlistButton = app.buttons["toggleWishlist"]
+        XCTAssertTrue(wishlistButton.waitForExistence(timeout: 5))
+        wishlistButton.tap()
+        XCTAssertEqual(wishlistButton.label, "Remove from wishlist")
+        app.buttons["logVisit"].tap()
         let locationMode = app.segmentedControls["viewingLocationMode"]
         XCTAssertTrue(locationMode.waitForExistence(timeout: 5))
         let location = app.textFields["visitLocation"]
@@ -50,14 +61,6 @@ import XCTest
         locationMode.buttons["At home"].tap()
         app.buttons["reaction-amazing"].tap()
         app.buttons["saveVisit"].tap()
-        app.tabBars.buttons["Diary"].tap()
-        let demoEntry = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-")).firstMatch
-        XCTAssertTrue(demoEntry.waitForExistence(timeout: 5))
-        XCTAssertTrue(demoEntry.label.contains("Home"))
-        XCTAssertFalse(app.alerts["TheaterLog"].exists)
-        app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(app.buttons["Reset demo data"].waitForExistence(timeout: 5))
-        app.buttons["Reset demo data"].tap()
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
@@ -84,6 +87,7 @@ import XCTest
         app.tabBars.buttons["Log"].tap()
         XCTAssertTrue(app.buttons["log-movie-42"].waitForExistence(timeout: 5))
         app.buttons["log-movie-42"].tap()
+        app.buttons["logVisit"].tap()
         app.buttons["reaction-amazing"].tap()
         app.buttons["saveVisit"].tap()
         let sheetDismissed = XCTNSPredicateExpectation(

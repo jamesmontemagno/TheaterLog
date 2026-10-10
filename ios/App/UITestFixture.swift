@@ -14,6 +14,7 @@ import TheaterLogCore
         row.server = try Wire.encoder().encode(entry)
         store.context.insert(row)
         try store.cache(movie)
+        try store.setWishlistMovies([movie])
         try store.context.save()
     }
 }

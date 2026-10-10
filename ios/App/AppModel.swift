@@ -9,6 +9,7 @@ import TheaterLogCore
     private(set) var isDemo = false
     var entries: [Viewing] = []
     var movies: [Int: Movie] = [:]
+    var wishlist: [Movie] = []
     var feed: [FeedItem] = []
     var group: Group?
     var pending: [Mutation] = []
@@ -117,6 +118,7 @@ import TheaterLogCore
     func reload() throws {
         entries = try store.entries().map { try $0.value() }
         movies = try Dictionary(uniqueKeysWithValues: store.movies().map { ($0.id, try $0.value()) })
+        wishlist = try store.wishlistMovies()
         group = try store.group()
         feed = try store.feed().filter {
             $0.groupId == group?.id && $0.membershipId == group?.membershipId
@@ -585,6 +587,26 @@ import TheaterLogCore
     }
     func cachedRecentSearchMovies() -> [Movie] {
         store.recentSearchIDs().compactMap { movies[$0] }
+    }
+    func toggleWishlist(_ movie: Movie) {
+        guard identityId != nil else {
+            errorMessage = "Create or recover your identity before saving movies to your wishlist."
+            return
+        }
+        guard !isBusy else {
+            errorMessage = "Please wait for the account change to finish before updating your wishlist."
+            return
+        }
+        var updated = wishlist
+        if let index = updated.firstIndex(where: { $0.id == movie.id }) {
+            updated.remove(at: index)
+        } else {
+            updated.insert(movie, at: 0)
+        }
+        do {
+            try store.setWishlistMovies(updated)
+            try reload()
+        } catch { show(error) }
     }
     func movie(_ id: Int) async -> Movie? {
         if isDemo { return movies[id] }

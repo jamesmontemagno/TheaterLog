@@ -41,6 +41,19 @@ struct WireTests {
         #expect(Movie(id: 8, title: "X", posterPath: "/../../secret").artworkURL() == nil)
     }
 
+    @Test func upcomingMoviesIncludeTodayAndFutureDatesOnly() throws {
+        let timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let today = try #require(ISO8601DateFormatter().date(from: "2026-10-10T12:00:00Z"))
+        let movies = [
+            Movie(id: 1, title: "Yesterday", releaseDate: "2026-10-09"),
+            Movie(id: 2, title: "Today", releaseDate: "2026-10-10"),
+            Movie(id: 3, title: "Tomorrow", releaseDate: "2026-10-11"),
+            Movie(id: 4, title: "Unknown"),
+            Movie(id: 5, title: "Invalid", releaseDate: "2026-02-30")
+        ]
+        #expect(MovieReleaseDate.filterUpcoming(movies, asOf: today, timeZone: timeZone).map(\.id) == [2, 3])
+    }
+
     @Test func statsUseActualStarsAndGroupMembershipIncarnation() throws {
         let stats = try Wire.decoder().decode(MovieStats.self, from: Data(#"{"averageRating":4.5,"seen":[{"identityId":"a","displayName":"A"}],"notSeen":[],"reviews":[]}"#.utf8))
         #expect(stats.averageRating == 4.5)

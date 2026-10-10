@@ -6,7 +6,8 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
-- Browse upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page; search by title for other films.
+- Save films to a local wishlist; they appear under On Your Radar in Log. Open a film's details before recording each viewing.
+- Browse upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates today or later in the device’s local time zone; search by title for other films.
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
@@ -152,6 +153,7 @@ The initial service bounds groups to 20 members and pages to 100 items. Movie st
 - Previously loaded metadata/artwork remains available within cache limits; uncached search requires connectivity.
 - Foreground/connectivity-triggered sync is the primary mechanism. iOS background execution is not guaranteed.
 - Private caches are scoped to identity/group and cleared on identity changes or detected membership loss.
+- Wishlist movies are saved locally with the identity and cleared when private identity data is reset.
 - Removal cannot remotely erase content from a device while that device remains offline.
 - Recovery restores **server-synced** data, not unsynced edits on a lost phone. It revokes the previous device credential and rotates the recovery code.
 - Save the recovery code somewhere private. Losing both it and the device credential means losing access; there is no email-based reset.

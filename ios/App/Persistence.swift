@@ -90,11 +90,12 @@ typealias AccountState = TheaterSchemaV1.AccountState
     let container: ModelContainer
     let context: ModelContext
     let state: AccountState
-    private let recentSearchDefaults: UserDefaults?
+    private let defaults: UserDefaults?
     private var transientSearchIDs: [Int] = []
+    private var transientWishlistMovies: [Movie] = []
 
     init(inMemory: Bool = false) throws {
-        recentSearchDefaults = inMemory ? nil : .standard
+        defaults = inMemory ? nil : .standard
         let schema = Schema(versionedSchema: TheaterSchemaV1.self)
         container = try ModelContainer(for: schema, migrationPlan: TheaterMigrationPlan.self,
                                        configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)])
@@ -119,21 +120,37 @@ typealias AccountState = TheaterSchemaV1.AccountState
     private var recentSearchKey: String? {
         state.identityId.map { "theaterlog.recentSearchMovieIDs.\($0)" }
     }
+    private var wishlistKey: String? {
+        state.identityId.map { "theaterlog.wishlistMovies.\($0)" }
+    }
     func recentSearchIDs() -> [Int] {
-        guard let recentSearchDefaults else { return transientSearchIDs }
+        guard let defaults else { return transientSearchIDs }
         guard let recentSearchKey else { return [] }
-        return recentSearchDefaults.array(forKey: recentSearchKey) as? [Int] ?? []
+        return defaults.array(forKey: recentSearchKey) as? [Int] ?? []
     }
     func rememberSearch(_ items: [Movie]) {
         guard !items.isEmpty else { return }
         var seen = Set<Int>()
         let recent = Array((items.map(\.id) + recentSearchIDs()).filter { seen.insert($0).inserted }.prefix(100))
-        if let recentSearchDefaults {
+        if let defaults {
             guard let recentSearchKey else { return }
-            recentSearchDefaults.set(recent, forKey: recentSearchKey)
+            defaults.set(recent, forKey: recentSearchKey)
         } else {
             transientSearchIDs = recent
         }
+    }
+    func wishlistMovies() throws -> [Movie] {
+        guard let defaults else { return transientWishlistMovies }
+        guard let wishlistKey, let data = defaults.data(forKey: wishlistKey) else { return [] }
+        return try Wire.decoder().decode([Movie].self, from: data)
+    }
+    func setWishlistMovies(_ movies: [Movie]) throws {
+        guard let defaults else {
+            transientWishlistMovies = movies
+            return
+        }
+        guard let wishlistKey else { return }
+        defaults.set(try Wire.encoder().encode(movies), forKey: wishlistKey)
     }
     func feed() throws -> [CachedFeed] {
         try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
@@ -186,8 +203,10 @@ typealias AccountState = TheaterSchemaV1.AccountState
             for row in try pending() { context.delete(row) }
             for row in try movies() { context.delete(row) }
             try clearFeed()
-            if let recentSearchKey { recentSearchDefaults?.removeObject(forKey: recentSearchKey) }
+            if let recentSearchKey { defaults?.removeObject(forKey: recentSearchKey) }
+            if let wishlistKey { defaults?.removeObject(forKey: wishlistKey) }
             transientSearchIDs = []
+            transientWishlistMovies = []
             state.identityId = nil; state.groupData = nil; state.cursor = nil
             try context.save()
         } catch { context.rollback(); throw error }

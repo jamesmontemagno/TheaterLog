@@ -69,6 +69,7 @@ struct PersistenceTests {
         try store.setGroup(group)
         let item = try Wire.decoder().decode(FeedItem.self, from: Data(#"{"id":"f","identityId":"old","displayName":"Friend","movie":{"id":1,"title":"Film","overview":"","releaseDate":null,"posterPath":null,"backdropPath":null},"seenDate":"2026-01-01T00:00:00Z","ratingHalfStars":null,"reaction":null,"review":null,"location":null,"updatedAt":"2026-01-01T00:00:00Z"}"#.utf8))
         store.context.insert(try CachedFeed(item: item, group: group))
+        try store.setWishlistMovies([item.movie])
         try store.saveDraft(Viewing(movieId: 1), movie: item.movie)
         store.rememberSearch([item.movie])
         #expect(store.recentSearchIDs() == [1])
@@ -81,6 +82,17 @@ struct PersistenceTests {
         #expect(store.state.identityId == nil)
         #expect(try store.group() == nil)
         #expect(store.recentSearchIDs().isEmpty)
+        #expect(try store.wishlistMovies().isEmpty)
+    }
+
+    @Test func wishlistPreservesSavedMovieDetailsAndOrder() throws {
+        let store = try LocalStore(inMemory: true)
+        let first = Movie(id: 1, title: "First", overview: "Saved details")
+        let second = Movie(id: 2, title: "Second")
+        try store.setWishlistMovies([first, second])
+        #expect(try store.wishlistMovies() == [first, second])
+        try store.setWishlistMovies([second])
+        #expect(try store.wishlistMovies() == [second])
     }
 
     @Test func recentSearchResultsAreDistinctAndMostRecentFirst() async throws {

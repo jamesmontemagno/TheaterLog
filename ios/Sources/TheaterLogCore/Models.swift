@@ -33,6 +33,28 @@ public struct Movie: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
+public enum MovieReleaseDate {
+    public static func filterUpcoming(_ movies: [Movie], asOf now: Date = .now,
+                                      timeZone: TimeZone = .current) -> [Movie] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+
+        let today = formatter.string(from: now)
+        return movies.filter { movie in
+            guard let releaseDate = movie.releaseDate,
+                  let parsed = formatter.date(from: releaseDate),
+                  formatter.string(from: parsed) == releaseDate else { return false }
+            return releaseDate >= today
+        }
+    }
+}
+
 public struct Member: Codable, Sendable, Identifiable, Hashable {
     public var identityId: String
     public var displayName: String

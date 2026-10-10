@@ -62,7 +62,6 @@ struct RootView: View {
                     Tab("Discover", systemImage: "magnifyingglass", role: .search) { SearchView() }
                     Tab("Log", systemImage: "plus.circle.fill") { SearchView(loggingMode: true) }
                     Tab("Diary", systemImage: "ticket.fill") { DiaryView() }
-                    Tab("Settings", systemImage: "gearshape") { SettingsView() }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .safeAreaInset(edge: .top, spacing: 0) {

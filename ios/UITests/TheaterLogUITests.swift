@@ -110,7 +110,6 @@ import XCTest
 
         original.swipeLeft()
         let deleteAction = app.buttons["Delete"]
-        if !deleteAction.waitForExistence(timeout: 3) { original.swipeLeft() }
         XCTAssertTrue(deleteAction.waitForExistence(timeout: 10))
         deleteAction.tap()
         let confirmDelete = app.buttons["Delete visit"]

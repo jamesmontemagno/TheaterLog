@@ -70,15 +70,21 @@ struct SearchView: View {
     @State private var more = false
     @State private var page = 1
     @State private var message: String?
-    @State private var showingSaved = false
+    @State private var showingSavedUpcomingFallback = false
     @State private var loggingMovie: Movie?
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 18)]
     private var displayedMovies: [Movie] {
         if query.trimmed.isEmpty {
             if loggingMode { return model.cachedSearch("") }
-            if section == .recent { return model.recentSearchMovies() }
+            if section == .recent { return model.cachedRecentSearchMovies() }
         }
         return results
+    }
+    private var sectionHeading: String {
+        if loggingMode { return "ON YOUR RADAR" }
+        if section == .recent { return "RECENT SEARCH RESULTS" }
+        if model.isDemo { return "SAMPLE FILMS" }
+        return showingSavedUpcomingFallback ? "SAVED FILMS" : "UPCOMING IN THEATERS"
     }
     var body: some View {
         NavigationStack {
@@ -99,8 +105,7 @@ struct SearchView: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("discoverSection")
                         }
-                        Text(loggingMode ? "ON YOUR RADAR" : section == .recent ? "RECENT SEARCH RESULTS" :
-                             model.isDemo ? "SAMPLE FILMS" : showingSaved ? "SAVED FILMS" : "UPCOMING IN THEATERS")
+                        Text(sectionHeading)
                             .font(.caption.bold()).tracking(2).foregroundStyle(Color.cinemaGold)
                     }
                     if let message, !query.trimmed.isEmpty || section == .upcoming {
@@ -142,7 +147,7 @@ struct SearchView: View {
     }
     private func search() async {
         let term = query.trimmed
-        more = false; page = 1; message = nil; showingSaved = false
+        more = false; page = 1; message = nil; showingSavedUpcomingFallback = false
         results = term.isEmpty && !loggingMode ? [] : model.cachedSearch(term)
         if term.isEmpty && (loggingMode || section == .recent) { loading = false; return }
         loading = true
@@ -160,7 +165,7 @@ struct SearchView: View {
             loading = false
             if term.isEmpty {
                 results = model.cachedSearch("")
-                showingSaved = true
+                showingSavedUpcomingFallback = true
             }
             message = results.isEmpty ? error.localizedDescription :
                 "\(term.isEmpty ? "Showing saved films" : "Showing saved matches"). \(error.localizedDescription)"

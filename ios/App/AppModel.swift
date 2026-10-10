@@ -583,7 +583,7 @@ import TheaterLogCore
         movies.values.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
             .sorted { $0.title < $1.title }
     }
-    func recentSearchMovies() -> [Movie] {
+    func cachedRecentSearchMovies() -> [Movie] {
         store.recentSearchIDs().compactMap { movies[$0] }
     }
     func movie(_ id: Int) async -> Movie? {

@@ -86,16 +86,16 @@ struct PersistenceTests {
     @Test func recentSearchResultsAreDistinctAndMostRecentFirst() async throws {
         let model = try AppModel.demo()
         await model.start()
-        #expect(model.recentSearchMovies().isEmpty)
+        #expect(model.cachedRecentSearchMovies().isEmpty)
         _ = try await model.upcoming()
-        #expect(model.recentSearchMovies().isEmpty)
+        #expect(model.cachedRecentSearchMovies().isEmpty)
         _ = try await model.search("Arrival")
         _ = try await model.search("Spirited")
         _ = try await model.search("Arrival")
-        #expect(model.recentSearchMovies().map(\.title) == ["Arrival", "Spirited Away"])
+        #expect(model.cachedRecentSearchMovies().map(\.title) == ["Arrival", "Spirited Away"])
         try model.store.clearPrivateData()
         try model.reload()
-        #expect(model.recentSearchMovies().isEmpty)
+        #expect(model.cachedRecentSearchMovies().isEmpty)
     }
 
     @Test func deletesKeepLocalTombstoneAndPendingDelete() throws {

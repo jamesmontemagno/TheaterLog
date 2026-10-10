@@ -61,6 +61,21 @@ import XCTest
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
+    func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        let sections = app.segmentedControls["discoverSection"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["movie-329865"].waitForExistence(timeout: 5))
+        sections.buttons["Recent Searches"].tap()
+        XCTAssertTrue(app.staticTexts["No recent searches"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["movie-329865"].exists)
+        sections.buttons["Upcoming"].tap()
+        XCTAssertTrue(app.buttons["movie-329865"].waitForExistence(timeout: 5))
+    }
+
     func testLogEditAndDeleteIsolatedDiaryVisits() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]

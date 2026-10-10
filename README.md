@@ -7,6 +7,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
 - Browse upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page; search by title for other films.
+- Switch Discover to Recent Searches to revisit locally cached results from title searches; recent results are kept on this device and cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.

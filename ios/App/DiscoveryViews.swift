@@ -53,9 +53,18 @@ struct FeedView: View {
 }
 
 struct SearchView: View {
+    private enum BrowseSection: String, CaseIterable {
+        case upcoming = "Upcoming"
+        case recent = "Recent Searches"
+    }
+    private struct SearchRequest: Hashable {
+        let query: String
+        let section: BrowseSection
+    }
     @Environment(AppModel.self) private var model
     var loggingMode = false
     @State private var query = ""
+    @State private var section: BrowseSection = .upcoming
     @State private var results: [Movie] = []
     @State private var loading = false
     @State private var more = false
@@ -64,6 +73,13 @@ struct SearchView: View {
     @State private var showingSaved = false
     @State private var loggingMovie: Movie?
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 18)]
+    private var displayedMovies: [Movie] {
+        if query.trimmed.isEmpty {
+            if loggingMode { return model.cachedSearch("") }
+            if section == .recent { return model.recentSearchMovies() }
+        }
+        return results
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -74,14 +90,25 @@ struct SearchView: View {
                         if loggingMode {
                             Text("Choose a saved film or search for a title. Every log creates a separate cinema visit.")
                                 .foregroundStyle(.secondary)
+                        } else {
+                            Picker("Browse movies", selection: $section) {
+                                ForEach(BrowseSection.allCases, id: \.self) { item in
+                                    Text(item.rawValue).tag(item)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("discoverSection")
                         }
-                        Text(loggingMode ? "ON YOUR RADAR" : model.isDemo ? "SAMPLE FILMS" : showingSaved ? "SAVED FILMS" : "UPCOMING IN THEATERS")
+                        Text(loggingMode ? "ON YOUR RADAR" : section == .recent ? "RECENT SEARCH RESULTS" :
+                             model.isDemo ? "SAMPLE FILMS" : showingSaved ? "SAVED FILMS" : "UPCOMING IN THEATERS")
                             .font(.caption.bold()).tracking(2).foregroundStyle(Color.cinemaGold)
                     }
-                    if let message { Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
+                    if let message, !query.trimmed.isEmpty || section == .upcoming {
+                        Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
+                    }
                     if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
-                        ForEach(query.trimmed.isEmpty && loggingMode ? model.cachedSearch("") : results) { movie in
+                        ForEach(displayedMovies) { movie in
                             if loggingMode {
                                 Button { loggingMovie = movie } label: { PosterCard(movie: movie) }
                                     .buttonStyle(.plain).accessibilityIdentifier("log-movie-\(movie.id)")
@@ -94,7 +121,11 @@ struct SearchView: View {
                     if !loading && !query.trimmed.isEmpty && results.isEmpty && message == nil {
                         ContentUnavailableView.search(text: query)
                     }
-                    if more {
+                    if !loggingMode && query.trimmed.isEmpty && section == .recent && displayedMovies.isEmpty {
+                        ContentUnavailableView("No recent searches", systemImage: "clock",
+                            description: Text("Search for a film to see it here later."))
+                    }
+                    if more && (!query.trimmed.isEmpty || section == .upcoming) {
                         Button(loading ? "Loading…" : "More films") { Task { await loadMore() } }
                             .buttonStyle(.glass).disabled(loading).frame(maxWidth: .infinity)
                     }
@@ -106,14 +137,14 @@ struct SearchView: View {
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .sheet(item: $loggingMovie) { LogVisitView(movie: $0) }
-            .task(id: query) { await search() }
+            .task(id: SearchRequest(query: query, section: section)) { await search() }
         }
     }
     private func search() async {
         let term = query.trimmed
         more = false; page = 1; message = nil; showingSaved = false
         results = term.isEmpty && !loggingMode ? [] : model.cachedSearch(term)
-        if term.isEmpty && loggingMode { loading = false; return }
+        if term.isEmpty && (loggingMode || section == .recent) { loading = false; return }
         loading = true
         do {
             if !term.isEmpty { try await Task.sleep(for: .milliseconds(350)) }

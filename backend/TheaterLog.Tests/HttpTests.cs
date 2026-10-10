@@ -49,6 +49,20 @@ public sealed class HttpTests
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, large.StatusCode);
     }
 
+    [Fact]
+    public async Task UpcomingRequiresAuthenticationAndReturnsMoviePage()
+    {
+        var f = new Fixture();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.Run(new Request("GET"), "movies/upcoming")).StatusCode);
+        var user = await f.Directory.CreateIdentity();
+        var request = new Request("GET");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+        var response = await api.Run(request, "movies/upcoming");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"items\":[]", Read(response));
+    }
+
     private static string Read(HttpResponseData response)
     {
         response.Body.Position = 0;

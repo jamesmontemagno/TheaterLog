@@ -1,3 +1,4 @@
+using System.Net;
 using TheaterLog;
 using Xunit;
 
@@ -65,6 +66,55 @@ public sealed class MovieResilienceTests
         Assert.Single(await f.Store.Query("movies", "", "~", 100));
     }
 
+    [Fact]
+    public async Task UpcomingUsesSharedCacheForOneDayAndValidatesPages()
+    {
+        var clock = new FakeClock();
+        var store = new MemoryStore();
+        var throttle = new Throttle(store, clock);
+        var requests = 0;
+        using var http = new HttpClient(new MovieHandler(() => requests++));
+        var previousToken = Environment.GetEnvironmentVariable("TMDB_API_TOKEN");
+        Environment.SetEnvironmentVariable("TMDB_API_TOKEN", "test-token");
+        try
+        {
+            var movies = new TmdbMovies(http, store, throttle, clock);
+            Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => movies.Upcoming(0))).Status);
+            Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => movies.Upcoming(501))).Status);
+            var first = await movies.Upcoming(1);
+            Assert.Equal("Coming soon", Assert.Single(first.Items).Title);
+            Assert.True(first.HasMore);
+            Assert.Equal(1, requests);
+            clock.Now = clock.Now.AddHours(23);
+            var cached = await new TmdbMovies(http, store, throttle, clock).Upcoming(1);
+            Assert.Equal(first.Items[0], cached.Items[0]);
+            Assert.Equal(first.HasMore, cached.HasMore);
+            Assert.Equal(1, requests);
+            await movies.Upcoming(2);
+            Assert.Equal(2, requests);
+            clock.Now = clock.Now.AddHours(1);
+            await movies.Upcoming(1);
+            Assert.Equal(3, requests);
+        }
+        finally { Environment.SetEnvironmentVariable("TMDB_API_TOKEN", previousToken); }
+    }
+
+    private sealed class MovieHandler(Action requested) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("api.themoviedb.org", request.RequestUri?.Host);
+            Assert.StartsWith("/3/movie/upcoming?region=US&language=en-US&page=", request.RequestUri?.PathAndQuery);
+            requested();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"results":[{"id":42,"title":"Coming soon","overview":"In cinemas","release_date":"2026-02-01"}],"total_pages":2}
+                    """)
+            });
+        }
+    }
+
     private sealed class SwitchableMovies : IMovies
     {
         public int? Error { get; set; }
@@ -72,5 +122,6 @@ public sealed class MovieResilienceTests
             ? Task.FromException<Movie>(new ApiException(status, "movies_unavailable", "Unavailable"))
             : Task.FromResult(new Movie(id, "Test movie", "", null, null, null));
         public Task<MoviePage> Search(string query, int page) => Task.FromResult(new MoviePage([], page, false));
+        public Task<MoviePage> Upcoming(int page) => Task.FromResult(new MoviePage([], page, false));
     }
 }

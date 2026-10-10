@@ -46,6 +46,7 @@ public sealed class FakeMovies : IMovies
 {
     public Task<Movie> Get(int id) => Task.FromResult(new Movie(id, $"Movie {id}", "", "2025-01-01", null, null));
     public Task<MoviePage> Search(string query, int page) => Task.FromResult(new MoviePage([], page, false));
+    public Task<MoviePage> Upcoming(int page) => Task.FromResult(new MoviePage([], page, false));
 }
 
 public sealed class Fixture

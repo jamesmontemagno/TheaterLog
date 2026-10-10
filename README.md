@@ -137,6 +137,8 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 
 Each visit has a client-generated ID. Writes carry a stable `mutationId`; edits/deletions also carry `expectedVersion`. Reusing a mutation identifier with different content is invalid. A version conflict must be resolved explicitly, not silently overwritten. Deleted entries cannot be resurrected; another visit needs a new ID.
 
+Upcoming pages refresh independently, so adjacent pages can briefly reflect different TMDB update times.
+
 Recovery requests include `recoveryCode`, `replacementCredential`, and `replacementRecoveryCode`. The client generates and saves the replacement secrets in Keychain before sending the request. Retrying that exact attempt returns the same credentials after a lost response rather than rotating again or locking the person out. Secrets are high-entropy and bound to the existing identity; the server stores only verifiers.
 
 Sharing records include both group ID and membership incarnation. Leaving/removal invalidates old sharing even if the same person rejoins. A diary is owned by the identity, not by the group. Group ratings use each member's latest nonempty shared rating (half-stars divided by two), so repeat visits do not overweight that person.

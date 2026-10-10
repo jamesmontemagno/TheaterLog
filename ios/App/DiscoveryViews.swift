@@ -131,7 +131,8 @@ struct SearchView: View {
                 results = model.cachedSearch("")
                 showingSaved = true
             }
-            message = results.isEmpty ? error.localizedDescription : "Showing saved matches. \(error.localizedDescription)"
+            message = results.isEmpty ? error.localizedDescription :
+                "\(term.isEmpty ? "Showing saved films" : "Showing saved matches"). \(error.localizedDescription)"
             if let error = error as? APIError, error.status == 401 || error.status == 403 { await model.handle(error) }
         }
     }

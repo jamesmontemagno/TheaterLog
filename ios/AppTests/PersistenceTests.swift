@@ -70,6 +70,8 @@ struct PersistenceTests {
         let item = try Wire.decoder().decode(FeedItem.self, from: Data(#"{"id":"f","identityId":"old","displayName":"Friend","movie":{"id":1,"title":"Film","overview":"","releaseDate":null,"posterPath":null,"backdropPath":null},"seenDate":"2026-01-01T00:00:00Z","ratingHalfStars":null,"reaction":null,"review":null,"location":null,"updatedAt":"2026-01-01T00:00:00Z"}"#.utf8))
         store.context.insert(try CachedFeed(item: item, group: group))
         try store.saveDraft(Viewing(movieId: 1), movie: item.movie)
+        store.rememberSearch([item.movie])
+        #expect(store.recentSearchIDs() == [1])
         try store.clearPrivateData()
         #expect(try store.entries().isEmpty)
         #expect(try store.pending().isEmpty)
@@ -78,6 +80,22 @@ struct PersistenceTests {
         #expect(store.state.cursor == nil)
         #expect(store.state.identityId == nil)
         #expect(try store.group() == nil)
+        #expect(store.recentSearchIDs().isEmpty)
+    }
+
+    @Test func recentSearchResultsAreDistinctAndMostRecentFirst() async throws {
+        let model = try AppModel.demo()
+        await model.start()
+        #expect(model.cachedRecentSearchMovies().isEmpty)
+        _ = try await model.upcoming()
+        #expect(model.cachedRecentSearchMovies().isEmpty)
+        _ = try await model.search("Arrival")
+        _ = try await model.search("Spirited")
+        _ = try await model.search("Arrival")
+        #expect(model.cachedRecentSearchMovies().map(\.title) == ["Arrival", "Spirited Away"])
+        try model.store.clearPrivateData()
+        try model.reload()
+        #expect(model.cachedRecentSearchMovies().isEmpty)
     }
 
     @Test func deletesKeepLocalTombstoneAndPendingDelete() throws {

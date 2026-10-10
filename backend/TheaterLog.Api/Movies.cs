@@ -8,6 +8,7 @@ namespace TheaterLog;
 public interface IMovies
 {
     Task<MoviePage> Search(string query, int page);
+    Task<MoviePage> Upcoming(int page);
     Task<Movie> Get(int id);
 }
 
@@ -19,6 +20,13 @@ public sealed class TmdbMovies(HttpClient http, IStore store, Throttle throttle,
         if (page is < 1 or > 500) throw ApiException.Bad("page must be between 1 and 500.");
         var result = await Fetch<SearchResponse>("search_" + Security.Hash(query.ToLowerInvariant() + ":" + page),
             "search/movie?include_adult=false&query=" + Uri.EscapeDataString(query) + "&page=" + page, TimeSpan.FromMinutes(5));
+        return new(result.Results.Select(Map).ToArray(), page, page < Math.Min(result.TotalPages, 500));
+    }
+    public async Task<MoviePage> Upcoming(int page)
+    {
+        if (page is < 1 or > 500) throw ApiException.Bad("page must be between 1 and 500.");
+        var result = await Fetch<SearchResponse>("upcoming_us_" + page,
+            "movie/upcoming?region=US&language=en-US&page=" + page, TimeSpan.FromDays(1));
         return new(result.Results.Select(Map).ToArray(), page, page < Math.Min(result.TotalPages, 500));
     }
     public async Task<Movie> Get(int id)

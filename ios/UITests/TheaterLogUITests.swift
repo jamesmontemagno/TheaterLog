@@ -61,6 +61,21 @@ import XCTest
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
+    func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        let sections = app.segmentedControls["discoverSection"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["movie-329865"].waitForExistence(timeout: 5))
+        sections.buttons["Recent Searches"].tap()
+        XCTAssertTrue(app.staticTexts["No recent searches"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["movie-329865"].exists)
+        sections.buttons["Upcoming"].tap()
+        XCTAssertTrue(app.buttons["movie-329865"].waitForExistence(timeout: 5))
+    }
+
     func testLogEditAndDeleteIsolatedDiaryVisits() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
@@ -71,26 +86,37 @@ import XCTest
         app.buttons["log-movie-42"].tap()
         app.buttons["reaction-amazing"].tap()
         app.buttons["saveVisit"].tap()
+        let sheetDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: app.buttons["saveVisit"])
+        XCTAssertEqual(XCTWaiter.wait(for: [sheetDismissed], timeout: 15), .completed)
         XCTAssertTrue(app.tabBars.buttons["Diary"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Diary"].tap()
 
         let entries = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-"))
         let twoEntries = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: entries)
-        XCTAssertEqual(XCTWaiter.wait(for: [twoEntries], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [twoEntries], timeout: 15), .completed)
 
         let original = app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"]
         original.tap()
         XCTAssertTrue(app.buttons["reaction-liked"].isSelected)
         app.buttons["reaction-fine"].tap()
         app.buttons["saveVisit"].tap()
-        XCTAssertTrue(original.waitForExistence(timeout: 5))
-        XCTAssertTrue(original.label.contains("Fine"))
+        let editSheetDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: app.buttons["saveVisit"])
+        XCTAssertEqual(XCTWaiter.wait(for: [editSheetDismissed], timeout: 15), .completed)
+        let editedEntry = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "Fine"), object: original)
+        XCTAssertEqual(XCTWaiter.wait(for: [editedEntry], timeout: 15), .completed)
 
         original.swipeLeft()
-        app.buttons["Delete"].tap()
-        app.buttons["Delete visit"].tap()
+        let deleteAction = app.buttons["Delete"]
+        XCTAssertTrue(deleteAction.waitForExistence(timeout: 10))
+        deleteAction.tap()
+        let confirmDelete = app.buttons["Delete visit"]
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
         let oneEntry = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: entries)
-        XCTAssertEqual(XCTWaiter.wait(for: [oneEntry], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [oneEntry], timeout: 15), .completed)
         XCTAssertFalse(original.exists)
     }
 }

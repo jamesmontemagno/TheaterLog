@@ -6,6 +6,8 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
+- Browse upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page; search by title for other films.
+- Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
@@ -126,6 +128,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | PUT | `/groups/{id}/invite` | Rotate (`enabled: true`) or disable invite code |
 | DELETE | `/groups/{id}/shares` | Withdraw caller's group sharing, retaining diary |
 | GET | `/movies/search?q=...&page=1` | Paginated TMDB search |
+| GET | `/movies/upcoming?page=1` | Upcoming US theatrical releases from TMDB, cached for 24 hours per page |
 | GET | `/movies/{movieId}` | Movie metadata |
 | GET / PUT / DELETE | `/viewings/{id}` | Read current viewing, create/update, or delete with tombstone |
 | GET | `/diary?cursor=...&limit=...` | Paginated personal diary |
@@ -134,6 +137,8 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | GET | `/groups/{id}/movies/{movieId}/stats` | Ratings, reviews, seen/not-seen |
 
 Each visit has a client-generated ID. Writes carry a stable `mutationId`; edits/deletions also carry `expectedVersion`. Reusing a mutation identifier with different content is invalid. A version conflict must be resolved explicitly, not silently overwritten. Deleted entries cannot be resurrected; another visit needs a new ID.
+
+Upcoming pages refresh independently, so adjacent pages can briefly reflect different TMDB update times.
 
 Recovery requests include `recoveryCode`, `replacementCredential`, and `replacementRecoveryCode`. The client generates and saves the replacement secrets in Keychain before sending the request. Retrying that exact attempt returns the same credentials after a lost response rather than rotating again or locking the person out. Secrets are high-entropy and bound to the existing identity; the server stores only verifiers.
 

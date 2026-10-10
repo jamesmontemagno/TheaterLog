@@ -109,6 +109,11 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             await throttle.Check("movies", user.Id, 60);
             return await movies.Search(request.Query["q"] ?? "", Number(request.Query["page"], 1));
         }
+        if (method == "GET" && path is ["movies", "upcoming"])
+        {
+            await throttle.Check("movies", user.Id, 60);
+            return await movies.Upcoming(Number(request.Query["page"], 1));
+        }
         if (method == "GET" && path is ["movies", var movieId])
         {
             await throttle.Check("movies", user.Id, 60);

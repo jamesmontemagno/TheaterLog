@@ -90,8 +90,11 @@ typealias AccountState = TheaterSchemaV1.AccountState
     let container: ModelContainer
     let context: ModelContext
     let state: AccountState
+    private let recentSearchDefaults: UserDefaults?
+    private var transientSearchIDs: [Int] = []
 
     init(inMemory: Bool = false) throws {
+        recentSearchDefaults = inMemory ? nil : .standard
         let schema = Schema(versionedSchema: TheaterSchemaV1.self)
         container = try ModelContainer(for: schema, migrationPlan: TheaterMigrationPlan.self,
                                        configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)])
@@ -113,6 +116,25 @@ typealias AccountState = TheaterSchemaV1.AccountState
         try context.fetch(FetchDescriptor<PendingWrite>(sortBy: [SortDescriptor(\.createdAt)]))
     }
     func movies() throws -> [CachedMovie] { try context.fetch(FetchDescriptor<CachedMovie>()) }
+    private var recentSearchKey: String? {
+        state.identityId.map { "theaterlog.recentSearchMovieIDs.\($0)" }
+    }
+    func recentSearchIDs() -> [Int] {
+        guard let recentSearchDefaults else { return transientSearchIDs }
+        guard let recentSearchKey else { return [] }
+        return recentSearchDefaults.array(forKey: recentSearchKey) as? [Int] ?? []
+    }
+    func rememberSearch(_ items: [Movie]) {
+        guard !items.isEmpty else { return }
+        var seen = Set<Int>()
+        let recent = Array((items.map(\.id) + recentSearchIDs()).filter { seen.insert($0).inserted }.prefix(100))
+        if let recentSearchDefaults {
+            guard let recentSearchKey else { return }
+            recentSearchDefaults.set(recent, forKey: recentSearchKey)
+        } else {
+            transientSearchIDs = recent
+        }
+    }
     func feed() throws -> [CachedFeed] {
         try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
             SortDescriptor(\.updatedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)
@@ -164,6 +186,8 @@ typealias AccountState = TheaterSchemaV1.AccountState
             for row in try pending() { context.delete(row) }
             for row in try movies() { context.delete(row) }
             try clearFeed()
+            if let recentSearchKey { recentSearchDefaults?.removeObject(forKey: recentSearchKey) }
+            transientSearchIDs = []
             state.identityId = nil; state.groupData = nil; state.cursor = nil
             try context.save()
         } catch { context.rollback(); throw error }

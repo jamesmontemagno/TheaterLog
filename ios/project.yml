@@ -22,10 +22,13 @@ targets:
     sources: [App]
     dependencies:
       - package: TheaterLogCore
+    info:
+      path: TheaterLog-Info.plist
+      properties:
+        THEATERLOG_API_URL: "$(THEATERLOG_API_URL)"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.refractored.theaterlog
-        INFOPLIST_KEY_THEATERLOG_API_URL: "$(THEATERLOG_API_URL)"
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"

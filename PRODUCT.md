@@ -1,0 +1,45 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+ios
+
+## Users
+
+Small groups of friends who want to remember the movies they watched together and keep their own viewing diaries.
+
+## Product Purpose
+
+TheaterLog lets people record individual movie visits, reactions, ratings, reviews, dates, and venues. People can keep entries private or share them with one private friend group, making it easy to revisit personal memories and see what the group has watched.
+
+## Positioning
+
+A private, account-free movie diary that supports both solo record-keeping and a small shared circle. People join with an invite code; the app has no public profiles or follower network.
+
+## Operating Context
+
+People discover films, log a cinema or at-home visit, and optionally share it with their current group. The diary works locally and syncs when connectivity returns. A recovery code restores server-synced data without an email or password account.
+
+## Capabilities and Constraints
+
+- Native iOS app built with SwiftUI and SwiftData; a .NET Azure Functions API supports shared groups and sync.
+- Supports repeat visits, optional half-star ratings and reviews, reactions, dates, venues, offline logging, and diary export.
+- No streaming integration, public profiles, followers, ads, GPS tracking, comments, or recommendations.
+- Movie metadata and artwork use TMDB and require current attribution and licensing review before distribution.
+- Group sharing is limited to the current private group; the personal diary remains usable independently.
+
+## Evidence on Hand
+
+- Product behavior and constraints: `README.md`.
+- Real app UI: `ios/App/DiaryViews.swift`, `ios/App/DiscoveryViews.swift`, and related SwiftUI views.
+- Sample group, diary entries, and movie catalog for demo mode: `ios/Sources/TheaterLogCore/DemoCatalog.swift`.
+- No customer testimonials, external endorsements, or usage benchmarks are established.
+
+## Product Principles
+
+- Preserve personal diary entries independently of group sharing.
+- Make logging a real viewing distinct from saving or discovering a movie.
+- Treat privacy and user-controlled sharing as defaults.
+- Keep useful diary behavior available offline.

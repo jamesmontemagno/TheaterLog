@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-10T16:16:09Z",
+  "title": "Design System: TheaterLog",
+  "extensions": {
+    "colorMeta": {
+      "cinema-black": {
+        "role": "neutral",
+        "displayName": "Cinema Black",
+        "tonalRamp": [
+          "oklch(15.0% 0.0113 273.7)",
+          "oklch(26.4% 0.0113 273.7)",
+          "oklch(37.9% 0.0113 273.7)",
+          "oklch(49.3% 0.0113 273.7)",
+          "oklch(60.7% 0.0113 273.7)",
+          "oklch(72.1% 0.0113 273.7)",
+          "oklch(83.6% 0.0113 273.7)",
+          "oklch(95.0% 0.0113 273.7)"
+        ]
+      },
+      "marquee-gold": {
+        "role": "primary",
+        "displayName": "Marquee Gold",
+        "tonalRamp": [
+          "oklch(15.0% 0.1370 77.8)",
+          "oklch(26.4% 0.1370 77.8)",
+          "oklch(37.9% 0.1370 77.8)",
+          "oklch(49.3% 0.1370 77.8)",
+          "oklch(60.7% 0.1370 77.8)",
+          "oklch(72.1% 0.1370 77.8)",
+          "oklch(83.6% 0.1370 77.8)",
+          "oklch(95.0% 0.1370 77.8)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "System Serif Display",
+        "purpose": "Dynamic Type large titles for welcome, group, and discovery moments."
+      },
+      "body": {
+        "displayName": "System UI",
+        "purpose": "Reading, forms, navigation, and supporting copy."
+      },
+      "stat": {
+        "displayName": "Rounded System Numerals",
+        "purpose": "Diary counts only; observed at 38pt and 46pt."
+      },
+      "monospaced": {
+        "displayName": "System Monospaced",
+        "purpose": "Recovery and invite codes."
+      }
+    }
+  },
+  "components": [
+    {
+      "name": "Circle Feed Card",
+      "kind": "card",
+      "description": "Poster-led friend activity card with a quiet tonal surface and compact viewing details.",
+      "html": "<div class=\"ds-feed-card\"><div class=\"ds-feed-artwork\" aria-hidden=\"true\"></div><div class=\"ds-feed-copy\"><span class=\"ds-feed-member\">Circle member</span><strong class=\"ds-feed-title\">Film title</strong><span class=\"ds-feed-reaction\">Reaction · Rating</span><span class=\"ds-feed-date\">Viewing date</span><span class=\"ds-feed-location\">Cinema or venue</span></div></div>",
+      "css": ".ds-feed-card{display:flex;align-items:flex-start;gap:16px;padding:16px;border-radius:22px;background:rgba(255,255,255,.045);color:rgba(255,255,255,.94);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}.ds-feed-artwork{flex:0 0 94px;width:94px;height:141px;border-radius:12px;background:rgb(3.5% 4% 6%)}.ds-feed-copy{display:flex;min-width:0;flex-direction:column;gap:8px}.ds-feed-member{color:rgb(100% 76% 36%);font-size:12px;font-weight:700}.ds-feed-title{font-size:17px;font-weight:600}.ds-feed-reaction,.ds-feed-date,.ds-feed-location{color:rgba(255,255,255,.68);font-size:13px}.ds-feed-card:focus-visible{outline:2px solid rgb(100% 76% 36%);outline-offset:3px}"
+    },
+    {
+      "name": "Movie Poster Card",
+      "kind": "card",
+      "description": "A 2:3 poster crop with a two-line film title and quiet secondary year.",
+      "html": "<div class=\"ds-poster-card\"><div class=\"ds-poster-artwork\" aria-hidden=\"true\"></div><strong class=\"ds-poster-title\">Film title</strong><span class=\"ds-poster-year\">Year</span></div>",
+      "css": ".ds-poster-card{display:flex;flex-direction:column;gap:8px;color:rgba(255,255,255,.94);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}.ds-poster-artwork{width:100%;aspect-ratio:2/3;border:1px solid rgba(255,255,255,.08);border-radius:16px;background:rgb(3.5% 4% 6%)}.ds-poster-title{font-size:15px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ds-poster-year{color:rgba(255,255,255,.62);font-size:12px}.ds-poster-card:focus-visible{outline:2px solid rgb(100% 76% 36%);outline-offset:3px}"
+    },
+    {
+      "name": "Diary Visit Row",
+      "kind": "custom",
+      "description": "Native-list row with a compact poster and scannable visit metadata.",
+      "html": "<div class=\"ds-diary-row\"><div class=\"ds-diary-artwork\" aria-hidden=\"true\"></div><div class=\"ds-diary-copy\"><strong class=\"ds-diary-title\">Film title</strong><span class=\"ds-diary-reaction\">Reaction · Rating</span><span class=\"ds-diary-date\">Viewing date</span><span class=\"ds-diary-privacy\">Private diary · Sync status</span></div></div>",
+      "css": ".ds-diary-row{display:flex;align-items:flex-start;gap:14px;padding:6px 0;color:rgba(255,255,255,.94);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}.ds-diary-artwork{flex:0 0 66px;width:66px;height:99px;border-radius:10px;background:rgb(3.5% 4% 6%)}.ds-diary-copy{display:flex;min-width:0;flex-direction:column;gap:7px}.ds-diary-title{font-size:17px;font-weight:600}.ds-diary-reaction{font-size:14px}.ds-diary-date,.ds-diary-privacy{color:rgba(255,255,255,.62);font-size:12px}"
+    },
+    {
+      "name": "Selected Reaction",
+      "kind": "chip",
+      "description": "A stacked reaction symbol and caption with a soft gold-tinted selected state.",
+      "html": "<button class=\"ds-reaction\" type=\"button\" aria-pressed=\"true\"><span class=\"ds-reaction-symbol\">Reaction</span><span class=\"ds-reaction-label\">Selected</span></button>",
+      "css": ".ds-reaction{display:flex;flex:1;flex-direction:column;align-items:center;gap:8px;padding:10px 6px;border:0;border-radius:14px;background:color-mix(in srgb,rgb(100% 76% 36%) 20%,transparent);color:rgba(255,255,255,.94);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}.ds-reaction-symbol{font-size:28px}.ds-reaction-label{font-size:12px}.ds-reaction:focus-visible{outline:2px solid rgb(100% 76% 36%);outline-offset:2px}"
+    },
+    {
+      "name": "Rating Label",
+      "kind": "custom",
+      "description": "A compact star and formatted rating emphasized with the app accent.",
+      "html": "<span class=\"ds-rating\"><span aria-hidden=\"true\">★</span><span>4.5</span></span>",
+      "css": ".ds-rating{display:inline-flex;align-items:center;gap:4px;color:rgb(100% 76% 36%);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:15px;font-weight:600}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Midnight Marquee",
+    "overview": "TheaterLog feels like the warm interval after a screening, when a small circle of friends lingers to compare what stayed with them. A near-black canvas creates a quiet viewing room; a single warm-gold accent points to the people, reactions, and details worth remembering. Serif display moments add a cinematic voice without displacing familiar iOS controls.\n\nThe interface is personal and craft-led rather than performative. Poster art carries the film's color and emotion; the surrounding chrome stays restrained, legible, and recognizably native. Keep the copy warm and direct, and avoid loud social-feed or gamified visual conventions.",
+    "keyCharacteristics": [
+      "A near-black stage with one warm-gold signal.",
+      "Cinematic serif headlines paired with familiar system UI typography.",
+      "Poster-led cards, concise diary details, and quiet tonal depth.",
+      "Native SwiftUI controls remain the interface's primary interaction language."
+    ],
+    "rules": [
+      {
+        "name": "The Gold-As-Signal Rule",
+        "body": "In app chrome, Marquee Gold marks meaning; do not spread it across large backgrounds or use it as ambient decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Serif-For-Moments Rule",
+        "body": "Use the system serif for a small number of cinematic entry points; keep operational reading and controls in the system UI face.",
+        "section": "typography"
+      },
+      {
+        "name": "The Quiet-Depth Rule",
+        "body": "Use tonal surfaces and native materials for separation; do not add custom drop shadows or spread onboarding glow effects across everyday screens.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep Cinema Black as the main app canvas and use Marquee Gold for meaningful emphasis.",
+      "Do pair display serif moments with system typography for reading, forms, and controls.",
+      "Do let poster artwork anchor discovery, feed, and diary cards while keeping surrounding chrome restrained.",
+      "Do build on native SwiftUI navigation, search, forms, and glass button styles.",
+      "Do preserve Dynamic Type, semantic foreground colors, and native selection states."
+    ],
+    "donts": [
+      "Don't add neon accents, rainbow palettes, or cinematic gradients to everyday interface chrome.",
+      "Don't turn the private circle into a gamified scorecard or high-volume social feed.",
+      "Don't invent a global spacing or radius scale, or replace native controls with ornamental imitations.",
+      "Don't use serif or monospaced typography for long reading copy; monospaced text is reserved for codes.",
+      "Don't use Marquee Gold as a large background field or ambient decoration."
+    ]
+  }
+}

@@ -1,0 +1,627 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1BBBFD7BBD5C2CC1E1E33DA9 /* KeychainVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46FAA8A12FC091BED56822D9 /* KeychainVault.swift */; };
+		28810D695ACC7CCEB7068EF4 /* DiscoveryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50BE0554A47B107FDAB64E4C /* DiscoveryViews.swift */; };
+		3EC5526FF09CBE7EBB6D43B6 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B3B5A5E14DA308B7CD9E6D8 /* AppModel.swift */; };
+		65F99AAABD2B8424F0575FC8 /* DemoModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E85AB4F35CF884D2FD3029F6 /* DemoModeTests.swift */; };
+		6809FDB3A23CC4D36783102D /* UITestFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332799673E0FA5A5A9928570 /* UITestFixture.swift */; };
+		74E728477CCFD006C3B54239 /* TheaterLogUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41259F1DB838B64545059C8 /* TheaterLogUITests.swift */; };
+		757506091310A5492492662B /* TheaterLogCore in Frameworks */ = {isa = PBXBuildFile; productRef = C48A316A91B67B72D4E5BD83 /* TheaterLogCore */; };
+		8CFA4CE1CFA810FDB57B2217 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */; };
+		8E1ABEEC65E0AE735F0AE4F6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B908B30D096F6CE7F88E6889 /* PrivacyInfo.xcprivacy */; };
+		8F383F5FFE5F77B402DB33C1 /* TheaterLogApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9D18D50EE6EC05560722F5 /* TheaterLogApp.swift */; };
+		9682C5F79512DE591579C4E4 /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32645CD4F026608DFBFC89A2 /* DemoMode.swift */; };
+		A4B12230E314AD21BB34EAA1 /* PersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09034F7BA426DB8A24968F2 /* PersistenceTests.swift */; };
+		AF2B24A3CBC48D5721EA4921 /* Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB9BCBE835B0DDE22B4BDB3D /* Persistence.swift */; };
+		C8D60433EECC70C771E3ADAE /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6A14E37793BE5E6C983CC /* Design.swift */; };
+		D48925683D323D808F16D3FA /* Onboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26BD13B0A52E3EE7390E70A3 /* Onboarding.swift */; };
+		D4C45B15CD28AB862CEED15D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 939746196A45F49ACAE61E99 /* Assets.xcassets */; };
+		D76232FF8271D460A11CCB20 /* DiaryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB1E97984E6E167BBAC7611 /* DiaryViews.swift */; };
+		F00394517B2EAC7AB6DF6CCB /* TheaterLogCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0F31152BC1E65EF3F7DBF1 /* TheaterLogCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		12BBF41F141EB19A1FDB7183 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 32CAE28CF6364516874714FD /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BCDF4A119FAF11E1A08C1F1A;
+			remoteInfo = TheaterLog;
+		};
+		22EF9626FD825B01E5665F80 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 32CAE28CF6364516874714FD /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BCDF4A119FAF11E1A08C1F1A;
+			remoteInfo = TheaterLog;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		26BD13B0A52E3EE7390E70A3 /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Onboarding.swift; sourceTree = "<group>"; };
+		2B754D1AB3E042ADB4AF33C3 /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
+		2C9D18D50EE6EC05560722F5 /* TheaterLogApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TheaterLogApp.swift; sourceTree = "<group>"; };
+		32645CD4F026608DFBFC89A2 /* DemoMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMode.swift; sourceTree = "<group>"; };
+		332799673E0FA5A5A9928570 /* UITestFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestFixture.swift; sourceTree = "<group>"; };
+		3CB1E97984E6E167BBAC7611 /* DiaryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryViews.swift; sourceTree = "<group>"; };
+		46FAA8A12FC091BED56822D9 /* KeychainVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainVault.swift; sourceTree = "<group>"; };
+		4B3B5A5E14DA308B7CD9E6D8 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		50BE0554A47B107FDAB64E4C /* DiscoveryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryViews.swift; sourceTree = "<group>"; };
+		592B8AE9D4568F9774385561 /* TheaterLog.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TheaterLog.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7338D32AC6A442583D54FDBB /* TheaterLogTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TheaterLogTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		939746196A45F49ACAE61E99 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A09034F7BA426DB8A24968F2 /* PersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceTests.swift; sourceTree = "<group>"; };
+		A739A0242CF7D88010EC1A12 /* TheaterLogUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TheaterLogUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B908B30D096F6CE7F88E6889 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C41259F1DB838B64545059C8 /* TheaterLogUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TheaterLogUITests.swift; sourceTree = "<group>"; };
+		E85AB4F35CF884D2FD3029F6 /* DemoModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeTests.swift; sourceTree = "<group>"; };
+		F1A6A14E37793BE5E6C983CC /* Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
+		F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		FB9BCBE835B0DDE22B4BDB3D /* Persistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Persistence.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		381C902ED54BE19A9D52D1FA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F00394517B2EAC7AB6DF6CCB /* TheaterLogCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B81A4BB9FC828657F50222B2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				757506091310A5492492662B /* TheaterLogCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		03F5E6BB4D70A28C7EE4CCD0 /* AppTests */ = {
+			isa = PBXGroup;
+			children = (
+				E85AB4F35CF884D2FD3029F6 /* DemoModeTests.swift */,
+				A09034F7BA426DB8A24968F2 /* PersistenceTests.swift */,
+			);
+			path = AppTests;
+			sourceTree = "<group>";
+		};
+		1252182449208EC603CAF609 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				2B754D1AB3E042ADB4AF33C3 /* ios */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		18FE7D1238765FC8223EA060 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				592B8AE9D4568F9774385561 /* TheaterLog.app */,
+				7338D32AC6A442583D54FDBB /* TheaterLogTests.xctest */,
+				A739A0242CF7D88010EC1A12 /* TheaterLogUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		2F4A02B093FEA6BDA40704ED /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				C41259F1DB838B64545059C8 /* TheaterLogUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		7E390B33779D959A2A2616A8 = {
+			isa = PBXGroup;
+			children = (
+				D0545D8A278E50A13E636ED8 /* App */,
+				03F5E6BB4D70A28C7EE4CCD0 /* AppTests */,
+				1252182449208EC603CAF609 /* Packages */,
+				2F4A02B093FEA6BDA40704ED /* UITests */,
+				18FE7D1238765FC8223EA060 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D0545D8A278E50A13E636ED8 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				4B3B5A5E14DA308B7CD9E6D8 /* AppModel.swift */,
+				939746196A45F49ACAE61E99 /* Assets.xcassets */,
+				32645CD4F026608DFBFC89A2 /* DemoMode.swift */,
+				F1A6A14E37793BE5E6C983CC /* Design.swift */,
+				3CB1E97984E6E167BBAC7611 /* DiaryViews.swift */,
+				50BE0554A47B107FDAB64E4C /* DiscoveryViews.swift */,
+				46FAA8A12FC091BED56822D9 /* KeychainVault.swift */,
+				26BD13B0A52E3EE7390E70A3 /* Onboarding.swift */,
+				FB9BCBE835B0DDE22B4BDB3D /* Persistence.swift */,
+				B908B30D096F6CE7F88E6889 /* PrivacyInfo.xcprivacy */,
+				F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */,
+				2C9D18D50EE6EC05560722F5 /* TheaterLogApp.swift */,
+				332799673E0FA5A5A9928570 /* UITestFixture.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1A1AAC5C9CA57127EB9C2129 /* TheaterLogTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 91AFDFAFC8EA79BFCA9CD4E2 /* Build configuration list for PBXNativeTarget "TheaterLogTests" */;
+			buildPhases = (
+				81CC9472C5E4C99B21E5AB55 /* Sources */,
+				381C902ED54BE19A9D52D1FA /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C15FDA238E2C48357D3B2781 /* PBXTargetDependency */,
+			);
+			name = TheaterLogTests;
+			packageProductDependencies = (
+				AA0F31152BC1E65EF3F7DBF1 /* TheaterLogCore */,
+			);
+			productName = TheaterLogTests;
+			productReference = 7338D32AC6A442583D54FDBB /* TheaterLogTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		259BFD08D161334EB429FE3D /* TheaterLogUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1E44E68EB41A07A69DAB9655 /* Build configuration list for PBXNativeTarget "TheaterLogUITests" */;
+			buildPhases = (
+				8CAEADE6F3E93FF26D31EBD7 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				020EA7DF5DE7BE765E7F418A /* PBXTargetDependency */,
+			);
+			name = TheaterLogUITests;
+			packageProductDependencies = (
+			);
+			productName = TheaterLogUITests;
+			productReference = A739A0242CF7D88010EC1A12 /* TheaterLogUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		BCDF4A119FAF11E1A08C1F1A /* TheaterLog */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E24C905AA213CC27487A55D4 /* Build configuration list for PBXNativeTarget "TheaterLog" */;
+			buildPhases = (
+				EB1D98DD3418729BD0159975 /* Sources */,
+				4425A4F72B75EA0ADB1446E0 /* Resources */,
+				B81A4BB9FC828657F50222B2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TheaterLog;
+			packageProductDependencies = (
+				C48A316A91B67B72D4E5BD83 /* TheaterLogCore */,
+			);
+			productName = TheaterLog;
+			productReference = 592B8AE9D4568F9774385561 /* TheaterLog.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		32CAE28CF6364516874714FD /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					259BFD08D161334EB429FE3D = {
+						TestTargetID = BCDF4A119FAF11E1A08C1F1A;
+					};
+					BCDF4A119FAF11E1A08C1F1A = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = F4A7A0049451FC14BF5486FF /* Build configuration list for PBXProject "TheaterLog" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 7E390B33779D959A2A2616A8;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				372E7B082DD48BD3D169E907 /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 18FE7D1238765FC8223EA060 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				BCDF4A119FAF11E1A08C1F1A /* TheaterLog */,
+				259BFD08D161334EB429FE3D /* TheaterLogUITests */,
+				1A1AAC5C9CA57127EB9C2129 /* TheaterLogTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4425A4F72B75EA0ADB1446E0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D4C45B15CD28AB862CEED15D /* Assets.xcassets in Resources */,
+				8E1ABEEC65E0AE735F0AE4F6 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		81CC9472C5E4C99B21E5AB55 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				65F99AAABD2B8424F0575FC8 /* DemoModeTests.swift in Sources */,
+				A4B12230E314AD21BB34EAA1 /* PersistenceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8CAEADE6F3E93FF26D31EBD7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				74E728477CCFD006C3B54239 /* TheaterLogUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EB1D98DD3418729BD0159975 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3EC5526FF09CBE7EBB6D43B6 /* AppModel.swift in Sources */,
+				9682C5F79512DE591579C4E4 /* DemoMode.swift in Sources */,
+				C8D60433EECC70C771E3ADAE /* Design.swift in Sources */,
+				D76232FF8271D460A11CCB20 /* DiaryViews.swift in Sources */,
+				28810D695ACC7CCEB7068EF4 /* DiscoveryViews.swift in Sources */,
+				1BBBFD7BBD5C2CC1E1E33DA9 /* KeychainVault.swift in Sources */,
+				D48925683D323D808F16D3FA /* Onboarding.swift in Sources */,
+				AF2B24A3CBC48D5721EA4921 /* Persistence.swift in Sources */,
+				8CFA4CE1CFA810FDB57B2217 /* SettingsView.swift in Sources */,
+				8F383F5FFE5F77B402DB33C1 /* TheaterLogApp.swift in Sources */,
+				6809FDB3A23CC4D36783102D /* UITestFixture.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		020EA7DF5DE7BE765E7F418A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BCDF4A119FAF11E1A08C1F1A /* TheaterLog */;
+			targetProxy = 12BBF41F141EB19A1FDB7183 /* PBXContainerItemProxy */;
+		};
+		C15FDA238E2C48357D3B2781 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BCDF4A119FAF11E1A08C1F1A /* TheaterLog */;
+			targetProxy = 22EF9626FD825B01E5665F80 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0164846493EEDC854BA27BCA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = TheaterLog;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_THEATERLOG_API_URL = "$(THEATERLOG_API_URL)";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.refractored.theaterlog;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		62DB5DFA4595D58F3433EABB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.refractored.theaterlog.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = TheaterLog;
+			};
+			name = Release;
+		};
+		6314E749F2EC25F0B34FFD9A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.refractored.theaterlog.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = TheaterLog;
+			};
+			name = Debug;
+		};
+		820FD176A93B96B2658DBC87 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				THEATERLOG_API_URL = "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1";
+			};
+			name = Debug;
+		};
+		A1EE3202C4E4C06D368D3C44 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.refractored.theaterlog.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TheaterLog.app/TheaterLog";
+			};
+			name = Debug;
+		};
+		E6DF925EED2ED7BC7C3DA478 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				THEATERLOG_API_URL = "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1";
+			};
+			name = Release;
+		};
+		F83EC690FE9A8C286B1E39C3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.refractored.theaterlog.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TheaterLog.app/TheaterLog";
+			};
+			name = Release;
+		};
+		FA18A757705201C4CCD0A6E2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = TheaterLog;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_THEATERLOG_API_URL = "$(THEATERLOG_API_URL)";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.refractored.theaterlog;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1E44E68EB41A07A69DAB9655 /* Build configuration list for PBXNativeTarget "TheaterLogUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6314E749F2EC25F0B34FFD9A /* Debug */,
+				62DB5DFA4595D58F3433EABB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		91AFDFAFC8EA79BFCA9CD4E2 /* Build configuration list for PBXNativeTarget "TheaterLogTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1EE3202C4E4C06D368D3C44 /* Debug */,
+				F83EC690FE9A8C286B1E39C3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E24C905AA213CC27487A55D4 /* Build configuration list for PBXNativeTarget "TheaterLog" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0164846493EEDC854BA27BCA /* Debug */,
+				FA18A757705201C4CCD0A6E2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F4A7A0049451FC14BF5486FF /* Build configuration list for PBXProject "TheaterLog" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				820FD176A93B96B2658DBC87 /* Debug */,
+				E6DF925EED2ED7BC7C3DA478 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		372E7B082DD48BD3D169E907 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AA0F31152BC1E65EF3F7DBF1 /* TheaterLogCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TheaterLogCore;
+		};
+		C48A316A91B67B72D4E5BD83 /* TheaterLogCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TheaterLogCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 32CAE28CF6364516874714FD /* Project object */;
+}

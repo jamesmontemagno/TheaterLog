@@ -17,6 +17,8 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 *.xcodeproj/
+!ios/TheaterLog.xcodeproj/
+!ios/TheaterLog.xcodeproj/**
 *.xcworkspace/
 *.xcresult/
 *.ipa

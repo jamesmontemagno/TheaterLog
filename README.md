@@ -18,7 +18,7 @@ No streaming integration, public profiles, followers, ads, GPS tracking, comment
 
 | Location | Purpose |
 | --- | --- |
-| `ios/` | Swift package, native app, SwiftData persistence, XcodeGen project definition, tests |
+| `ios/` | Swift package, native app, SwiftData persistence, Xcode project and XcodeGen definition, tests |
 | `backend/TheaterLog.Api/` | Isolated Functions host, domain services, TMDB proxy, Table Storage |
 | `backend/TheaterLog.Tests/` | Backend behavior and Azurite integration tests |
 | `infra/main.bicep` | Flex Consumption, storage, managed identity, monitoring, optional budget |
@@ -66,16 +66,16 @@ For Azure, set `TABLE_SERVICE_URI` and grant the app's managed identity Storage 
 
 ## Run the iOS app
 
-Requirements: macOS, Xcode 26 or newer with an iOS 26 SDK/simulator, and XcodeGen.
+Requirements: macOS and Xcode 26 or newer with an iOS 26 SDK/simulator. The Xcode project is checked in and ready to open. XcodeGen is needed only when regenerating the project after changing `ios/project.yml`.
 
 ```sh
-brew install xcodegen
 cd ios
-xcodegen generate
 open TheaterLog.xcodeproj
 ```
 
-Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_URL` in `ios/project.yml` to the HTTPS Functions URL, including `/api/v1`, and regenerate the project (or override that build setting in Xcode). Select your Apple development team for physical-device builds. The generated Xcode project is intentionally ignored; `project.yml` is the source of truth.
+To regenerate the checked-in project after editing its XcodeGen definition, install XcodeGen with `brew install xcodegen` and run `xcodegen generate` from `ios/`.
+
+Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_URL` in `ios/project.yml` to the HTTPS Functions URL, including `/api/v1`, and regenerate the project (or override that build setting in Xcode). Select your Apple development team for physical-device builds. `ios/project.yml` remains the source of truth; regenerate and commit the Xcode project whenever you change the definition.
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 

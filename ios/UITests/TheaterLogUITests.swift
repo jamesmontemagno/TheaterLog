@@ -1,0 +1,96 @@
+import XCTest
+
+@MainActor final class TheaterLogUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    func testOnboardingAndRecoveryConsent() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["welcomeTitle"].waitForExistence(timeout: 10))
+        app.buttons["recoverIdentity"].tap()
+        XCTAssertTrue(app.secureTextFields["recoveryCodeInput"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["submitRecovery"].isEnabled)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["createIdentity"].exists)
+    }
+
+    func testUnconfiguredAPIShowsActionableErrorNotDemo() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+        app.buttons["createIdentity"].tap()
+        XCTAssertTrue(app.alerts["TheaterLog"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "THEATERLOG_API_URL")).firstMatch.exists)
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["createIdentity"].exists)
+    }
+
+    func testDemoLaunchAndLocalLogging() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["demoModeBanner"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["createIdentity"].exists)
+        app.tabBars.buttons["Log"].tap()
+        let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "log-movie-")).firstMatch
+        XCTAssertTrue(movie.waitForExistence(timeout: 5))
+        movie.tap()
+        let locationMode = app.segmentedControls["viewingLocationMode"]
+        XCTAssertTrue(locationMode.waitForExistence(timeout: 5))
+        let location = app.textFields["visitLocation"]
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertEqual(location.value as? String, "Cinema")
+        locationMode.buttons["At home"].tap()
+        XCTAssertFalse(location.isEnabled)
+        XCTAssertEqual(location.value as? String, "Home")
+        locationMode.buttons["At cinema"].tap()
+        XCTAssertTrue(location.isEnabled)
+        XCTAssertEqual(location.value as? String, "Cinema")
+        locationMode.buttons["At home"].tap()
+        app.buttons["reaction-amazing"].tap()
+        app.buttons["saveVisit"].tap()
+        app.tabBars.buttons["Diary"].tap()
+        let demoEntry = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-")).firstMatch
+        XCTAssertTrue(demoEntry.waitForExistence(timeout: 5))
+        XCTAssertTrue(demoEntry.label.contains("Home"))
+        XCTAssertFalse(app.alerts["TheaterLog"].exists)
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Reset demo data"].waitForExistence(timeout: 5))
+        app.buttons["Reset demo data"].tap()
+        XCTAssertFalse(app.alerts["TheaterLog"].exists)
+    }
+
+    func testLogEditAndDeleteIsolatedDiaryVisits() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Log"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Log"].tap()
+        XCTAssertTrue(app.buttons["log-movie-42"].waitForExistence(timeout: 5))
+        app.buttons["log-movie-42"].tap()
+        app.buttons["reaction-amazing"].tap()
+        app.buttons["saveVisit"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Diary"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Diary"].tap()
+
+        let entries = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-"))
+        let twoEntries = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: entries)
+        XCTAssertEqual(XCTWaiter.wait(for: [twoEntries], timeout: 5), .completed)
+
+        let original = app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"]
+        original.tap()
+        XCTAssertTrue(app.buttons["reaction-liked"].isSelected)
+        app.buttons["reaction-fine"].tap()
+        app.buttons["saveVisit"].tap()
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        XCTAssertTrue(original.label.contains("Fine"))
+
+        original.swipeLeft()
+        app.buttons["Delete"].tap()
+        app.buttons["Delete visit"].tap()
+        let oneEntry = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: entries)
+        XCTAssertEqual(XCTWaiter.wait(for: [oneEntry], timeout: 5), .completed)
+        XCTAssertFalse(original.exists)
+    }
+}

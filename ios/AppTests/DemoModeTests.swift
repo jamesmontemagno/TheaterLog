@@ -1,0 +1,116 @@
+import Foundation
+import Testing
+import TheaterLogCore
+@testable import TheaterLog
+
+@Suite("Isolated demo mode") @MainActor
+struct DemoModeTests {
+    @Test func startupSeedsAnAuthenticatedLocalExperience() async throws {
+        let model = try AppModel.demo()
+        await model.start()
+        #expect(model.isDemo)
+        #expect(model.isAuthenticated)
+        #expect(model.identityId == DemoCatalog.identityId)
+        #expect(model.group == DemoCatalog.group)
+        #expect(!model.feed.isEmpty)
+        #expect(!model.liveEntries.isEmpty)
+        #expect(model.pending.isEmpty)
+        #expect(model.errorMessage == nil)
+        let configurationsAreInMemoryOnly = model.store.container.configurations.allSatisfy { $0.isStoredInMemoryOnly }
+        #expect(configurationsAreInMemoryOnly)
+
+        let count = model.liveEntries.count
+        await model.start()
+        await model.sync()
+        #expect(model.liveEntries.count == count)
+        let movie = try #require(DemoCatalog.movies.first)
+        #expect(try await model.search(movie.title).items.contains(movie))
+        #expect(await model.movie(movie.id) == movie)
+        #expect(try await model.stats(for: movie) != nil)
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func localEditsUpdateFeedAndStatisticsWithoutAnOutbox() async throws {
+        let model = try AppModel.demo()
+        await model.start()
+        let movie = try #require(DemoCatalog.movies.first)
+        var viewing = Viewing(movieId: movie.id, ratingHalfStars: 9, reaction: .amazing,
+                              review: "A demo visit", location: "Home",
+                              groupId: DemoCatalog.group.id, membershipId: DemoCatalog.group.membershipId)
+        try model.save(viewing, movie: movie)
+        #expect(model.feed.contains { $0.id == viewing.id && $0.review == viewing.review })
+        let stats = try #require(try await model.stats(for: movie))
+        #expect(stats.seen.contains { $0.identityId == DemoCatalog.identityId })
+        #expect(model.pending.isEmpty)
+        #expect(!model.recentLocations.contains { $0.lowercased() == "home" })
+
+        viewing.review = "Edited demo visit"
+        try model.save(viewing, movie: movie)
+        #expect(model.feed.filter { $0.id == viewing.id }.count == 1)
+        #expect(model.feed.first { $0.id == viewing.id }?.review == viewing.review)
+
+        viewing.groupId = nil
+        viewing.membershipId = nil
+        try model.save(viewing, movie: movie)
+        #expect(!model.feed.contains { $0.id == viewing.id })
+        #expect(model.liveEntries.contains { $0.id == viewing.id })
+
+        model.deleteViewing(viewing)
+        #expect(!model.liveEntries.contains { $0.id == viewing.id })
+        #expect(model.pending.isEmpty)
+        #expect(try model.store.pending().isEmpty)
+    }
+
+    @Test func resetAndNewSessionsDiscardChangesWithoutAffectingOtherStores() async throws {
+        let other = try LocalStore(inMemory: true)
+        other.state.identityId = "other-identity"
+        let movie = try #require(DemoCatalog.movies.first)
+        let realVisit = Viewing(movieId: movie.id, review: "Keep me")
+        try other.saveDraft(realVisit, movie: movie)
+
+        let model = try AppModel.demo()
+        await model.start()
+        let originalIDs = Set(model.entries.map(\.id))
+        let added = Viewing(movieId: movie.id)
+        try model.save(added, movie: movie)
+        model.resetDemo()
+        #expect(Set(model.entries.map(\.id)) == originalIDs)
+        #expect(model.pending.isEmpty)
+        let relaunched = try AppModel.demo()
+        await relaunched.start()
+        #expect(Set(relaunched.entries.map(\.id)) == originalIDs)
+        #expect(other.state.identityId == "other-identity")
+        #expect(try other.entries().count == 1)
+        #expect(try other.entry(realVisit.id)?.value().review == "Keep me")
+        #expect(try other.pending().count == 1)
+    }
+
+    @Test func administrationAndRecoveryCannotChangeDemoIdentity() async throws {
+        let model = try AppModel.demo()
+        await model.start()
+        await model.authenticate()
+        #expect(model.errorMessage?.contains("demo mode") == true)
+        await model.authenticate(recovery: "not-a-real-recovery-code")
+        await model.createGroup(name: "Other", displayName: "Other")
+        await model.joinGroup(code: "DEMO", displayName: "Other")
+        await model.rotateInvite(enabled: false)
+        await model.leaveGroup(delete: true)
+        await model.withdrawShares()
+        await model.deleteIdentity()
+        #expect(model.errorMessage?.contains("demo mode") == true)
+        #expect(model.identityId == DemoCatalog.identityId)
+        #expect(model.group == DemoCatalog.group)
+        #expect(model.isAuthenticated)
+        #expect(model.recoveryCode == nil)
+    }
+
+    @Test func demoTransportRejectsEvenAConfiguredServer() async throws {
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: DemoTransport())
+        do {
+            let _: MeResponse = try await api.get("me")
+            Issue.record("Demo transport must never send requests")
+        } catch let error as APIError {
+            #expect(error.code == "demo_mode")
+        }
+    }
+}

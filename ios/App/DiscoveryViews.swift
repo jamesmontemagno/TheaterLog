@@ -1,0 +1,245 @@
+import SwiftUI
+import TheaterLogCore
+
+struct FeedView: View {
+    @Environment(AppModel.self) private var model
+    @State private var setup = false
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    if let group = model.group {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("THE GOOD STUFF, TOGETHER").font(.caption.weight(.bold)).tracking(2).foregroundStyle(Color.cinemaGold)
+                            Text(group.name).font(.system(.largeTitle, design: .serif).bold())
+                            Text("\(group.members.count) people · a shared love of the big screen").foregroundStyle(.secondary)
+                        }.padding(.vertical)
+                        if model.feed.isEmpty {
+                            ContentUnavailableView("The first ticket is yours", systemImage: "ticket",
+                                description: Text("Search for a film and log a visit. Shared visits from your circle appear here."))
+                        }
+                        ForEach(model.feed) { item in
+                            NavigationLink(value: item.movie) { FeedCard(item: item) }.buttonStyle(.plain)
+                        }
+                        if model.feedCursor != nil {
+                            Button("Load earlier visits") { Task { await model.loadMoreFeed() } }
+                                .buttonStyle(.glass).frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Image(systemName: "person.3.sequence.fill").font(.system(size: 56)).foregroundStyle(Color.cinemaGold)
+                            Text("A little circle.\nA lot of cinema.").font(.system(.largeTitle, design: .serif).bold())
+                            Text("Create a private group with your friends or join with an invite code. Your diary works on its own, too.")
+                                .foregroundStyle(.secondary)
+                            Button("Create or join a circle") { setup = true }.buttonStyle(.glassProminent)
+                                .disabled(!model.isAuthenticated)
+                        }.padding(.vertical, 48)
+                    }
+                    TMDBAttribution()
+                }.padding(20)
+            }
+            .background(Color.cinemaBlack).navigationTitle("Your circle").navigationBarTitleDisplayMode(.inline)
+            .refreshable { await model.sync() }
+            .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.sync() } }
+                        .disabled(model.isSyncing)
+                }
+            }
+            .sheet(isPresented: $setup) { GroupSetupView() }
+        }
+    }
+}
+
+struct SearchView: View {
+    @Environment(AppModel.self) private var model
+    var loggingMode = false
+    @State private var query = ""
+    @State private var results: [Movie] = []
+    @State private var loading = false
+    @State private var more = false
+    @State private var page = 1
+    @State private var message: String?
+    @State private var loggingMovie: Movie?
+    private let columns = [GridItem(.adaptive(minimum: 140), spacing: 18)]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if query.trimmed.isEmpty {
+                        Text(loggingMode ? "What did you see?" : "Find your next\nbig-screen memory.")
+                            .font(.system(.largeTitle, design: .serif).bold()).padding(.vertical, 20)
+                        if loggingMode {
+                            Text("Choose a saved film or search for a title. Every log creates a separate cinema visit.")
+                                .foregroundStyle(.secondary)
+                        }
+                        if !model.movies.isEmpty {
+                            Text("ON YOUR RADAR").font(.caption.bold()).tracking(2).foregroundStyle(Color.cinemaGold)
+                        }
+                    }
+                    if let message { Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
+                    if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                        ForEach(query.trimmed.isEmpty ? model.cachedSearch("") : results) { movie in
+                            if loggingMode {
+                                Button { loggingMovie = movie } label: { PosterCard(movie: movie) }
+                                    .buttonStyle(.plain).accessibilityIdentifier("log-movie-\(movie.id)")
+                            } else {
+                                NavigationLink(value: movie) { PosterCard(movie: movie) }
+                                    .buttonStyle(.plain).accessibilityIdentifier("movie-\(movie.id)")
+                            }
+                        }
+                    }
+                    if !loading && !query.trimmed.isEmpty && results.isEmpty && message == nil {
+                        ContentUnavailableView.search(text: query)
+                    }
+                    if more {
+                        Button(loading ? "Loading…" : "More films") { Task { await loadMore() } }
+                            .buttonStyle(.glass).disabled(loading).frame(maxWidth: .infinity)
+                    }
+                    TMDBAttribution()
+                }.padding(20)
+            }
+            .background(Color.cinemaBlack)
+            .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
+            .searchable(text: $query, prompt: "Search movies")
+            .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
+            .sheet(item: $loggingMovie) { LogVisitView(movie: $0) }
+            .task(id: query) { await search() }
+        }
+    }
+    private func search() async {
+        let term = query.trimmed
+        more = false; page = 1; message = nil
+        results = model.cachedSearch(term)
+        guard !term.isEmpty else { loading = false; return }
+        loading = true
+        do {
+            try await Task.sleep(for: .milliseconds(350))
+            let response = try await model.search(term)
+            try Task.checkCancellation()
+            guard query.trimmed == term else { return }
+            results = response.items; more = response.hasMore; page = response.page
+            loading = false
+        } catch {
+            guard !Task.isCancelled, query.trimmed == term else { return }
+            loading = false
+            message = results.isEmpty ? error.localizedDescription : "Showing saved matches. \(error.localizedDescription)"
+            if let error = error as? APIError, error.status == 401 || error.status == 403 { await model.handle(error) }
+        }
+    }
+    private func loadMore() async {
+        let term = query.trimmed
+        loading = true
+        do {
+            let response = try await model.search(term, page: page + 1)
+            guard query.trimmed == term else { return }
+            let ids = Set(results.map(\.id))
+            results += response.items.filter { !ids.contains($0.id) }
+            page = response.page; more = response.hasMore
+        } catch {
+            guard query.trimmed == term else { return }
+            message = error.localizedDescription
+        }
+        loading = false
+    }
+}
+
+struct MovieDetailView: View {
+    @Environment(AppModel.self) private var model
+    let movie: Movie
+    @State private var fullMovie: Movie?
+    @State private var stats: MovieStats?
+    @State private var statsSignature: GroupAccessSignature?
+    @State private var statsError: String?
+    @State private var log = false
+    private var displayed: Movie { fullMovie ?? movie }
+    private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
+    private struct StatsRequestKey: Hashable {
+        let movieId: Int
+        let group: GroupAccessSignature
+        let isSyncing: Bool
+        let demoRevision: Int
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ZStack(alignment: .bottomLeading) {
+                    MovieArtwork(movie: displayed, backdrop: true).frame(height: 310)
+                    LinearGradient(colors: [.clear, .cinemaBlack], startPoint: .center, endPoint: .bottom)
+                    HStack(alignment: .bottom, spacing: 18) {
+                        MovieArtwork(movie: displayed).frame(width: 114, height: 171).clipShape(.rect(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(displayed.title).font(.system(.title, design: .serif).bold())
+                            Text(displayed.year).foregroundStyle(.secondary)
+                        }
+                    }.padding(20)
+                }
+                VStack(alignment: .leading, spacing: 24) {
+                    Button { log = true } label: {
+                        Label("Log a movie viewing", systemImage: "ticket.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }.buttonStyle(.glassProminent).accessibilityIdentifier("logVisit")
+                    if !displayed.overview.isEmpty { Text(displayed.overview).foregroundStyle(.secondary).lineSpacing(5) }
+                    let own = model.liveEntries.filter { $0.movieId == movie.id }
+                    if !own.isEmpty {
+                        Label("You've seen this \(own.count) \(own.count == 1 ? "time" : "times")", systemImage: "checkmark.seal")
+                            .foregroundStyle(Color.cinemaGold)
+                    }
+                    if let group = model.group {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("In \(group.name)").font(.title2.bold())
+                            if let stats, statsSignature == groupSignature {
+                                if let rating = stats.averageRating {
+                                    HStack(alignment: .firstTextBaseline) {
+                                        Text(rating.formatted(.number.precision(.fractionLength(1)))).font(.system(size: 46, weight: .bold, design: .rounded))
+                                        Text("★ / 5").foregroundStyle(Color.cinemaGold)
+                                        Text("circle average").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                } else { Text("No ratings yet").foregroundStyle(.secondary) }
+                                memberSection("Seen it", members: stats.seen, icon: "eye.fill")
+                                memberSection("Not seen yet", members: stats.notSeen, icon: "eye.slash")
+                                ForEach(stats.reviews) { FeedCard(item: $0) }
+                            } else {
+                                Text(statsError ?? (model.isOnline ? "Loading circle reactions…" : "Connect to see current circle statistics."))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    TMDBAttribution()
+                }.padding(.horizontal, 20)
+            }
+        }
+        .background(Color.cinemaBlack)
+        .navigationTitle(displayed.title).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $log) { LogVisitView(movie: displayed) }
+        .task(id: StatsRequestKey(movieId: movie.id, group: groupSignature, isSyncing: model.isSyncing,
+                                 demoRevision: model.isDemo ? model.revision : 0)) {
+            stats = nil
+            statsSignature = nil
+            statsError = nil
+            let signature = groupSignature
+            fullMovie = await model.movie(movie.id)
+            guard !Task.isCancelled else { return }
+            do {
+                let result = try await model.stats(for: displayed)
+                guard !Task.isCancelled, signature == groupSignature else { return }
+                statsSignature = signature
+                stats = result
+            } catch {
+                guard !Task.isCancelled, signature == groupSignature else { return }
+                statsError = error.localizedDescription
+            }
+        }
+        .onChange(of: groupSignature) { _, _ in
+            stats = nil; statsSignature = nil; statsError = nil
+        }
+    }
+    private func memberSection(_ title: String, members: [Member], icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("\(title) · \(members.count)", systemImage: icon).font(.subheadline.bold())
+            Text(members.isEmpty ? "No one yet" : members.map(\.displayName).joined(separator: ", "))
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}

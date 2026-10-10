@@ -1,0 +1,171 @@
+import Foundation
+import SwiftData
+import TheaterLogCore
+
+enum TheaterSchemaV1: VersionedSchema {
+    static var versionIdentifier: Schema.Version { .init(1, 0, 0) }
+    static var models: [any PersistentModel.Type] {
+        [LocalEntry.self, CachedMovie.self, CachedFeed.self, PendingWrite.self, AccountState.self]
+    }
+
+    @Model final class LocalEntry {
+        @Attribute(.unique) var id: String
+        var draft: Data
+        var server: Data?
+        var movieId: Int
+        var seenDate: Date
+        var deleted: Bool
+        init(viewing: Viewing) throws {
+            id = viewing.id; draft = try Wire.encoder().encode(viewing)
+            movieId = viewing.movieId; seenDate = viewing.seenDate; deleted = viewing.deleted
+        }
+        func value() throws -> Viewing { try Wire.decoder().decode(Viewing.self, from: draft) }
+        func remote() throws -> Viewing? {
+            try server.map { try Wire.decoder().decode(Viewing.self, from: $0) }
+        }
+        func set(_ viewing: Viewing) throws {
+            draft = try Wire.encoder().encode(viewing)
+            movieId = viewing.movieId; seenDate = viewing.seenDate; deleted = viewing.deleted
+        }
+    }
+
+    @Model final class CachedMovie {
+        @Attribute(.unique) var id: Int
+        var data: Data
+        var expiresAt: Date
+        init(movie: Movie) throws {
+            id = movie.id; data = try Wire.encoder().encode(movie)
+            expiresAt = .now.addingTimeInterval(86_400)
+        }
+        func value() throws -> Movie { try Wire.decoder().decode(Movie.self, from: data) }
+    }
+
+    @Model final class CachedFeed {
+        @Attribute(.unique) var id: String
+        var groupId: String
+        var membershipId: String
+        var data: Data
+        var updatedAt: Date
+        init(item: FeedItem, group: Group) throws {
+            id = item.id; groupId = group.id; membershipId = group.membershipId
+            data = try Wire.encoder().encode(item); updatedAt = item.updatedAt
+        }
+        func value() throws -> FeedItem { try Wire.decoder().decode(FeedItem.self, from: data) }
+    }
+
+    @Model final class PendingWrite {
+        @Attribute(.unique) var id: String
+        var entryId: String
+        var createdAt: Date
+        var data: Data
+        init(mutation: Mutation) throws {
+            id = mutation.id; entryId = mutation.entryId; createdAt = mutation.createdAt
+            data = try Wire.encoder().encode(mutation)
+        }
+        func value() throws -> Mutation { try Wire.decoder().decode(Mutation.self, from: data) }
+        func set(_ mutation: Mutation) throws { data = try Wire.encoder().encode(mutation) }
+    }
+
+    @Model final class AccountState {
+        @Attribute(.unique) var key: String
+        var identityId: String?
+        var groupData: Data?
+        var cursor: String?
+        init() { key = "account" }
+    }
+}
+
+enum TheaterMigrationPlan: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] { [TheaterSchemaV1.self] }
+    static var stages: [MigrationStage] { [] }
+}
+
+typealias LocalEntry = TheaterSchemaV1.LocalEntry
+typealias CachedMovie = TheaterSchemaV1.CachedMovie
+typealias CachedFeed = TheaterSchemaV1.CachedFeed
+typealias PendingWrite = TheaterSchemaV1.PendingWrite
+typealias AccountState = TheaterSchemaV1.AccountState
+
+@MainActor final class LocalStore {
+    let container: ModelContainer
+    let context: ModelContext
+    let state: AccountState
+
+    init(inMemory: Bool = false) throws {
+        let schema = Schema(versionedSchema: TheaterSchemaV1.self)
+        container = try ModelContainer(for: schema, migrationPlan: TheaterMigrationPlan.self,
+                                       configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)])
+        context = ModelContext(container)
+        context.autosaveEnabled = false
+        if let existing = try context.fetch(FetchDescriptor<AccountState>()).first {
+            state = existing
+        } else {
+            state = AccountState()
+            context.insert(state)
+            try context.save()
+        }
+    }
+
+    func entries() throws -> [LocalEntry] {
+        try context.fetch(FetchDescriptor<LocalEntry>(sortBy: [SortDescriptor(\.seenDate, order: .reverse)]))
+    }
+    func pending() throws -> [PendingWrite] {
+        try context.fetch(FetchDescriptor<PendingWrite>(sortBy: [SortDescriptor(\.createdAt)]))
+    }
+    func movies() throws -> [CachedMovie] { try context.fetch(FetchDescriptor<CachedMovie>()) }
+    func feed() throws -> [CachedFeed] {
+        try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
+            SortDescriptor(\.updatedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)
+        ]))
+    }
+    func entry(_ id: String) throws -> LocalEntry? {
+        try context.fetch(FetchDescriptor<LocalEntry>(predicate: #Predicate { $0.id == id })).first
+    }
+    func group() throws -> Group? {
+        try state.groupData.map { try Wire.decoder().decode(Group.self, from: $0) }
+    }
+    func setGroup(_ group: Group?) throws {
+        state.groupData = try group.map { try Wire.encoder().encode($0) }
+    }
+    func cache(_ movie: Movie) throws {
+        let movieId = movie.id
+        if let existing = try context.fetch(FetchDescriptor<CachedMovie>(predicate: #Predicate { $0.id == movieId })).first {
+            existing.data = try Wire.encoder().encode(movie)
+            existing.expiresAt = .now.addingTimeInterval(86_400)
+        } else { context.insert(try CachedMovie(movie: movie)) }
+        try pruneMetadata()
+    }
+    func pruneMetadata(limit: Int = MetadataCachePolicy.nonDiaryLimit) throws {
+        var protected = Set(try entries().filter { !$0.deleted }.map(\.movieId))
+        for pendingRow in try pending() { protected.insert(try pendingRow.value().write.movieId) }
+        let cached = try movies()
+        let records = cached.map { MetadataCacheRecord(movieId: $0.id, expiresAt: $0.expiresAt) }
+        let evictions = MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: protected, limit: limit)
+        for row in cached where evictions.contains(row.id) { context.delete(row) }
+    }
+    func saveDraft(_ viewing: Viewing, movie: Movie, deleting: Bool = false) throws {
+        do {
+            let row = try entry(viewing.id)
+            if let row { try row.set(viewing) } else { context.insert(try LocalEntry(viewing: viewing)) }
+            try cache(movie)
+            context.insert(try PendingWrite(mutation: Mutation(viewing: viewing, isDelete: deleting)))
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+    func clearFeed() throws {
+        for row in try feed() { context.delete(row) }
+    }
+    func clearPrivateData() throws {
+        do {
+            for row in try entries() { context.delete(row) }
+            for row in try pending() { context.delete(row) }
+            for row in try movies() { context.delete(row) }
+            try clearFeed()
+            state.identityId = nil; state.groupData = nil; state.cursor = nil
+            try context.save()
+        } catch { context.rollback(); throw error }
+    }
+}

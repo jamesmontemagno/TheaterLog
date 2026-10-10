@@ -1,0 +1,7 @@
+.tools/
+.azurite/
+.publish/
+*.log
+bin/
+obj/
+local.settings.json

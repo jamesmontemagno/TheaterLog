@@ -1,0 +1,16 @@
+{
+  "version": "2.0",
+  "extensions": { "http": { "routePrefix": "api/v1", "maxOutstandingRequests": 200, "maxConcurrentRequests": 100 } },
+  "logging": {
+    "logLevel": { "default": "None", "Host.Results": "None", "Host.Aggregator": "None", "Function": "None" },
+    "applicationInsights": {
+      "enableDependencyTracking": false,
+      "enablePerformanceCountersCollection": false,
+      "httpAutoCollectionOptions": {
+        "enableHttpTriggerExtendedInfoCollection": false,
+        "enableW3CDistributedTracing": false,
+        "enableResponseHeaderInjection": false
+      }
+    }
+  }
+}

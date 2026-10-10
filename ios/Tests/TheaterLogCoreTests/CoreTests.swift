@@ -1,0 +1,211 @@
+import Foundation
+import Testing
+@testable import TheaterLogCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+@Suite("Wire contract")
+struct WireTests {
+    @Test(arguments: ["2026-01-02T15:04:05Z", "2026-01-02T15:04:05.123Z"])
+    func acceptsUTCDateVariants(_ date: String) throws {
+        let json = """
+        {"id":"visit","movieId":1,"seenDate":"\(date)","ratingHalfStars":9,"reaction":"amazing",
+        "review":null,"location":null,"groupId":null,"membershipId":null,"version":"opaque",
+        "updatedAt":"\(date)","deleted":false}
+        """
+        let value = try Wire.decoder().decode(Viewing.self, from: Data(json.utf8))
+        #expect(value.id == "visit")
+        #expect(value.ratingHalfStars == 9)
+        #expect(value.reaction == .amazing)
+        #expect(try Wire.decoder().decode(Viewing.self, from: Wire.encoder().encode(value)) == value)
+    }
+
+    @Test func writesExplicitNullsForClearedFields() throws {
+        let write = ViewingWrite(viewing: Viewing(movieId: 1), mutationId: "stable")
+        let object = try #require(JSONSerialization.jsonObject(with: Wire.encoder().encode(write)) as? [String: Any])
+        for field in ["ratingHalfStars", "reaction", "review", "location", "groupId", "membershipId", "expectedVersion"] {
+            #expect(object[field] is NSNull, "Missing explicit null for \(field)")
+        }
+        #expect(object["mutationId"] as? String == "stable")
+        let deleted = try #require(JSONSerialization.jsonObject(with: Wire.encoder().encode(DeleteWrite(expectedVersion: nil, mutationId: "delete"))) as? [String: Any])
+        #expect(deleted["expectedVersion"] is NSNull)
+    }
+
+    @Test func movieNullsAndAttributionArtwork() throws {
+        let json = #"{"id":7,"title":"A Film","overview":"A story","releaseDate":null,"posterPath":null,"backdropPath":null}"#
+        let movie = try Wire.decoder().decode(Movie.self, from: Data(json.utf8))
+        #expect(movie.year == "—")
+        #expect(movie.artworkURL() == nil)
+        #expect(Movie(id: 8, title: "X", posterPath: "/poster.jpg").artworkURL()?.host == "image.tmdb.org")
+        #expect(Movie(id: 8, title: "X", posterPath: "/../../secret").artworkURL() == nil)
+    }
+
+    @Test func statsUseActualStarsAndGroupMembershipIncarnation() throws {
+        let stats = try Wire.decoder().decode(MovieStats.self, from: Data(#"{"averageRating":4.5,"seen":[{"identityId":"a","displayName":"A"}],"notSeen":[],"reviews":[]}"#.utf8))
+        #expect(stats.averageRating == 4.5)
+        let group = try Wire.decoder().decode(Group.self, from: Data(#"{"id":"g","name":"Friends","ownerId":"a","joinCode":null,"membershipId":"new-membership","members":[]}"#.utf8))
+        #expect(group.membershipId == "new-membership")
+        let mutation = Mutation(viewing: Viewing(movieId: 1, groupId: "g", membershipId: "old-membership"))
+        #expect(!mutation.shares(with: group))
+        #expect(!mutation.shares(with: nil))
+        #expect(Mutation(viewing: Viewing(movieId: 1)).shares(with: nil))
+    }
+    @Test func groupAccessSignatureInvalidatesRosterButNotMemberOrdering() throws {
+        let json = #"{"id":"g","name":"Circle","ownerId":"a","joinCode":null,"membershipId":"m","members":[{"identityId":"a","displayName":"A"},{"identityId":"b","displayName":"B"}]}"#
+        let group = try Wire.decoder().decode(Group.self, from: Data(json.utf8))
+        var reordered = group
+        reordered.members.reverse()
+        #expect(GroupAccessSignature(group) == GroupAccessSignature(reordered))
+        var removed = group
+        removed.members.removeLast()
+        #expect(GroupAccessSignature(group) != GroupAccessSignature(removed))
+        var renamed = group
+        renamed.members[0].displayName = "New name"
+        #expect(GroupAccessSignature(group) != GroupAccessSignature(renamed))
+        #expect(GroupAccessSignature(group) != GroupAccessSignature(nil))
+    }
+}
+
+@Suite("Diary and durable mutation rules")
+struct DiaryTests {
+    @Test(arguments: Array(1...10)) func halfStars(_ value: Int) {
+        #expect(DiaryMath.stars(value) == Double(value) / 2)
+    }
+    @Test func invalidRatings() {
+        #expect(DiaryMath.stars(nil) == nil)
+        #expect(DiaryMath.stars(0) == nil)
+        #expect(DiaryMath.stars(11) == nil)
+    }
+    @Test func repeatVisitsHaveDifferentIDsAndUniqueCounts() {
+        let one = Viewing(movieId: 1)
+        let two = Viewing(movieId: 1)
+        let deleted = Viewing(movieId: 2, deleted: true)
+        #expect(one.id != two.id)
+        let counts = DiaryMath.counts([one, two, deleted])
+        #expect(counts.visits == 2)
+        #expect(counts.movies == 1)
+    }
+    @Test func durableRetryPreservesMutationPayload() throws {
+        var mutation = Mutation(viewing: Viewing(movieId: 1, review: "Keep me"))
+        mutation.prepare(serverVersion: nil)
+        let original = mutation.write
+        mutation.retry(now: Date(timeIntervalSince1970: 0))
+        let restored = try Wire.decoder().decode(Mutation.self, from: Wire.encoder().encode(mutation))
+        #expect(try Wire.encoder().encode(restored.write) == Wire.encoder().encode(original))
+        #expect(restored.id == original.mutationId)
+        #expect(restored.attempts == 1)
+        var retry = restored
+        retry.prepare(serverVersion: "another-device")
+        #expect(try Wire.encoder().encode(retry.write) == Wire.encoder().encode(original))
+    }
+    @Test func preserveExpectedVersionToExposeConflict() {
+        var mutation = Mutation(viewing: Viewing(movieId: 1, version: "original"))
+        mutation.prepare(serverVersion: "changed-remotely")
+        #expect(mutation.write.expectedVersion == "original")
+        mutation.conflict("Changed elsewhere")
+        #expect(mutation.status == .conflict)
+        #expect(mutation.error == "Changed elsewhere")
+    }
+    @Test func retryBackoffIsBounded() {
+        #expect(Mutation.retryDelay(attempt: 1) == 2)
+        #expect(Mutation.retryDelay(attempt: 2) == 4)
+        #expect(Mutation.retryDelay(attempt: 10_000) <= 300)
+    }
+    @Test func preparedAbsentDraftCanResolveAfterConfirmedPull() {
+        var mutation = Mutation(viewing: Viewing(movieId: 1, groupId: "old", membershipId: "old-membership"))
+        #expect(mutation.canResolveWithoutRemote(confirmedAbsent: false))
+        mutation.prepare(serverVersion: nil)
+        mutation.status = .blocked
+        #expect(!mutation.canResolveWithoutRemote(confirmedAbsent: false))
+        #expect(mutation.canResolveWithoutRemote(confirmedAbsent: true))
+    }
+    @Test func metadataHydrationIncludesRecoveredPrivateVisits() {
+        let entries = [
+            Viewing(movieId: 1), Viewing(movieId: 2), Viewing(movieId: 1),
+            Viewing(movieId: 3, deleted: true), Viewing(movieId: 4)
+        ]
+        #expect(MetadataHydration.neededMovieIDs(entries: entries, freshMovieIDs: [4]) == [1, 2])
+        #expect(MetadataHydration.concurrencyLimit == 3)
+    }
+    @Test func metadataCacheCapsNonDiaryMoviesWithoutEvictingOwnedTitles() {
+        let old = Date(timeIntervalSince1970: 0)
+        let fresh = Date(timeIntervalSince1970: 100)
+        let records = [
+            MetadataCacheRecord(movieId: 1, expiresAt: old),
+            MetadataCacheRecord(movieId: 2, expiresAt: old),
+            MetadataCacheRecord(movieId: 3, expiresAt: fresh),
+            MetadataCacheRecord(movieId: 4, expiresAt: fresh)
+        ]
+        #expect(MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1], limit: 2) == [2])
+        #expect(MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1], limit: 1) == [2, 4])
+        #expect(MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1, 2, 3, 4], limit: 0).isEmpty)
+        #expect(MetadataCachePolicy.nonDiaryLimit == 200)
+    }
+    @Test func tombstonesCannotResurrectPendingOrDeletedEntries() {
+        let local = Viewing(id: "one", movieId: 1)
+        var remote = local
+        remote.deleted = true
+        #expect(MergePolicy.shouldApply(remote: remote, local: local, hasPending: true))
+        #expect(!MergePolicy.shouldApply(remote: local, local: remote, hasPending: false))
+        #expect(!MergePolicy.shouldApply(remote: local, local: local, hasPending: true))
+        #expect(MergePolicy.shouldApply(remote: local, local: local, hasPending: false))
+    }
+}
+
+actor StubTransport: HTTPTransport {
+    let status: Int
+    let response: Data
+    var requests: [URLRequest] = []
+    init(status: Int = 200, response: String) { self.status = status; self.response = Data(response.utf8) }
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        requests.append(request)
+        return (response, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+    func last() -> URLRequest? { requests.last }
+}
+
+@Suite("Authenticated networking")
+struct NetworkTests {
+    @Test func authenticatedSearchEscapesQuery() async throws {
+        let transport = StubTransport(response: #"{"items":[],"page":1,"hasMore":false}"#)
+        let client = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        await client.setCredential("unit-test-credential")
+        let _: SearchPage = try await client.get("movies/search", query: [URLQueryItem(name: "q", value: "A & B")])
+        let request = try #require(await transport.last())
+        #expect(request.url?.path == "/api/v1/movies/search")
+        #expect(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "A & B")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + "unit-test-credential")
+    }
+    @Test(arguments: [401, 403, 409, 429, 503])
+    func preservesHTTPErrorSemantics(_ status: Int) async throws {
+        let transport = StubTransport(status: status, response: #"{"code":"expected","message":"Action required"}"#)
+        let client = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        do {
+            let _: MeResponse = try await client.get("me")
+            Issue.record("Expected API error")
+        } catch let error as APIError {
+            #expect(error.status == status)
+            #expect(error.code == "expected")
+            #expect(error.message == "Action required")
+            #expect(error.retryable == (status == 429 || status >= 500))
+        }
+    }
+    @Test func placeholderRejectsWithoutNetwork() async {
+        let transport = StubTransport(response: "{}")
+        let client = APIClient(baseURL: URL(string: "https://localhost.invalid/api/v1")!, transport: transport)
+        do {
+            let _: MeResponse = try await client.get("me")
+            Issue.record("Placeholder should fail")
+        } catch {
+            #expect(error is ConfigurationError)
+        }
+        #expect(await transport.last() == nil)
+    }
+    @Test func deleteSupports204() async throws {
+        let transport = StubTransport(status: 204, response: "")
+        let client = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        try await client.delete("me")
+        #expect(await transport.last()?.httpMethod == "DELETE")
+    }
+}

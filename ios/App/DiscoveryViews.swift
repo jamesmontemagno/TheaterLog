@@ -61,6 +61,7 @@ struct SearchView: View {
     @State private var more = false
     @State private var page = 1
     @State private var message: String?
+    @State private var showingSaved = false
     @State private var loggingMovie: Movie?
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 18)]
     var body: some View {
@@ -74,14 +75,13 @@ struct SearchView: View {
                             Text("Choose a saved film or search for a title. Every log creates a separate cinema visit.")
                                 .foregroundStyle(.secondary)
                         }
-                        if !model.movies.isEmpty {
-                            Text("ON YOUR RADAR").font(.caption.bold()).tracking(2).foregroundStyle(Color.cinemaGold)
-                        }
+                        Text(loggingMode ? "ON YOUR RADAR" : model.isDemo ? "SAMPLE FILMS" : showingSaved ? "SAVED FILMS" : "UPCOMING IN THEATERS")
+                            .font(.caption.bold()).tracking(2).foregroundStyle(Color.cinemaGold)
                     }
                     if let message { Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
                     if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
-                        ForEach(query.trimmed.isEmpty ? model.cachedSearch("") : results) { movie in
+                        ForEach(query.trimmed.isEmpty && loggingMode ? model.cachedSearch("") : results) { movie in
                             if loggingMode {
                                 Button { loggingMovie = movie } label: { PosterCard(movie: movie) }
                                     .buttonStyle(.plain).accessibilityIdentifier("log-movie-\(movie.id)")
@@ -111,13 +111,15 @@ struct SearchView: View {
     }
     private func search() async {
         let term = query.trimmed
-        more = false; page = 1; message = nil
-        results = model.cachedSearch(term)
-        guard !term.isEmpty else { loading = false; return }
+        more = false; page = 1; message = nil; showingSaved = false
+        results = term.isEmpty && !loggingMode ? [] : model.cachedSearch(term)
+        if term.isEmpty && loggingMode { loading = false; return }
         loading = true
         do {
-            try await Task.sleep(for: .milliseconds(350))
-            let response = try await model.search(term)
+            if !term.isEmpty { try await Task.sleep(for: .milliseconds(350)) }
+            let response: SearchPage
+            if term.isEmpty { response = try await model.upcoming() }
+            else { response = try await model.search(term) }
             try Task.checkCancellation()
             guard query.trimmed == term else { return }
             results = response.items; more = response.hasMore; page = response.page
@@ -125,6 +127,10 @@ struct SearchView: View {
         } catch {
             guard !Task.isCancelled, query.trimmed == term else { return }
             loading = false
+            if term.isEmpty {
+                results = model.cachedSearch("")
+                showingSaved = true
+            }
             message = results.isEmpty ? error.localizedDescription : "Showing saved matches. \(error.localizedDescription)"
             if let error = error as? APIError, error.status == 401 || error.status == 403 { await model.handle(error) }
         }
@@ -133,7 +139,9 @@ struct SearchView: View {
         let term = query.trimmed
         loading = true
         do {
-            let response = try await model.search(term, page: page + 1)
+            let response: SearchPage
+            if term.isEmpty { response = try await model.upcoming(page: page + 1) }
+            else { response = try await model.search(term, page: page + 1) }
             guard query.trimmed == term else { return }
             let ids = Set(results.map(\.id))
             results += response.items.filter { !ids.contains($0.id) }

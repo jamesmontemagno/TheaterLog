@@ -6,6 +6,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
+- Browse upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page; search by title for other films.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
@@ -126,6 +127,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | PUT | `/groups/{id}/invite` | Rotate (`enabled: true`) or disable invite code |
 | DELETE | `/groups/{id}/shares` | Withdraw caller's group sharing, retaining diary |
 | GET | `/movies/search?q=...&page=1` | Paginated TMDB search |
+| GET | `/movies/upcoming?page=1` | Upcoming US theatrical releases from TMDB, cached for 24 hours per page |
 | GET | `/movies/{movieId}` | Movie metadata |
 | GET / PUT / DELETE | `/viewings/{id}` | Read current viewing, create/update, or delete with tombstone |
 | GET | `/diary?cursor=...&limit=...` | Paginated personal diary |

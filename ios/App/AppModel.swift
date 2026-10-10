@@ -562,6 +562,18 @@ import TheaterLogCore
         try store.context.save(); try reload()
         return result
     }
+    func upcoming(page: Int = 1) async throws -> SearchPage {
+        if isDemo { return DemoCatalog.search("", page: page) }
+        let epoch = generation
+        let result: SearchPage = try await api.get("movies/upcoming", query: [
+            URLQueryItem(name: "page", value: String(page))
+        ])
+        try Task.checkCancellation()
+        guard epoch == generation else { throw CancellationError() }
+        for movie in result.items { try store.cache(movie) }
+        try store.context.save(); try reload()
+        return result
+    }
     func cachedSearch(_ query: String) -> [Movie] {
         movies.values.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
             .sorted { $0.title < $1.title }

@@ -551,7 +551,11 @@ import TheaterLogCore
     }
 
     func search(_ query: String, page: Int = 1) async throws -> SearchPage {
-        if isDemo { return DemoCatalog.search(query, page: page) }
+        if isDemo {
+            let result = DemoCatalog.search(query, page: page)
+            if !query.trimmed.isEmpty { store.rememberSearch(result.items) }
+            return result
+        }
         let epoch = generation
         let result: SearchPage = try await api.get("movies/search", query: [
             URLQueryItem(name: "q", value: query), URLQueryItem(name: "page", value: String(page))
@@ -560,6 +564,7 @@ import TheaterLogCore
         guard epoch == generation else { throw CancellationError() }
         for movie in result.items { try store.cache(movie) }
         try store.context.save(); try reload()
+        if !query.trimmed.isEmpty { store.rememberSearch(result.items) }
         return result
     }
     func upcoming(page: Int = 1) async throws -> SearchPage {
@@ -577,6 +582,9 @@ import TheaterLogCore
     func cachedSearch(_ query: String) -> [Movie] {
         movies.values.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
             .sorted { $0.title < $1.title }
+    }
+    func recentSearchMovies() -> [Movie] {
+        store.recentSearchIDs().compactMap { movies[$0] }
     }
     func movie(_ id: Int) async -> Movie? {
         if isDemo { return movies[id] }

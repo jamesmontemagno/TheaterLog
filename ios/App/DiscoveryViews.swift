@@ -42,6 +42,12 @@ struct FeedView: View {
             .refreshable { await model.sync() }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { SettingsView() } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                    .accessibilityIdentifier("openSettings")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.sync() } }
                         .disabled(model.isSyncing)
@@ -71,14 +77,16 @@ struct SearchView: View {
     @State private var page = 1
     @State private var message: String?
     @State private var showingSavedUpcomingFallback = false
-    @State private var loggingMovie: Movie?
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 18)]
     private var displayedMovies: [Movie] {
         if query.trimmed.isEmpty {
-            if loggingMode { return model.cachedSearch("") }
+            if loggingMode { return model.wishlist }
             if section == .recent { return model.cachedRecentSearchMovies() }
         }
         return results
+    }
+    private func upcomingMovies(_ movies: [Movie]) -> [Movie] {
+        model.isDemo ? movies : MovieReleaseDate.filterCurrentAndUpcoming(movies)
     }
     private var sectionHeading: String {
         if loggingMode { return "ON YOUR RADAR" }
@@ -112,15 +120,15 @@ struct SearchView: View {
                         Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
                     }
                     if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
+                    if loggingMode && query.trimmed.isEmpty && displayedMovies.isEmpty {
+                        ContentUnavailableView("Nothing on your radar yet", systemImage: "heart",
+                            description: Text("Search for a movie, open its details, and tap Wishlist to save it here."))
+                    }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                         ForEach(displayedMovies) { movie in
-                            if loggingMode {
-                                Button { loggingMovie = movie } label: { PosterCard(movie: movie) }
-                                    .buttonStyle(.plain).accessibilityIdentifier("log-movie-\(movie.id)")
-                            } else {
-                                NavigationLink(value: movie) { PosterCard(movie: movie) }
-                                    .buttonStyle(.plain).accessibilityIdentifier("movie-\(movie.id)")
-                            }
+                            NavigationLink(value: movie) { PosterCard(movie: movie) }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("\(loggingMode ? "log-movie" : "movie")-\(movie.id)")
                         }
                     }
                     if !loading && !query.trimmed.isEmpty && results.isEmpty && message == nil {
@@ -141,7 +149,6 @@ struct SearchView: View {
             .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
-            .sheet(item: $loggingMovie) { LogVisitView(movie: $0) }
             .task(id: SearchRequest(query: query, section: section)) { await search() }
         }
     }
@@ -158,13 +165,14 @@ struct SearchView: View {
             else { response = try await model.search(term) }
             try Task.checkCancellation()
             guard query.trimmed == term else { return }
-            results = response.items; more = response.hasMore; page = response.page
+            results = term.isEmpty ? upcomingMovies(response.items) : response.items
+            more = response.hasMore; page = response.page
             loading = false
         } catch {
             guard !Task.isCancelled, query.trimmed == term else { return }
             loading = false
             if term.isEmpty {
-                results = model.cachedSearch("")
+                results = upcomingMovies(model.cachedSearch(""))
                 showingSavedUpcomingFallback = true
             }
             message = results.isEmpty ? error.localizedDescription :
@@ -181,7 +189,8 @@ struct SearchView: View {
             else { response = try await model.search(term, page: page + 1) }
             guard query.trimmed == term else { return }
             let ids = Set(results.map(\.id))
-            results += response.items.filter { !ids.contains($0.id) }
+            let newItems = term.isEmpty ? upcomingMovies(response.items) : response.items
+            results += newItems.filter { !ids.contains($0.id) }
             page = response.page; more = response.hasMore
         } catch {
             guard query.trimmed == term else { return }
@@ -200,6 +209,7 @@ struct MovieDetailView: View {
     @State private var statsError: String?
     @State private var log = false
     private var displayed: Movie { fullMovie ?? movie }
+    private var isWishlisted: Bool { model.wishlist.contains { $0.id == movie.id } }
     private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
     private struct StatsRequestKey: Hashable {
         let movieId: Int
@@ -258,6 +268,17 @@ struct MovieDetailView: View {
         .background(Color.cinemaBlack)
         .navigationTitle(displayed.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $log) { LogVisitView(movie: displayed) }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    model.toggleWishlist(displayed)
+                } label: {
+                    Label(isWishlisted ? "Saved" : "Wishlist", systemImage: isWishlisted ? "heart.fill" : "heart")
+                }
+                .accessibilityLabel(isWishlisted ? "Remove from wishlist" : "Save to wishlist")
+                .accessibilityIdentifier("toggleWishlist")
+            }
+        }
         .task(id: StatsRequestKey(movieId: movie.id, group: groupSignature, isSyncing: model.isSyncing,
                                  demoRevision: model.isDemo ? model.revision : 0)) {
             stats = nil

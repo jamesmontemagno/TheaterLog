@@ -77,7 +77,7 @@ The palette is restrained: one app-owned dark canvas and one warm accent, with i
 
 ## Layout
 
-Use native `TabView`, `NavigationStack`, `ScrollView`, `List`, and `Form` structures. The five-tab model keeps Circle, Discover, Log, Diary, and Settings familiar; page content scrolls within the selected native navigation stack.
+Use native `TabView`, `NavigationStack`, `ScrollView`, `List`, and `Form` structures. The four-tab model keeps Circle, Discover, Log, and Diary as top-level destinations; Settings is a push destination from a gear button in Circle's leading toolbar. Page content scrolls within the selected native navigation stack.
 
 Observed content rhythm is generous but compact enough for a diary: common page insets are 20pt, feed cards use 16pt internal padding, and the feed stack uses 20pt between items. These are component and page values, not a spacing scale. Preserve native form and list insets rather than forcing them into card grids.
 
@@ -120,7 +120,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 - Use `.searchable` for movie search. Do not build a visually separate search field over the native search interaction.
 
 ### Navigation
-- Keep the five destinations in the native tab bar and use native `NavigationStack` titles and toolbars. SF Symbols provide compact navigation and metadata cues; keep labels available where meaning is not self-evident.
+- Keep the four top-level destinations in the native tab bar and use native `NavigationStack` titles and toolbars. Settings is reached from Circle's leading toolbar. SF Symbols provide compact navigation and metadata cues; keep labels available where meaning is not self-evident.
 
 ### Rating and Status
 - **Rating:** Pair a gold star symbol with a semibold system-formatted value; expose the full rating accessibly.

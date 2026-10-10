@@ -38,8 +38,7 @@ struct SettingsView: View {
         }
     }
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 if model.isDemo {
                     Section("Demo mode") {
                         Text("Explore sample movies and friends. Logs and edits stay in memory and reset when the app restarts. No backend or Keychain access is used.")
@@ -144,6 +143,5 @@ struct SettingsView: View {
                     transferMember = nil
                 }
             } message: { Text("You will become a regular member. The new owner will control invites, membership, and circle deletion.") }
-        }
     }
 }

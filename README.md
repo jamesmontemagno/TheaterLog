@@ -25,6 +25,7 @@ No streaming integration, public profiles, followers, ads, GPS tracking, comment
 | `backend/TheaterLog.Api/` | Isolated Functions host, domain services, TMDB proxy, Table Storage |
 | `backend/TheaterLog.Tests/` | Backend behavior and Azurite integration tests |
 | `infra/main.bicep` | Flex Consumption, storage, managed identity, monitoring, optional budget |
+| `docs/storage.md` | Storage architecture, Azure Table row layout, and local persistence |
 | `.github/workflows/` | Validation and manually approved Azure deployment |
 
 ## Run the backend
@@ -66,6 +67,8 @@ The API prefix is `/api/v1`. Keep local settings, credentials, recovery codes, a
 The emulator's version check is disabled for compatibility with current Azure SDK request headers; this does not alter production Azure validation.
 
 For Azure, set `TABLE_SERVICE_URI` and grant the app's managed identity Storage Table Data Contributor. The template creates the `TheaterLog` table. Local Azurite creates it automatically; other development connection strings require `TABLE_AUTO_CREATE=true` or pre-created tables. `TABLE_NAME` optionally overrides the table name.
+
+See [Storage architecture](docs/storage.md) for the partition and row-key layout, write concurrency, deletion cleanup, and iOS local persistence.
 
 ## Run the iOS app
 

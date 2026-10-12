@@ -94,9 +94,14 @@ struct RatingLabel: View {
     }
 }
 
+private enum ReviewTextHeight: Hashable {
+    case visible
+    case full
+}
+
 private struct ReviewTextHeightsPreferenceKey: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+    static var defaultValue: [ReviewTextHeight: CGFloat] = [:]
+    static func reduce(value: inout [ReviewTextHeight: CGFloat], nextValue: () -> [ReviewTextHeight: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, next in next })
     }
 }
@@ -105,9 +110,9 @@ struct FeedCard: View {
     let item: FeedItem
     var allowsReviewExpansion = false
     @State private var isReviewExpanded = false
-    @State private var reviewHeights: [String: CGFloat] = [:]
+    @State private var reviewHeights: [ReviewTextHeight: CGFloat] = [:]
     private var reviewIsTruncated: Bool {
-        guard let visible = reviewHeights["visible"], let full = reviewHeights["full"] else { return false }
+        guard let visible = reviewHeights[.visible], let full = reviewHeights[.full] else { return false }
         return full > visible + 1
     }
     var body: some View {
@@ -128,7 +133,7 @@ struct FeedCard: View {
                             GeometryReader { geometry in
                                 Color.clear.preference(
                                     key: ReviewTextHeightsPreferenceKey.self,
-                                    value: ["visible": geometry.size.height]
+                                    value: [.visible: geometry.size.height]
                                 )
                             }
                         }
@@ -140,7 +145,7 @@ struct FeedCard: View {
                                         GeometryReader { geometry in
                                             Color.clear.preference(
                                                 key: ReviewTextHeightsPreferenceKey.self,
-                                                value: ["full": geometry.size.height]
+                                                value: [.full: geometry.size.height]
                                             )
                                         }
                                     }

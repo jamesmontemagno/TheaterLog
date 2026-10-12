@@ -83,7 +83,7 @@ import XCTest
 
     func testMovieDetailsShowsFullReleaseDate() {
         let app = XCUIApplication()
-        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
         app.buttons["movie-329865"].tap()

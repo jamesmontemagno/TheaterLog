@@ -99,6 +99,31 @@ public sealed class MovieResilienceTests
         finally { Environment.SetEnvironmentVariable("TMDB_API_TOKEN", previousToken); }
     }
 
+    [Fact]
+    public async Task MovieDetailsIncludeRuntimeAndGenresAndUseSharedCache()
+    {
+        var clock = new FakeClock();
+        var store = new MemoryStore();
+        var throttle = new Throttle(store, clock);
+        var requests = 0;
+        using var http = new HttpClient(new DetailsHandler(() => requests++));
+        var previousToken = Environment.GetEnvironmentVariable("TMDB_API_TOKEN");
+        Environment.SetEnvironmentVariable("TMDB_API_TOKEN", "test-token");
+        try
+        {
+            var movies = new TmdbMovies(http, store, throttle, clock);
+            var movie = await movies.Get(329865);
+            Assert.Equal(116, movie.Runtime);
+            Assert.Equal(["Drama", "Science Fiction"], movie.Genres);
+            Assert.Equal(1, requests);
+
+            var cached = await new TmdbMovies(http, store, throttle, clock).Get(329865);
+            Assert.Equal(movie, cached);
+            Assert.Equal(1, requests);
+        }
+        finally { Environment.SetEnvironmentVariable("TMDB_API_TOKEN", previousToken); }
+    }
+
     private sealed class MovieHandler(Action requested) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -110,6 +135,22 @@ public sealed class MovieResilienceTests
             {
                 Content = new StringContent("""
                     {"results":[{"id":42,"title":"Coming soon","overview":"In cinemas","release_date":"2026-02-01"}],"total_pages":2}
+                    """)
+            });
+        }
+    }
+
+    private sealed class DetailsHandler(Action requested) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("api.themoviedb.org", request.RequestUri?.Host);
+            Assert.Equal("/3/movie/329865", request.RequestUri?.AbsolutePath);
+            requested();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"id":329865,"title":"Arrival","overview":"A linguist searches for understanding.","release_date":"2016-11-10","runtime":116,"genres":[{"id":18,"name":"Drama"},{"id":878,"name":"Science Fiction"}]}
                     """)
             });
         }

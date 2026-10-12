@@ -4,6 +4,8 @@ import XCTest
     private enum DemoArrivalFixture {
         static let buttonIdentifier = "movie-329865"
         static let releaseDate = "November 10, 2016"
+        static let runtime = "1 hr 56 min"
+        static let genres = "Drama, Science Fiction, Mystery"
     }
 
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -99,6 +101,8 @@ import XCTest
         let releaseDate = app.staticTexts["movieReleaseDate"]
         XCTAssertTrue(releaseDate.waitForExistence(timeout: 5))
         XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
+        XCTAssertEqual(app.staticTexts["movieRuntime"].label, "Runtime: \(DemoArrivalFixture.runtime)")
+        XCTAssertEqual(app.staticTexts["movieGenres"].label, "Genres: \(DemoArrivalFixture.genres)")
     }
 
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {

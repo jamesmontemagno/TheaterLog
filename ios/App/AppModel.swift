@@ -612,7 +612,8 @@ import TheaterLogCore
         if isDemo { return movies[id] }
         do {
             try Task.checkCancellation()
-            if let cached = try store.movies().first(where: { $0.id == id }), cached.expiresAt > .now {
+            if let cached = try store.movies().first(where: { $0.id == id }),
+               cached.expiresAt > .now, try cached.value().hasMovieDetails {
                 return try cached.value()
             }
             guard !movieRequests.contains(id) else { return movies[id] }

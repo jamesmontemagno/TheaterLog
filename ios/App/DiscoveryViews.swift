@@ -254,18 +254,15 @@ struct MovieDetailView: View {
                             .foregroundStyle(Color.cinemaGold)
                     }
                     DisclosureGroup(isExpanded: $movieDetailsExpanded) {
-                        let releaseDateLabel = NSLocalizedString("Release date", comment: "Movie release date label")
-                        HStack {
-                            Text(releaseDateLabel).accessibilityHidden(true)
-                            Spacer()
-                            Text(formattedReleaseDate)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel(Text(
-                                    "\(releaseDateLabel): \(formattedReleaseDate)"
-                                ))
-                                .accessibilityIdentifier("movieReleaseDate")
+                        VStack(alignment: .leading, spacing: 10) {
+                            detailRow("Release date", value: formattedReleaseDate, identifier: "movieReleaseDate")
+                            if let runtime = displayed.formattedRuntime {
+                                detailRow("Runtime", value: runtime, identifier: "movieRuntime")
+                            }
+                            if let genres = displayed.genres?.filter({ !$0.isEmpty }), !genres.isEmpty {
+                                detailRow("Genres", value: genres.joined(separator: ", "), identifier: "movieGenres")
+                            }
                         }
-                        .font(.subheadline)
                         .padding(.top, 8)
                     } label: {
                         Text(NSLocalizedString("Movie details", comment: "Movie details disclosure"))
@@ -330,6 +327,18 @@ struct MovieDetailView: View {
         .onChange(of: groupSignature) { _, _ in
             stats = nil; statsSignature = nil; statsError = nil
         }
+    }
+    private func detailRow(_ title: String, value: String, identifier: String) -> some View {
+        let label = NSLocalizedString(title, comment: "Movie detail field label")
+        return HStack {
+            Text(label).accessibilityHidden(true)
+            Spacer()
+            Text(value)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("\(label): \(value)"))
+                .accessibilityIdentifier(identifier)
+        }
+        .font(.subheadline)
     }
     private func memberSection(_ title: String, members: [Member], icon: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {

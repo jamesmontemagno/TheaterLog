@@ -51,6 +51,11 @@ struct WireTests {
         #expect(movie.genres == ["Drama", "Science Fiction"])
         #expect(Movie(id: 8, title: "Short", runtime: 45).formattedRuntime == "45 min")
         #expect(Movie(id: 9, title: "Exact hours", runtime: 120).formattedRuntime == "2 hr")
+        let noGenres = try Wire.decoder().decode(
+            Movie.self,
+            from: Data(#"{"id":10,"title":"No genres","overview":"","releaseDate":null,"posterPath":null,"backdropPath":null,"runtime":null,"genres":[]}"#.utf8)
+        )
+        #expect(noGenres.hasMovieDetails)
     }
 
     @Test func currentAndUpcomingMoviesIncludeThePriorTwoWeeks() throws {

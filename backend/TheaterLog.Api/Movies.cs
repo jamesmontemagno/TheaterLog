@@ -71,7 +71,7 @@ public sealed class TmdbMovies(HttpClient http, IStore store, Throttle throttle,
         [property: JsonPropertyName("release_date")] string? ReleaseDate,
         [property: JsonPropertyName("poster_path")] string? PosterPath,
         [property: JsonPropertyName("backdrop_path")] string? BackdropPath,
-        int? Runtime, TmdbGenre[]? Genres);
+        [property: JsonPropertyName("runtime")] int? Runtime, TmdbGenre[]? Genres);
     private sealed record TmdbGenre(int Id, string Name);
     private sealed record SearchResponse(TmdbMovie[] Results, [property: JsonPropertyName("total_pages")] int TotalPages);
 }

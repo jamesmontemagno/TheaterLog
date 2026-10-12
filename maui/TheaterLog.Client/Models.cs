@@ -1,0 +1,43 @@
+using System.Text.Json.Serialization;
+
+namespace TheaterLog.Client;
+
+public static class MoviePresentation
+{
+    public static string Year(this Movie movie) =>
+        movie.ReleaseDate is { Length: >= 4 } date ? date[..4] : "Unknown year";
+
+    public static string? PosterUrl(this Movie movie) => movie.PosterPath is { } path && path.StartsWith('/') &&
+        !path.Contains("..") && !path.Contains('?') && !path.Contains('#') && !path.Contains('\\')
+        ? $"https://image.tmdb.org/t/p/w500{path}" : null;
+}
+
+public sealed record PendingViewing(string Id, PutViewing Write, Movie Movie);
+
+public sealed class ClientState
+{
+    public string? IdentityId { get; set; }
+    public Group? Group { get; set; }
+    public List<Viewing> Diary { get; set; } = [];
+    public Dictionary<int, Movie> Movies { get; set; } = [];
+    public PendingViewing? Pending { get; set; }
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
+[JsonSerializable(typeof(IdentityResult))]
+[JsonSerializable(typeof(Me))]
+[JsonSerializable(typeof(Group))]
+[JsonSerializable(typeof(Movie))]
+[JsonSerializable(typeof(MoviePage))]
+[JsonSerializable(typeof(Viewing))]
+[JsonSerializable(typeof(Page<Viewing>), TypeInfoPropertyName = "DiaryPage")]
+[JsonSerializable(typeof(Page<FeedItem>), TypeInfoPropertyName = "FeedPage")]
+[JsonSerializable(typeof(PutViewing))]
+[JsonSerializable(typeof(RecoverInput))]
+[JsonSerializable(typeof(CreateGroupInput))]
+[JsonSerializable(typeof(JoinInput))]
+[JsonSerializable(typeof(ApiError))]
+[JsonSerializable(typeof(EmptyRequest))]
+[JsonSerializable(typeof(ClientState))]
+public partial class ClientJson : JsonSerializerContext;

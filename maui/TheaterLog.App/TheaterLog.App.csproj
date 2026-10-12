@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>TheaterLog.App</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationTitle>TheaterLog</ApplicationTitle>
+    <ApplicationId>com.theaterlog.app</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <EmbedAssembliesIntoApk Condition="'$(Configuration)' == 'Debug'">true</EmbedAssembliesIntoApk>
+    <TheaterLogApiUrl Condition="'$(TheaterLogApiUrl)' == ''">https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1</TheaterLogApiUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#090A0F" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#090A0F" BaseSize="128,128" />
+    <MauiImage Include="Resources\Images\*.svg" />
+    <AssemblyMetadata Include="TheaterLogApiUrl" Value="$(TheaterLogApiUrl)" />
+    <ProjectReference Include="..\TheaterLog.Client\TheaterLog.Client.csproj" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.60" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.5" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <PackageReference Include="Microsoft.Maui.DevFlow.Agent" Version="0.1.0-preview.12.26421.1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="../shared/TheaterLog.Contracts/TheaterLog.Contracts.csproj" />
+  <Project Path="TheaterLog.App/TheaterLog.App.csproj" />
+  <Project Path="TheaterLog.Client/TheaterLog.Client.csproj" />
+  <Project Path="TheaterLog.Client.Tests/TheaterLog.Client.Tests.csproj" />
+</Solution>

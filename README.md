@@ -1,6 +1,6 @@
 # TheaterLog
 
-A private, account-free movie diary for small friend groups. Native **iOS 26 / SwiftUI**, local **SwiftData**, and a **.NET 10 isolated Azure Functions** API backed by Azure Table Storage.
+A private, account-free movie diary for small friend groups. Native **iOS 26 / SwiftUI**, an **Android .NET 10 MAUI** client, and a **.NET 10 isolated Azure Functions** API backed by Azure Table Storage.
 
 ## Features
 
@@ -22,6 +22,8 @@ No streaming integration, public profiles, followers, ads, GPS tracking, comment
 | Location | Purpose |
 | --- | --- |
 | `ios/` | Swift package, native app, SwiftData persistence, Xcode project and XcodeGen definition, tests |
+| `maui/` | Android MAUI app, portable client logic for future Windows support, and client tests |
+| `shared/TheaterLog.Contracts/` | Framework-independent API request/response models shared by the .NET backend and MAUI client |
 | `backend/TheaterLog.Api/` | Isolated Functions host, domain services, TMDB proxy, Table Storage |
 | `backend/TheaterLog.Tests/` | Backend behavior and Azurite integration tests |
 | `infra/main.bicep` | Flex Consumption, storage, managed identity, monitoring, optional budget |
@@ -69,6 +71,72 @@ The emulator's version check is disabled for compatibility with current Azure SD
 For Azure, set `TABLE_SERVICE_URI` and grant the app's managed identity Storage Table Data Contributor. The template creates the `TheaterLog` table. Local Azurite creates it automatically; other development connection strings require `TABLE_AUTO_CREATE=true` or pre-created tables. `TABLE_NAME` optionally overrides the table name.
 
 See [Storage architecture](docs/storage.md) for the partition and row-key layout, write concurrency, deletion cleanup, and iOS local persistence.
+
+## Run the Android app
+
+The initial Android client covers identity setup/recovery, movie search/details, repeat-viewing logging, a personal diary, circle creation/joining, and a paginated circle feed. It is not yet at iOS feature parity: full offline synchronization, wishlist, export, editing/deleting visits, statistics, and group administration remain planned. iOS continues to use the native Swift app.
+
+Requirements: .NET 10 SDK, the `maui-android` workload, JDK 21, Android SDK API 36, and an Android 8 (API 26) or newer emulator/device. Install tooling after accepting the relevant Android SDK licenses:
+
+```powershell
+dotnet workload install maui-android
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -t:InstallAndroidDependencies -p:AcceptAndroidSdkLicenses=true
+dotnet tool restore
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -c Debug
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -t:Run -c Debug
+```
+
+Start an emulator or connect a device before `-t:Run`. With multiple devices, add `-p:AdbTarget="-s <device-serial>"`. The app identifier is `com.theaterlog.app`; replace it with your distribution identifier before publishing.
+
+On first launch, Android connects to the same deployed **HTTPS** `/api/v1` endpoint configured by the Xcode project. Override it for development builds with `-p:TheaterLogApiUrl=https://your-function.azurewebsites.net/api/v1`; use a trusted HTTPS endpoint reachable from the emulator/device. A saved device preference overrides the build default. HTTP endpoints, embedded credentials, query strings, and redirects are rejected. Never embed a TMDB token or bypass TLS validation.
+
+For a local HTTPS backend, Android Debug builds also trust explicitly installed user CA certificates. Install your disposable development CA on the emulator and use an endpoint whose certificate includes the host (typically `10.0.2.2`). Android ignores the network-security `debug-overrides` in Release: only system CAs are trusted, and cleartext remains disabled in both configurations. Remove disposable certificates when testing is finished.
+
+Credentials and recovery codes are committed together in MAUI `SecureStorage`. Diary snapshots, loaded movie details, and one pending viewing are persisted atomically in app-private storage; Android backup is disabled. A viewing is saved to disk with stable visit/mutation IDs **before** it is sent. Failed saves can be explicitly retried from Log, including after an app restart, without creating another visit. Conflicts retain their original payload and are never silently overwritten. Discarding a retry does not undo a possible server commit; refresh Diary before re-recording. New saves require connectivity; this is not the iOS offline outbox.
+
+Recovery currently follows the backend's actual `{ "recoveryCode": "..." }` request contract. The replacement-secret replay protocol described later in this README is not implemented by the current backend. If the recovery response is lost, the old code may already have rotated: do not blindly retry. Save the newly returned recovery code from Settings before resetting or moving devices.
+
+### MAUI DevFlow
+
+DevFlow has moved to [dotnet/maui-labs](https://github.com/dotnet/maui-labs/tree/main/src/DevFlow). The app references `Microsoft.Maui.DevFlow.Agent` only in Debug and registers it under `#if DEBUG`; Release does not reference or start the agent. The matching experimental `Microsoft.Maui.Cli` is pinned in `.config/dotnet-tools.json`. Restore it with `dotnet tool restore` rather than relying on a machine-wide tool.
+
+The debug agent uses port 9223 via `maui/TheaterLog.App/.mauidevflow`. For an Android emulator/device:
+
+```powershell
+adb -s <device-serial> reverse tcp:19223 tcp:19223
+adb -s <device-serial> forward tcp:9223 tcp:9223
+dotnet tool run maui -- devflow agent status --agent-port 9223
+dotnet tool run maui -- devflow ui tree --agent-port 9223
+dotnet tool run maui -- devflow ui screenshot --agent-port 9223 --output screen.png
+dotnet tool run maui -- devflow mcp
+```
+
+The repository includes a VS Code MCP server definition in `.vscode/mcp.json`. Copilot CLI can use the same local tool command:
+
+```powershell
+copilot mcp add maui-devflow --type stdio --command dotnet --args tool run maui -- devflow mcp
+```
+
+Run commands from the repository root so the local tool manifest is discovered. Stable `AutomationId` values identify setup, search, logging, diary, feed, and recovery controls. DevFlow can inspect app storage and sensitive screen content: use disposable development identities, never expose its port to untrusted networks, and do not capture credentials/recovery codes or private reviews. Remove forwarding afterward with `adb -s <device-serial> forward --remove tcp:9223` and `adb -s <device-serial> reverse --remove tcp:19223`.
+
+### MAUI structure and future Windows support
+
+`shared/TheaterLog.Contracts` targets plain `net10.0` and owns the API request/response models used by both the backend and MAUI. Backend-only storage models remain in the API; presentation helpers and persisted client state remain in the client. Moving the contracts does not change their JSON field names, required fields, or storage representation.
+
+`maui/TheaterLog.Client` also targets plain `net10.0` and contains source-generated JSON, API access, identity adoption, pagination, and stable viewing retries. Its storage interfaces are implemented in `TheaterLog.App/Services`; screens and native navigation live in `TheaterLog.App/Views`. Android-specific startup and manifests stay in `Platforms/Android`. Client logic has no Android or MAUI dependency and can be tested without workloads. Debug APKs embed their assemblies, so they can be installed directly for emulator smoke tests without Visual Studio fast deployment.
+
+Android is the only enabled MAUI target today. When Windows is added, extend the app to conditionally target `net10.0-windows10.0.19041.0`, add the WinUI startup/manifest under `Platforms/Windows`, set Windows minimum-version properties, and adapt navigation/window sizing. Reuse the same client, storage abstractions, and screens; do not add MAUI iOS/Mac Catalyst targets or require Apple workloads. Windows signing, packaging, and desktop UI validation belong to that later change.
+
+```powershell
+dotnet test maui\TheaterLog.Client.Tests\TheaterLog.Client.Tests.csproj -c Release
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -c Release
+```
+
+CI runs portable unit tests (including a setup → circle → shared viewing → restart lifecycle smoke test) and Android Debug/Release builds separately from the existing backend and iOS jobs. No emulator, Azure account, or TMDB token is required for the portable tests.
+
+For a device smoke test, use a disposable identity and test backend: configure HTTPS, create/recover a diary, create/join a circle, search and open a movie, log private/shared repeat visits, refresh Diary/Circle, and relaunch. Interrupt a save and verify its persisted retry sends the same visit exactly once. Confirm Debug exposes DevFlow and Release does not. Screenshots should contain synthetic data only and never show recovery or invite codes; a local in-memory test backend does not validate Azure Table Storage or the live TMDB service.
+
+Use the existing sample catalog in `ios/Sources/TheaterLogCore/DemoCatalog.swift` when seeding a disposable test backend for consistent Android/iOS screenshots. The Swift app's local-only demo mode is not an Android feature; Android smoke tests still exercise the API client and backend contracts.
 
 ## Run the iOS app
 

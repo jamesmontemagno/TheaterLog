@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 
@@ -43,7 +42,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             response.Headers.Add("Cache-Control", "no-store");
             if (error.Status == 429) response.Headers.Add("Retry-After", "60");
             if (error.Status == 401) response.Headers.Add("WWW-Authenticate", "Bearer");
-            await response.WriteStringAsync(JsonSerializer.Serialize(new { code = error.Code, message = error.Message }, Json.Options));
+            await response.WriteStringAsync(JsonSerializer.Serialize(new ApiError(error.Code, error.Message), Json.Options));
             events?.Request(operation, error.Status);
             return response;
         }
@@ -54,7 +53,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         var method = request.Method.ToUpperInvariant();
         if (method == "POST" && path is ["identity"])
         {
-            await Body<Empty>(request);
+            await Body<EmptyRequest>(request);
             return await directory.CreateIdentity();
         }
         if (method == "POST" && path is ["identity", "recover"])
@@ -153,10 +152,4 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         if (count > 32768) throw new ApiException(413, "request_too_large", "Request exceeds 32 KiB.");
         return JsonSerializer.Deserialize<T>(buffer.AsSpan(0, count), Json.Options) ?? throw ApiException.Bad("A JSON object is required.");
     }
-    private sealed record Empty;
-    private sealed record RecoverInput([property: JsonRequired] string RecoveryCode);
-    private sealed record CreateGroupInput([property: JsonRequired] string Name, [property: JsonRequired] string DisplayName);
-    private sealed record JoinInput([property: JsonRequired] string JoinCode, [property: JsonRequired] string DisplayName);
-    private sealed record OwnerInput([property: JsonRequired] string IdentityId);
-    private sealed record InviteInput([property: JsonRequired] bool Enabled);
 }

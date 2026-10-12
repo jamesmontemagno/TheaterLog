@@ -1,6 +1,13 @@
 import XCTest
 
 @MainActor final class TheaterLogUITests: XCTestCase {
+    private enum DemoArrivalFixture {
+        static let buttonIdentifier = "movie-329865"
+        static let releaseDate = "November 10, 2016"
+        static let runtime = "1 hr 56 min"
+        static let genres = "Drama, Science Fiction, Mystery"
+    }
+
     override func setUpWithError() throws { continueAfterFailure = false }
 
     func testOnboardingAndRecoveryConsent() {
@@ -69,7 +76,7 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        app.buttons["movie-329865"].tap()
+        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
 
         let expandButton = app.buttons["expand-review-demo-sam-arrival"]
         XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
@@ -79,6 +86,30 @@ import XCTest
         XCTAssertEqual(expandButton.label, "Show less")
         expandButton.tap()
         XCTAssertEqual(expandButton.label, "Read full review")
+    }
+
+    func testMovieDetailsShowsFullReleaseDate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
+
+        let detailsButton = app.buttons["movie-details-disclosure"]
+        XCTAssertTrue(detailsButton.waitForExistence(timeout: 10))
+        let releaseDate = app.descendants(matching: .any)["movieReleaseDate"]
+        XCTAssertFalse(releaseDate.exists)
+        detailsButton.tap()
+        XCTAssertTrue(releaseDate.waitForExistence(timeout: 5))
+        XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
+        XCTAssertEqual(app.descendants(matching: .any)["movieRuntime"].label, "Runtime: \(DemoArrivalFixture.runtime)")
+        XCTAssertEqual(app.descendants(matching: .any)["movieGenres"].label, "Genres: \(DemoArrivalFixture.genres)")
+
+        detailsButton.tap()
+        XCTAssertTrue(releaseDate.waitForNonExistence(timeout: 5))
+        detailsButton.tap()
+        XCTAssertTrue(releaseDate.waitForExistence(timeout: 5))
+        XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
     }
 
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {

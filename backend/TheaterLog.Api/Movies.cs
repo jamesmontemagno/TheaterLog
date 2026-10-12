@@ -65,10 +65,13 @@ public sealed class TmdbMovies(HttpClient http, IStore store, Throttle throttle,
     }
     private static Movie Map(TmdbMovie movie) => new(movie.Id, movie.Title ?? "", movie.Overview ?? "",
         DateOnly.TryParseExact(movie.ReleaseDate, "yyyy-MM-dd", out _) ? movie.ReleaseDate : null,
-        movie.PosterPath, movie.BackdropPath);
+        movie.PosterPath, movie.BackdropPath, movie.Runtime,
+        movie.Genres?.Select(genre => genre.Name).Where(name => !string.IsNullOrWhiteSpace(name)).ToArray());
     private sealed record TmdbMovie(int Id, string? Title, string? Overview,
         [property: JsonPropertyName("release_date")] string? ReleaseDate,
         [property: JsonPropertyName("poster_path")] string? PosterPath,
-        [property: JsonPropertyName("backdrop_path")] string? BackdropPath);
+        [property: JsonPropertyName("backdrop_path")] string? BackdropPath,
+        [property: JsonPropertyName("runtime")] int? Runtime, TmdbGenre[]? Genres);
+    private sealed record TmdbGenre(int Id, string Name);
     private sealed record SearchResponse(TmdbMovie[] Results, [property: JsonPropertyName("total_pages")] int TotalPages);
 }

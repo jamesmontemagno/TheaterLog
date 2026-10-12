@@ -36,9 +36,26 @@ struct WireTests {
         let json = #"{"id":7,"title":"A Film","overview":"A story","releaseDate":null,"posterPath":null,"backdropPath":null}"#
         let movie = try Wire.decoder().decode(Movie.self, from: Data(json.utf8))
         #expect(movie.year == "—")
+        #expect(!movie.hasMovieDetails)
+        #expect(movie.formattedRuntime == nil)
         #expect(movie.artworkURL() == nil)
         #expect(Movie(id: 8, title: "X", posterPath: "/poster.jpg").artworkURL()?.host == "image.tmdb.org")
         #expect(Movie(id: 8, title: "X", posterPath: "/../../secret").artworkURL() == nil)
+    }
+
+    @Test func movieDetailsDecodeAndFormatRuntimeAndGenres() throws {
+        let json = #"{"id":7,"title":"A Film","overview":"","releaseDate":"2016-11-10","posterPath":null,"backdropPath":null,"runtime":116,"genres":["Drama","Science Fiction"]}"#
+        let movie = try Wire.decoder().decode(Movie.self, from: Data(json.utf8))
+        #expect(movie.hasMovieDetails)
+        #expect(movie.formattedRuntime == "1 hr 56 min")
+        #expect(movie.genres == ["Drama", "Science Fiction"])
+        #expect(Movie(id: 8, title: "Short", runtime: 45).formattedRuntime == "45 min")
+        #expect(Movie(id: 9, title: "Exact hours", runtime: 120).formattedRuntime == "2 hr")
+        let noGenres = try Wire.decoder().decode(
+            Movie.self,
+            from: Data(#"{"id":10,"title":"No genres","overview":"","releaseDate":null,"posterPath":null,"backdropPath":null,"runtime":null,"genres":[]}"#.utf8)
+        )
+        #expect(noGenres.hasMovieDetails)
     }
 
     @Test func currentAndUpcomingMoviesIncludeThePriorTwoWeeks() throws {

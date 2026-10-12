@@ -20,10 +20,23 @@ public struct Movie: Codable, Sendable, Identifiable, Hashable {
     public var releaseDate: String?
     public var posterPath: String?
     public var backdropPath: String?
+    public var runtime: Int?
+    public var genres: [String]?
     public init(id: Int, title: String, overview: String = "", releaseDate: String? = nil,
-                posterPath: String? = nil, backdropPath: String? = nil) {
+                posterPath: String? = nil, backdropPath: String? = nil,
+                runtime: Int? = nil, genres: [String]? = nil) {
         self.id = id; self.title = title; self.overview = overview
         self.releaseDate = releaseDate; self.posterPath = posterPath; self.backdropPath = backdropPath
+        self.runtime = runtime; self.genres = genres
+    }
+    public var hasMovieDetails: Bool { genres != nil }
+    public var formattedRuntime: String? {
+        guard let runtime, runtime > 0 else { return nil }
+        let hours = runtime / 60
+        let minutes = runtime % 60
+        if hours == 0 { return "\(minutes) min" }
+        if minutes == 0 { return "\(hours) hr" }
+        return "\(hours) hr \(minutes) min"
     }
     public var year: String { releaseDate.map { String($0.prefix(4)) } ?? "—" }
     public func artworkURL(backdrop: Bool = false) -> URL? {

@@ -208,9 +208,21 @@ struct MovieDetailView: View {
     @State private var statsSignature: GroupAccessSignature?
     @State private var statsError: String?
     @State private var log = false
+    @State private var movieDetailsExpanded = false
+    private static let releaseDateParsingStyle = Date.ISO8601FormatStyle().year().month().day()
+    // Release dates are calendar dates; UTC prevents local time zones from shifting the day.
+    private static let releaseDateDisplayStyle = Date.FormatStyle(
+        date: .long, time: .omitted, timeZone: TimeZone(secondsFromGMT: 0)!)
     private var displayed: Movie { fullMovie ?? movie }
     private var isWishlisted: Bool { model.wishlist.contains { $0.id == movie.id } }
     private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
+    private var formattedReleaseDate: String {
+        guard let releaseDate = displayed.releaseDate,
+              let date = try? Self.releaseDateParsingStyle.parse(releaseDate) else {
+            return NSLocalizedString("Not available", comment: "Movie release date fallback")
+        }
+        return date.formatted(Self.releaseDateDisplayStyle)
+    }
     private struct StatsRequestKey: Hashable {
         let movieId: Int
         let group: GroupAccessSignature
@@ -240,6 +252,21 @@ struct MovieDetailView: View {
                     if !own.isEmpty {
                         Label("You've seen this \(own.count) \(own.count == 1 ? "time" : "times")", systemImage: "checkmark.seal")
                             .foregroundStyle(Color.cinemaGold)
+                    }
+                    DisclosureGroup(isExpanded: $movieDetailsExpanded) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            detailRow("Release date", value: formattedReleaseDate, identifier: "movieReleaseDate")
+                            if let runtime = displayed.formattedRuntime {
+                                detailRow("Runtime", value: runtime, identifier: "movieRuntime")
+                            }
+                            if let genres = displayed.genres?.filter({ !$0.isEmpty }), !genres.isEmpty {
+                                detailRow("Genres", value: genres.joined(separator: ", "), identifier: "movieGenres")
+                            }
+                        }
+                        .padding(.top, 8)
+                    } label: {
+                        Text("Movie details")
+                            .accessibilityIdentifier("movie-details-disclosure")
                     }
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 16) {
@@ -300,6 +327,18 @@ struct MovieDetailView: View {
         .onChange(of: groupSignature) { _, _ in
             stats = nil; statsSignature = nil; statsError = nil
         }
+    }
+    private func detailRow(_ title: String, value: String, identifier: String) -> some View {
+        let label = NSLocalizedString(title, comment: "Movie detail field label")
+        return HStack {
+            Text(label).accessibilityHidden(true)
+            Spacer()
+            Text(value).foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(label): \(value)"))
+        .accessibilityIdentifier(identifier)
     }
     private func memberSection(_ title: String, members: [Member], icon: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {

@@ -31,7 +31,8 @@ public record IdentityState(string Id, string CredentialHash, string RecoveryHas
 public record Group(string Id, string Name, string OwnerId, string? JoinCode, string MembershipId, IReadOnlyList<Member> Members);
 public record IdentityResult(string IdentityId, string Credential, string RecoveryCode);
 public record Me(string IdentityId, Group? Group);
-public record Movie(int Id, string Title, string Overview, string? ReleaseDate, string? PosterPath, string? BackdropPath);
+public record Movie(int Id, string Title, string Overview, string? ReleaseDate, string? PosterPath, string? BackdropPath,
+    int? Runtime = null, IReadOnlyList<string>? Genres = null);
 public record MoviePage(IReadOnlyList<Movie> Items, int Page, bool HasMore);
 public record Viewing(string Id, int MovieId, DateTimeOffset SeenDate, int? RatingHalfStars, string? Reaction,
     string? Review, string? Location, string? GroupId, string? MembershipId, string Version, DateTimeOffset UpdatedAt, bool Deleted);

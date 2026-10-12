@@ -105,7 +105,7 @@ private struct ReviewMeasurementKey: Hashable {
 }
 
 private struct ReviewTextHeightsPreferenceKey: PreferenceKey {
-    static var defaultValue: [ReviewMeasurementKey: CGFloat] = [:]
+    static let defaultValue: [ReviewMeasurementKey: CGFloat] = [:]
     static func reduce(value: inout [ReviewMeasurementKey: CGFloat], nextValue: () -> [ReviewMeasurementKey: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, next in next })
     }

@@ -217,7 +217,9 @@ struct MovieDetailView: View {
     private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
     private var formattedReleaseDate: String {
         guard let releaseDate = displayed.releaseDate,
-              let date = try? Self.releaseDateParsingStyle.parse(releaseDate) else { return "Not available" }
+              let date = try? Self.releaseDateParsingStyle.parse(releaseDate) else {
+            return NSLocalizedString("Not available", comment: "Movie release date fallback")
+        }
         return date.formatted(Self.releaseDateDisplayStyle)
     }
     private struct StatsRequestKey: Hashable {

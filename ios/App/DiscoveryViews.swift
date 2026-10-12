@@ -254,14 +254,14 @@ struct MovieDetailView: View {
                             .foregroundStyle(Color.cinemaGold)
                     }
                     DisclosureGroup(isExpanded: $movieDetailsExpanded) {
+                        let releaseDateLabel = NSLocalizedString("Release date", comment: "Movie release date label")
                         HStack {
-                            Text(NSLocalizedString("Release date", comment: "Movie release date label"))
-                                .accessibilityHidden(true)
+                            Text(releaseDateLabel).accessibilityHidden(true)
                             Spacer()
                             Text(formattedReleaseDate)
                                 .foregroundStyle(.secondary)
                                 .accessibilityLabel(Text(
-                                    "\(NSLocalizedString("Release date", comment: "Movie release date label")): \(formattedReleaseDate)"
+                                    "\(releaseDateLabel): \(formattedReleaseDate)"
                                 ))
                                 .accessibilityIdentifier("movieReleaseDate")
                         }

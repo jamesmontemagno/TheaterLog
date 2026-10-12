@@ -94,10 +94,22 @@ struct RatingLabel: View {
     }
 }
 
+private struct ReviewTextHeightsPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 struct FeedCard: View {
     let item: FeedItem
     var allowsReviewExpansion = false
     @State private var isReviewExpanded = false
+    @State private var reviewHeights: [String: CGFloat] = [:]
+    private var reviewIsTruncated: Bool {
+        guard let visible = reviewHeights["visible"], let full = reviewHeights["full"] else { return false }
+        return full > visible + 1
+    }
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             MovieArtwork(movie: item.movie)
@@ -112,7 +124,29 @@ struct FeedCard: View {
                 if let review = item.review, !review.isEmpty {
                     Text(review).font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(allowsReviewExpansion && isReviewExpanded ? nil : 3)
-                    if allowsReviewExpansion {
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(
+                                    key: ReviewTextHeightsPreferenceKey.self,
+                                    value: ["visible": geometry.size.height]
+                                )
+                            }
+                        }
+                        .overlay {
+                            if allowsReviewExpansion {
+                                Text(review).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                                    .hidden().accessibilityHidden(true)
+                                    .background {
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(
+                                                key: ReviewTextHeightsPreferenceKey.self,
+                                                value: ["full": geometry.size.height]
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                    if allowsReviewExpansion && (reviewIsTruncated || isReviewExpanded) {
                         Button(isReviewExpanded ? "Show less" : "Read full review") {
                             isReviewExpanded.toggle()
                         }
@@ -128,6 +162,7 @@ struct FeedCard: View {
             }
             Spacer(minLength: 0)
         }
+        .onPreferenceChange(ReviewTextHeightsPreferenceKey.self) { reviewHeights = $0 }
         .padding(16)
         .background(.white.opacity(0.045), in: .rect(cornerRadius: 22))
         .foregroundStyle(.primary)

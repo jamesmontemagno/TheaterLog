@@ -73,6 +73,7 @@ import XCTest
 
         let expandButton = app.buttons["expand-review-demo-sam-arrival"]
         XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["expand-review-demo-alex-arrival-rewatch"].exists)
         XCTAssertEqual(expandButton.label, "Read full review")
         expandButton.tap()
         XCTAssertEqual(expandButton.label, "Show less")

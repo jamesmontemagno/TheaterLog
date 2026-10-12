@@ -253,9 +253,9 @@ struct MovieDetailView: View {
                         Label("You've seen this \(own.count) \(own.count == 1 ? "time" : "times")", systemImage: "checkmark.seal")
                             .foregroundStyle(Color.cinemaGold)
                     }
-                    DisclosureGroup("Movie details", isExpanded: $movieDetailsExpanded) {
+                    DisclosureGroup(isExpanded: $movieDetailsExpanded) {
                         HStack {
-                            Text("Release date")
+                            Text(NSLocalizedString("Release date", comment: "Movie release date label"))
                             Spacer()
                             Text(formattedReleaseDate)
                                 .foregroundStyle(.secondary)
@@ -263,6 +263,8 @@ struct MovieDetailView: View {
                         }
                         .font(.subheadline)
                         .padding(.top, 8)
+                    } label: {
+                        Text(NSLocalizedString("Movie details", comment: "Movie details disclosure"))
                     }
                     .accessibilityIdentifier("movie-details-disclosure")
                     if let group = model.group {

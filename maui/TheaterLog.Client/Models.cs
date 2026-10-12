@@ -19,6 +19,7 @@ public sealed class ClientState
     public string? IdentityId { get; set; }
     public Group? Group { get; set; }
     public List<Viewing> Diary { get; set; } = [];
+    public string? SyncCursor { get; set; }
     public Dictionary<int, Movie> Movies { get; set; } = [];
     public PendingViewing? Pending { get; set; }
 }
@@ -32,6 +33,7 @@ public sealed class ClientState
 [JsonSerializable(typeof(MoviePage))]
 [JsonSerializable(typeof(Viewing))]
 [JsonSerializable(typeof(Page<Viewing>), TypeInfoPropertyName = "DiaryPage")]
+[JsonSerializable(typeof(SyncPage))]
 [JsonSerializable(typeof(Page<FeedItem>), TypeInfoPropertyName = "FeedPage")]
 [JsonSerializable(typeof(PutViewing))]
 [JsonSerializable(typeof(RecoverInput))]

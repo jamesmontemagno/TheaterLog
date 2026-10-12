@@ -88,8 +88,8 @@ public sealed class ClientTests
             }
             if (path.EndsWith("/me"))
                 return Reply(JsonSerializer.Serialize(new Me(User.IdentityId, Circle), ClientJson.Default.Me));
-            if (path.EndsWith("/diary"))
-                return Reply(JsonSerializer.Serialize(new Page<Viewing>(saved is null ? [] : [saved], null), ClientJson.Default.DiaryPage));
+            if (path.EndsWith("/sync"))
+                return Reply(JsonSerializer.Serialize(new SyncPage(saved is null ? [] : [saved], "synced", false), ClientJson.Default.SyncPage));
             if (path.EndsWith("/feed"))
                 return Reply(JsonSerializer.Serialize(new Page<FeedItem>(saved is null ? [] :
                     [new(saved.Id, User.IdentityId, "A friend", Film, saved.SeenDate, saved.RatingHalfStars,
@@ -220,6 +220,39 @@ public sealed class ClientTests
     }
 
     [Fact]
+    public async Task FailedPostCommitPersistenceRestoresPendingMutationForRetry()
+    {
+        var store = new Store();
+        var requestBodies = new List<string>();
+        var failPostCommitSave = true;
+        using var transport = new Transport(async request =>
+        {
+            if (request.Method != HttpMethod.Put) throw new InvalidOperationException("Unexpected request.");
+            requestBodies.Add(await request.Content!.ReadAsStringAsync());
+            if (failPostCommitSave)
+            {
+                failPostCommitSave = false;
+                store.FailNextSave = true;
+            }
+            return ViewingReply("server-visit");
+        });
+        var session = await OpenAsync(transport, store);
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            session.SaveViewingAsync(Film, DateTimeOffset.UtcNow, 8, "liked", "Review", "At home", false));
+
+        var pending = Assert.IsType<PendingViewing>(session.State.Pending);
+        Assert.Empty(session.State.Diary);
+        Assert.Equal(pending, Assert.IsType<PendingViewing>((await store.LoadAsync())!.Pending));
+
+        await session.RetryPendingAsync();
+
+        Assert.Equal(requestBodies[0], requestBodies[1]);
+        Assert.Null(session.State.Pending);
+        Assert.Equal("server-visit", Assert.Single(session.State.Diary).Id);
+    }
+
+    [Fact]
     public async Task RefreshRemovesOldFeedBeforeNetworkFailure()
     {
         var fail = false;
@@ -228,8 +261,8 @@ public sealed class ClientTests
             if (fail) throw new HttpRequestException("offline");
             return Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/me")
                 ? Reply(JsonSerializer.Serialize(new Me(User.IdentityId, Circle), ClientJson.Default.Me))
-                : request.RequestUri.AbsolutePath.EndsWith("/diary")
-                    ? Reply("""{"items":[],"nextCursor":null}""")
+                : request.RequestUri.AbsolutePath.EndsWith("/sync")
+                    ? Reply(JsonSerializer.Serialize(new SyncPage([], "cursor", false), ClientJson.Default.SyncPage))
                     : Reply(JsonSerializer.Serialize(new Page<FeedItem>(
                         [new("visit", User.IdentityId, "A friend", Film, DateTimeOffset.UtcNow, 8, null, null, null, DateTimeOffset.UtcNow)],
                         null), ClientJson.Default.FeedPage)));
@@ -243,20 +276,38 @@ public sealed class ClientTests
     }
 
     [Fact]
-    public async Task DiaryPaginationEscapesCursorAndDeduplicates()
+    public async Task RefreshSyncsAllEventPagesAndRemovesDeletedVisits()
     {
-        var visit = ViewingValue("visit");
-        using var transport = new Transport(request => Task.FromResult(
-            request.RequestUri!.AbsolutePath.EndsWith("/me")
-                ? Reply(JsonSerializer.Serialize(new Me(User.IdentityId, null), ClientJson.Default.Me))
-                : request.RequestUri.Query.Contains("cursor=")
-                    ? CursorReply(request, visit)
-                    : Reply(JsonSerializer.Serialize(new Page<Viewing>([visit], "a+b/="), ClientJson.Default.DiaryPage))));
+        var visits = Enumerable.Range(0, 100).Select(i => ViewingValue(
+            i == 0 ? "deleted-visit" : $"visit-{i}",
+            DateTimeOffset.UtcNow.AddDays(i - 100))).ToArray();
+        var latest = ViewingValue("latest-visit", DateTimeOffset.UtcNow);
+        var deleted = ViewingValue("deleted-visit", DateTimeOffset.UtcNow) with { Deleted = true };
+        var syncRequests = 0;
+        using var transport = new Transport(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/me"))
+                return Task.FromResult(Reply(JsonSerializer.Serialize(new Me(User.IdentityId, null), ClientJson.Default.Me)));
+            Assert.EndsWith("/sync", path);
+            if (syncRequests++ == 0)
+            {
+                Assert.Contains("limit=100", request.RequestUri.Query);
+                Assert.DoesNotContain("cursor=", request.RequestUri.Query);
+                return Task.FromResult(Reply(JsonSerializer.Serialize(
+                    new SyncPage(visits, "a+b/=", true), ClientJson.Default.SyncPage)));
+            }
+            Assert.Contains("cursor=a%2Bb%2F%3D", request.RequestUri.Query);
+            return Task.FromResult(Reply(JsonSerializer.Serialize(
+                new SyncPage([latest, deleted], "complete", false), ClientJson.Default.SyncPage)));
+        });
         var session = await OpenAsync(transport);
         await session.RefreshAsync();
-        await session.LoadMoreDiaryAsync();
-        Assert.Single(session.State.Diary);
-        Assert.Null(session.DiaryCursor);
+        Assert.Equal(2, syncRequests);
+        Assert.Equal("complete", session.State.SyncCursor);
+        Assert.Equal(100, session.State.Diary.Count);
+        Assert.Contains(session.State.Diary, v => v.Id == latest.Id);
+        Assert.DoesNotContain(session.State.Diary, v => v.Id == deleted.Id);
     }
 
     [Fact]
@@ -290,16 +341,32 @@ public sealed class ClientTests
         Assert.Null((Film with { PosterPath = path }).PosterUrl());
     }
 
-    private static HttpResponseMessage CursorReply(HttpRequestMessage request, Viewing visit)
+    [Fact]
+    public async Task MovieMetadataHydrationIsBoundedAndPersistsOnce()
     {
-        Assert.Contains("cursor=a%2Bb%2F%3D", request.RequestUri!.Query);
-        return Reply(JsonSerializer.Serialize(new Page<Viewing>([visit], null), ClientJson.Default.DiaryPage));
+        var requested = new List<int>();
+        using var transport = new Transport(request =>
+        {
+            var id = int.Parse(request.RequestUri!.AbsolutePath.Split('/').Last());
+            requested.Add(id);
+            return Task.FromResult(Reply(JsonSerializer.Serialize(
+                new Movie(id, $"Movie {id}", "", null, null, null), ClientJson.Default.Movie)));
+        });
+        var store = new Store();
+        var session = await OpenAsync(transport, store);
+        var saves = store.SaveCount;
+
+        var movies = await session.LoadMovieMetadataAsync(Enumerable.Range(1, 50));
+
+        Assert.Equal(8, movies.Count);
+        Assert.Equal(8, requested.Count);
+        Assert.Equal(saves + 1, store.SaveCount);
     }
 
     private static PendingViewing Pending() => new(Guid.NewGuid().ToString(),
         new PutViewing(Film.Id, DateTimeOffset.UtcNow, null, null, null, null, null, null, null, Guid.NewGuid().ToString()), Film);
-    private static Viewing ViewingValue(string id) =>
-        new(id, Film.Id, DateTimeOffset.UtcNow, 7, "liked", "A review", "At home", null, null, "version", DateTimeOffset.UtcNow, false);
+    private static Viewing ViewingValue(string id, DateTimeOffset? seenDate = null) =>
+        new(id, Film.Id, seenDate ?? DateTimeOffset.UtcNow, 7, "liked", "A review", "At home", null, null, "version", DateTimeOffset.UtcNow, false);
     private static HttpResponseMessage ViewingReply(string id) => Reply(JsonSerializer.Serialize(ViewingValue(id), ClientJson.Default.Viewing));
     private static HttpResponseMessage Reply(string json, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
@@ -335,11 +402,15 @@ public sealed class ClientTests
     {
         private string? json;
         public bool FailSave { get; set; }
+        public bool FailNextSave { get; set; }
+        public int SaveCount { get; private set; }
         public Task<ClientState?> LoadAsync() => Task.FromResult(json is null ? null : JsonSerializer.Deserialize(json, ClientJson.Default.ClientState));
         public Task SaveAsync(ClientState state)
         {
+            if (FailNextSave) { FailNextSave = false; throw new IOException("Disk full."); }
             if (FailSave) throw new IOException("Disk full.");
             json = JsonSerializer.Serialize(state, ClientJson.Default.ClientState);
+            SaveCount++;
             return Task.CompletedTask;
         }
     }

@@ -20,6 +20,7 @@ internal sealed class LogPage : ClientPage
 
     public LogPage(ClientUi ui) : base(ui, "Log")
     {
+        SemanticProperties.SetDescription(share, "Share this viewing with your circle. Leave off to keep it private.");
         rating.ItemsSource = new[] { "No rating" }.Concat(Enumerable.Range(1, 10).Select(n => $"{n / 2.0:0.0} stars")).ToArray();
         rating.SelectedIndex = 0;
         reaction.ItemsSource = new[] { "No reaction", "Amazing", "Liked", "Fine", "Disliked" };

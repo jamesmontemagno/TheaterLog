@@ -14,10 +14,11 @@ public interface IStateStore
 
 public sealed class ClientSession(ApiClient api, IIdentityVault vault, IStateStore store)
 {
+    private const int MovieMetadataBatchLimit = 8;
+
     public IdentityResult? Identity { get; private set; }
     public ClientState State { get; private set; } = new();
     public List<FeedItem> Feed { get; private set; } = [];
-    public string? DiaryCursor { get; private set; }
     public string? FeedCursor { get; private set; }
 
     public async Task InitializeAsync()
@@ -43,7 +44,7 @@ public sealed class ClientSession(ApiClient api, IIdentityVault vault, IStateSto
         api.Credential = identity.Credential;
         State = new ClientState { IdentityId = identity.IdentityId };
         Feed = [];
-        DiaryCursor = FeedCursor = null;
+        FeedCursor = null;
         await store.SaveAsync(State);
     }
 
@@ -57,10 +58,23 @@ public sealed class ClientSession(ApiClient api, IIdentityVault vault, IStateSto
             throw new InvalidDataException("The server returned a different identity.");
         State.Group = me.Group;
         await store.SaveAsync(State);
-        var diary = await api.GetAsync("diary?limit=50", ClientJson.Default.DiaryPage);
-        State.Diary = diary.Items.Where(v => !v.Deleted).ToList();
-        DiaryCursor = diary.NextCursor;
-        await store.SaveAsync(State);
+        var cursor = State.SyncCursor;
+        SyncPage page;
+        do
+        {
+            var path = "sync?limit=100";
+            if (cursor is not null) path += $"&cursor={Uri.EscapeDataString(cursor)}";
+            page = await api.GetAsync(path, ClientJson.Default.SyncPage);
+            var diary = State.Diary.ToDictionary(viewing => viewing.Id);
+            foreach (var viewing in page.Items)
+            {
+                if (viewing.Deleted) diary.Remove(viewing.Id);
+                else diary[viewing.Id] = viewing;
+            }
+            State.Diary = diary.Values.ToList();
+            State.SyncCursor = cursor = page.NextCursor;
+            await store.SaveAsync(State);
+        } while (page.HasMore);
         await RefreshFeedAsync();
     }
 
@@ -73,15 +87,6 @@ public sealed class ClientSession(ApiClient api, IIdentityVault vault, IStateSto
             ClientJson.Default.FeedPage);
         Feed = page.Items.ToList();
         FeedCursor = page.NextCursor;
-    }
-
-    public async Task LoadMoreDiaryAsync()
-    {
-        if (DiaryCursor is null) return;
-        var page = await api.GetAsync($"diary?limit=50&cursor={Uri.EscapeDataString(DiaryCursor)}", ClientJson.Default.DiaryPage);
-        State.Diary = State.Diary.Concat(page.Items).Where(v => !v.Deleted).DistinctBy(v => v.Id).ToList();
-        DiaryCursor = page.NextCursor;
-        await store.SaveAsync(State);
     }
 
     public async Task LoadMoreFeedAsync()
@@ -107,6 +112,20 @@ public sealed class ClientSession(ApiClient api, IIdentityVault vault, IStateSto
         State.Movies[id] = movie;
         await store.SaveAsync(State);
         return movie;
+    }
+
+    public async Task<IReadOnlyList<Movie>> LoadMovieMetadataAsync(IEnumerable<int> ids)
+    {
+        var missing = ids.Where(id => id > 0).Distinct()
+            .Where(id => !State.Movies.ContainsKey(id))
+            .Take(MovieMetadataBatchLimit)
+            .ToArray();
+        if (missing.Length == 0) return [];
+        var movies = await Task.WhenAll(missing.Select(id =>
+            api.GetAsync($"movies/{id}", ClientJson.Default.Movie)));
+        foreach (var movie in movies) State.Movies[movie.Id] = movie;
+        await store.SaveAsync(State);
+        return movies;
     }
 
     public async Task CreateGroupAsync(string name, string displayName)
@@ -154,11 +173,22 @@ public sealed class ClientSession(ApiClient api, IIdentityVault vault, IStateSto
         var pending = State.Pending ?? throw new InvalidOperationException("There is no pending visit.");
         await store.SaveAsync(State);
         var result = await api.PutViewingAsync(pending);
-        State.Diary.RemoveAll(v => v.Id == result.Id);
-        if (!result.Deleted) State.Diary.Insert(0, result);
-        State.Movies[pending.Movie.Id] = pending.Movie;
+        var oldDiary = State.Diary;
+        var oldMovies = State.Movies;
+        var diary = oldDiary.Where(viewing => viewing.Id != result.Id).ToList();
+        if (!result.Deleted) diary.Insert(0, result);
+        var movies = new Dictionary<int, Movie>(oldMovies) { [pending.Movie.Id] = pending.Movie };
+        State.Diary = diary;
+        State.Movies = movies;
         State.Pending = null;
-        await store.SaveAsync(State);
+        try { await store.SaveAsync(State); }
+        catch
+        {
+            State.Diary = oldDiary;
+            State.Movies = oldMovies;
+            State.Pending = pending;
+            throw;
+        }
     }
 
     public async Task DiscardPendingAsync()

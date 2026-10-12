@@ -29,14 +29,14 @@ internal sealed class DiaryPage : ClientPage
 
     private async Task HydrateMoviesAsync()
     {
-        foreach (var id in Session.State.Diary.Select(v => v.MovieId).Distinct())
-            await Session.MovieAsync(id);
+        await Session.LoadMovieMetadataAsync(
+            Session.State.Diary.OrderByDescending(v => v.SeenDate).Select(v => v.MovieId));
     }
 
     private void Render()
     {
         Body.Clear();
-        Body.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
+        Body.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)];
         Body.Add(Ui.Heading("Your movie memories"));
         Body.Add(Ui.Action("Refresh diary", "RefreshDiary", RefreshAsync), 0, 1);
         var entries = new CollectionView
@@ -72,15 +72,5 @@ internal sealed class DiaryPage : ClientPage
             });
         };
         Body.Add(entries, 0, 2);
-        if (Session.DiaryCursor is not null)
-            Body.Add(Ui.Action("More visits", "MoreDiary", () => RunAsync(async () =>
-            {
-                try
-                {
-                    await Session.LoadMoreDiaryAsync();
-                    await HydrateMoviesAsync();
-                }
-                finally { Render(); }
-            })), 0, 3);
     }
 }

@@ -210,6 +210,7 @@ struct MovieDetailView: View {
     @State private var log = false
     @State private var movieDetailsExpanded = false
     private static let releaseDateParsingStyle = Date.ISO8601FormatStyle().year().month().day()
+    // Release dates are calendar dates; UTC prevents local time zones from shifting the day.
     private static let releaseDateDisplayStyle = Date.FormatStyle(
         date: .long, time: .omitted, timeZone: TimeZone(secondsFromGMT: 0)!)
     private var displayed: Movie { fullMovie ?? movie }

@@ -1,6 +1,11 @@
 import XCTest
 
 @MainActor final class TheaterLogUITests: XCTestCase {
+    private enum DemoArrivalFixture {
+        static let buttonIdentifier = "movie-329865"
+        static let releaseDate = "November 10, 2016"
+    }
+
     override func setUpWithError() throws { continueAfterFailure = false }
 
     func testOnboardingAndRecoveryConsent() {
@@ -69,7 +74,7 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        app.buttons["movie-329865"].tap()
+        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
 
         let expandButton = app.buttons["expand-review-demo-sam-arrival"]
         XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
@@ -86,12 +91,12 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        app.buttons["movie-329865"].tap()
+        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
 
         let detailsButton = app.buttons["Movie details"]
         XCTAssertTrue(detailsButton.waitForExistence(timeout: 10))
         detailsButton.tap()
-        XCTAssertEqual(app.staticTexts["movieReleaseDate"].label, "November 10, 2016")
+        XCTAssertEqual(app.staticTexts["movieReleaseDate"].label, DemoArrivalFixture.releaseDate)
     }
 
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {

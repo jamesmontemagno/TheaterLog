@@ -94,8 +94,33 @@ struct RatingLabel: View {
     }
 }
 
+private enum ReviewTextHeight: Hashable {
+    case collapsed
+    case full
+}
+
+private struct ReviewMeasurementKey: Hashable {
+    let itemID: String
+    let height: ReviewTextHeight
+}
+
+private struct ReviewTextHeightsPreferenceKey: PreferenceKey {
+    static let defaultValue: [ReviewMeasurementKey: CGFloat] = [:]
+    static func reduce(value: inout [ReviewMeasurementKey: CGFloat], nextValue: () -> [ReviewMeasurementKey: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 struct FeedCard: View {
     let item: FeedItem
+    var allowsReviewExpansion = false
+    @State private var isReviewExpanded = false
+    @State private var reviewHeights: [ReviewMeasurementKey: CGFloat] = [:]
+    private var reviewIsTruncated: Bool {
+        guard let collapsed = reviewHeights[ReviewMeasurementKey(itemID: item.id, height: .collapsed)],
+              let full = reviewHeights[ReviewMeasurementKey(itemID: item.id, height: .full)] else { return false }
+        return full > collapsed + 1
+    }
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             MovieArtwork(movie: item.movie)
@@ -108,7 +133,44 @@ struct FeedCard: View {
                     RatingLabel(halfStars: item.ratingHalfStars)
                 }
                 if let review = item.review, !review.isEmpty {
-                    Text(review).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                    Text(review).font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(allowsReviewExpansion && isReviewExpanded ? nil : 3)
+                        .background {
+                            if allowsReviewExpansion {
+                                Text(review).font(.subheadline).lineLimit(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .hidden().accessibilityHidden(true)
+                                    .background {
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(
+                                                key: ReviewTextHeightsPreferenceKey.self,
+                                                value: [ReviewMeasurementKey(itemID: item.id, height: .collapsed): geometry.size.height]
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                        .overlay {
+                            if allowsReviewExpansion {
+                                Text(review).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                                    .hidden().accessibilityHidden(true)
+                                    .background {
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(
+                                                key: ReviewTextHeightsPreferenceKey.self,
+                                                value: [ReviewMeasurementKey(itemID: item.id, height: .full): geometry.size.height]
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                    if allowsReviewExpansion && (reviewIsTruncated || isReviewExpanded) {
+                        Button(isReviewExpanded ? "Show less" : "Read full review") {
+                            isReviewExpanded.toggle()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("expand-review-\(item.id)")
+                    }
                 }
                 Text(item.seenDate, format: .dateTime.month(.abbreviated).day().year())
                     .font(.caption).foregroundStyle(.tertiary)
@@ -118,6 +180,7 @@ struct FeedCard: View {
             }
             Spacer(minLength: 0)
         }
+        .onPreferenceChange(ReviewTextHeightsPreferenceKey.self) { reviewHeights = $0 }
         .padding(16)
         .background(.white.opacity(0.045), in: .rect(cornerRadius: 22))
         .foregroundStyle(.primary)

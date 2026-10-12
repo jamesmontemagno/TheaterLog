@@ -254,7 +254,7 @@ struct MovieDetailView: View {
                                 } else { Text("No ratings yet").foregroundStyle(.secondary) }
                                 memberSection("Seen it", members: stats.seen, icon: "eye.fill")
                                 memberSection("Not seen yet", members: stats.notSeen, icon: "eye.slash")
-                                ForEach(stats.reviews) { FeedCard(item: $0) }
+                                ForEach(stats.reviews) { FeedCard(item: $0, allowsReviewExpansion: true) }
                             } else {
                                 Text(statsError ?? (model.isOnline ? "Loading circle reactions…" : "Connect to see current circle statistics."))
                                     .font(.subheadline).foregroundStyle(.secondary)

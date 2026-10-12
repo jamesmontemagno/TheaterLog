@@ -95,7 +95,7 @@ struct RatingLabel: View {
 }
 
 private enum ReviewTextHeight: Hashable {
-    case visible
+    case collapsed
     case full
 }
 
@@ -112,8 +112,8 @@ struct FeedCard: View {
     @State private var isReviewExpanded = false
     @State private var reviewHeights: [ReviewTextHeight: CGFloat] = [:]
     private var reviewIsTruncated: Bool {
-        guard let visible = reviewHeights[.visible], let full = reviewHeights[.full] else { return false }
-        return full > visible + 1
+        guard let collapsed = reviewHeights[.collapsed], let full = reviewHeights[.full] else { return false }
+        return full > collapsed + 1
     }
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -130,11 +130,18 @@ struct FeedCard: View {
                     Text(review).font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(allowsReviewExpansion && isReviewExpanded ? nil : 3)
                         .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(
-                                    key: ReviewTextHeightsPreferenceKey.self,
-                                    value: [.visible: geometry.size.height]
-                                )
+                            if allowsReviewExpansion {
+                                Text(review).font(.subheadline).lineLimit(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .hidden().accessibilityHidden(true)
+                                    .background {
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(
+                                                key: ReviewTextHeightsPreferenceKey.self,
+                                                value: [.collapsed: geometry.size.height]
+                                            )
+                                        }
+                                    }
                             }
                         }
                         .overlay {

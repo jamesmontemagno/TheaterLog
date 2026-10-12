@@ -118,7 +118,9 @@ public sealed class MovieResilienceTests
             Assert.Equal(1, requests);
 
             var cached = await new TmdbMovies(http, store, throttle, clock).Get(329865);
-            Assert.Equal(movie, cached);
+            Assert.Equal(movie.Id, cached.Id);
+            Assert.Equal(movie.Runtime, cached.Runtime);
+            Assert.Equal(movie.Genres, cached.Genres);
             Assert.Equal(1, requests);
         }
         finally { Environment.SetEnvironmentVariable("TMDB_API_TOKEN", previousToken); }

@@ -99,9 +99,14 @@ private enum ReviewTextHeight: Hashable {
     case full
 }
 
+private struct ReviewMeasurementKey: Hashable {
+    let itemID: String
+    let height: ReviewTextHeight
+}
+
 private struct ReviewTextHeightsPreferenceKey: PreferenceKey {
-    static var defaultValue: [ReviewTextHeight: CGFloat] = [:]
-    static func reduce(value: inout [ReviewTextHeight: CGFloat], nextValue: () -> [ReviewTextHeight: CGFloat]) {
+    static var defaultValue: [ReviewMeasurementKey: CGFloat] = [:]
+    static func reduce(value: inout [ReviewMeasurementKey: CGFloat], nextValue: () -> [ReviewMeasurementKey: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, next in next })
     }
 }
@@ -110,9 +115,10 @@ struct FeedCard: View {
     let item: FeedItem
     var allowsReviewExpansion = false
     @State private var isReviewExpanded = false
-    @State private var reviewHeights: [ReviewTextHeight: CGFloat] = [:]
+    @State private var reviewHeights: [ReviewMeasurementKey: CGFloat] = [:]
     private var reviewIsTruncated: Bool {
-        guard let collapsed = reviewHeights[.collapsed], let full = reviewHeights[.full] else { return false }
+        guard let collapsed = reviewHeights[ReviewMeasurementKey(itemID: item.id, height: .collapsed)],
+              let full = reviewHeights[ReviewMeasurementKey(itemID: item.id, height: .full)] else { return false }
         return full > collapsed + 1
     }
     var body: some View {
@@ -138,7 +144,7 @@ struct FeedCard: View {
                                         GeometryReader { geometry in
                                             Color.clear.preference(
                                                 key: ReviewTextHeightsPreferenceKey.self,
-                                                value: [.collapsed: geometry.size.height]
+                                                value: [ReviewMeasurementKey(itemID: item.id, height: .collapsed): geometry.size.height]
                                             )
                                         }
                                     }
@@ -152,7 +158,7 @@ struct FeedCard: View {
                                         GeometryReader { geometry in
                                             Color.clear.preference(
                                                 key: ReviewTextHeightsPreferenceKey.self,
-                                                value: [.full: geometry.size.height]
+                                                value: [ReviewMeasurementKey(itemID: item.id, height: .full): geometry.size.height]
                                             )
                                         }
                                     }

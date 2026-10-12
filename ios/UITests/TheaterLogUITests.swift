@@ -98,7 +98,7 @@ import XCTest
         detailsButton.tap()
         let releaseDate = app.staticTexts["movieReleaseDate"]
         XCTAssertTrue(releaseDate.waitForExistence(timeout: 5))
-        XCTAssertEqual(releaseDate.label, DemoArrivalFixture.releaseDate)
+        XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
     }
 
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {

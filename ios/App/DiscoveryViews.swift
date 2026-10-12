@@ -256,9 +256,13 @@ struct MovieDetailView: View {
                     DisclosureGroup(isExpanded: $movieDetailsExpanded) {
                         HStack {
                             Text(NSLocalizedString("Release date", comment: "Movie release date label"))
+                                .accessibilityHidden(true)
                             Spacer()
                             Text(formattedReleaseDate)
                                 .foregroundStyle(.secondary)
+                                .accessibilityLabel(Text(
+                                    "\(NSLocalizedString("Release date", comment: "Movie release date label")): \(formattedReleaseDate)"
+                                ))
                                 .accessibilityIdentifier("movieReleaseDate")
                         }
                         .font(.subheadline)

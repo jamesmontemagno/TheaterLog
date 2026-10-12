@@ -81,6 +81,19 @@ import XCTest
         XCTAssertEqual(expandButton.label, "Read full review")
     }
 
+    func testMovieDetailsShowsFullReleaseDate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        app.buttons["movie-329865"].tap()
+
+        let detailsButton = app.buttons["Movie details"]
+        XCTAssertTrue(detailsButton.waitForExistence(timeout: 10))
+        detailsButton.tap()
+        XCTAssertEqual(app.staticTexts["movieReleaseDate"].label, "November 10, 2016")
+    }
+
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]

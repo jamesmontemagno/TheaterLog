@@ -208,9 +208,25 @@ struct MovieDetailView: View {
     @State private var statsSignature: GroupAccessSignature?
     @State private var statsError: String?
     @State private var log = false
+    @State private var movieDetailsExpanded = false
     private var displayed: Movie { fullMovie ?? movie }
     private var isWishlisted: Bool { model.wishlist.contains { $0.id == movie.id } }
     private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
+    private var formattedReleaseDate: String {
+        guard let releaseDate = displayed.releaseDate else { return "Not available" }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "yyyy-MM-dd"
+        parser.isLenient = false
+        guard let date = parser.date(from: releaseDate), parser.string(from: date) == releaseDate else {
+            return "Not available"
+        }
+        let formatter = DateFormatter()
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateStyle = .long
+        return formatter.string(from: date)
+    }
     private struct StatsRequestKey: Hashable {
         let movieId: Int
         let group: GroupAccessSignature
@@ -240,6 +256,17 @@ struct MovieDetailView: View {
                     if !own.isEmpty {
                         Label("You've seen this \(own.count) \(own.count == 1 ? "time" : "times")", systemImage: "checkmark.seal")
                             .foregroundStyle(Color.cinemaGold)
+                    }
+                    DisclosureGroup("Movie details", isExpanded: $movieDetailsExpanded) {
+                        HStack {
+                            Text("Release date")
+                            Spacer()
+                            Text(formattedReleaseDate)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("movieReleaseDate")
+                        }
+                        .font(.subheadline)
+                        .padding(.top, 8)
                     }
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 16) {

@@ -265,7 +265,7 @@ struct MovieDetailView: View {
                         }
                         .padding(.top, 8)
                     } label: {
-                        Text(NSLocalizedString("Movie details", comment: "Movie details disclosure"))
+                        Text("Movie details")
                     }
                     .accessibilityIdentifier("movie-details-disclosure")
                     if let group = model.group {
@@ -333,12 +333,12 @@ struct MovieDetailView: View {
         return HStack {
             Text(label).accessibilityHidden(true)
             Spacer()
-            Text(value)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(Text("\(label): \(value)"))
-                .accessibilityIdentifier(identifier)
+            Text(value).foregroundStyle(.secondary).accessibilityHidden(true)
         }
         .font(.subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(label): \(value)"))
+        .accessibilityIdentifier(identifier)
     }
     private func memberSection(_ title: String, members: [Member], icon: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {

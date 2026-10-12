@@ -98,11 +98,11 @@ import XCTest
         let detailsButton = app.buttons["movie-details-disclosure"]
         XCTAssertTrue(detailsButton.waitForExistence(timeout: 10))
         detailsButton.tap()
-        let releaseDate = app.staticTexts["movieReleaseDate"]
+        let releaseDate = app.descendants(matching: .any)["movieReleaseDate"]
         XCTAssertTrue(releaseDate.waitForExistence(timeout: 5))
         XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
-        XCTAssertEqual(app.staticTexts["movieRuntime"].label, "Runtime: \(DemoArrivalFixture.runtime)")
-        XCTAssertEqual(app.staticTexts["movieGenres"].label, "Genres: \(DemoArrivalFixture.genres)")
+        XCTAssertEqual(app.descendants(matching: .any)["movieRuntime"].label, "Runtime: \(DemoArrivalFixture.runtime)")
+        XCTAssertEqual(app.descendants(matching: .any)["movieGenres"].label, "Genres: \(DemoArrivalFixture.genres)")
     }
 
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {

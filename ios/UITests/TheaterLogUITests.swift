@@ -93,7 +93,7 @@ import XCTest
         app.tabBars.buttons["Discover"].tap()
         app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
 
-        let detailsButton = app.buttons["Movie details"]
+        let detailsButton = app.buttons["movie-details-disclosure"]
         XCTAssertTrue(detailsButton.waitForExistence(timeout: 10))
         detailsButton.tap()
         XCTAssertEqual(app.staticTexts["movieReleaseDate"].label, DemoArrivalFixture.releaseDate)

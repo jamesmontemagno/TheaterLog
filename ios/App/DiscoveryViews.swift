@@ -264,6 +264,7 @@ struct MovieDetailView: View {
                         .font(.subheadline)
                         .padding(.top, 8)
                     }
+                    .accessibilityIdentifier("movie-details-disclosure")
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("In \(group.name)").font(.title2.bold())

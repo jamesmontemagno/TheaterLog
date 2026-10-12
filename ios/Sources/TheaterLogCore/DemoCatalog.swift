@@ -75,7 +75,9 @@ public enum DemoCatalog {
     public static func friendFeed(now: Date = .now) -> [FeedItem] {
         let samples: [(String, Viewing)] = [
             ("demo-sam", entry("sam-arrival", movieId: 329865, daysAgo: 1, now: now,
-                               rating: 9, reaction: .amazing, review: "Glad the crew suggested this one.", location: "Cinema")),
+                               rating: 9, reaction: .amazing,
+                               review: "Glad the crew suggested this one. The quiet pacing gave us room to notice the small details, and the ending stayed with us long after the credits. We kept talking about it all the way home.",
+                               location: "Cinema")),
             ("demo-priya", entry("priya-parasite", movieId: 496243, daysAgo: 3, now: now,
                                  rating: 10, reaction: .amazing, review: "We had plenty to discuss afterward.", location: "Lantern Screen Theater")),
             ("demo-jordan", entry("jordan-spiderverse", movieId: 569094, daysAgo: 5, now: now,

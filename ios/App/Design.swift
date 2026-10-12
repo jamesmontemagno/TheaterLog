@@ -96,6 +96,8 @@ struct RatingLabel: View {
 
 struct FeedCard: View {
     let item: FeedItem
+    var allowsReviewExpansion = false
+    @State private var isReviewExpanded = false
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             MovieArtwork(movie: item.movie)
@@ -108,7 +110,15 @@ struct FeedCard: View {
                     RatingLabel(halfStars: item.ratingHalfStars)
                 }
                 if let review = item.review, !review.isEmpty {
-                    Text(review).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                    Text(review).font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(allowsReviewExpansion && isReviewExpanded ? nil : 3)
+                    if allowsReviewExpansion {
+                        Button(isReviewExpanded ? "Show less" : "Read full review") {
+                            isReviewExpanded.toggle()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("expand-review-\(item.id)")
+                    }
                 }
                 Text(item.seenDate, format: .dateTime.month(.abbreviated).day().year())
                     .font(.caption).foregroundStyle(.tertiary)

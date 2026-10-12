@@ -64,6 +64,22 @@ import XCTest
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
+    func testCrewReviewCanExpandOnMovieDetails() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        app.buttons["movie-329865"].tap()
+
+        let expandButton = app.buttons["expand-review-demo-sam-arrival"]
+        XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
+        XCTAssertEqual(expandButton.label, "Read full review")
+        expandButton.tap()
+        XCTAssertEqual(expandButton.label, "Show less")
+        expandButton.tap()
+        XCTAssertEqual(expandButton.label, "Read full review")
+    }
+
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]

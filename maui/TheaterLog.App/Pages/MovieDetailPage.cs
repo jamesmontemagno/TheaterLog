@@ -1,0 +1,288 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using TheaterLog.App.Design;
+using TheaterLog.App.Services;
+using TheaterLog.Client;
+
+namespace TheaterLog.App.Pages;
+
+/// <summary>Edge-to-edge film page: backdrop, logging, details and the circle's reactions.</summary>
+public sealed class MovieDetailPage : AppPage, IQueryAttributable
+{
+    private readonly Artwork backdrop = new(0, 56);
+    private readonly Artwork poster = Artwork.Poster(null, 114, 14);
+    private readonly Label title = Ui.Text(null, TextRole.HeadlineMedium);
+    private readonly Label year = Ui.Secondary(null, TextRole.BodyLarge);
+    private readonly Button log;
+    private readonly Label overview = Ui.Text(null, TextRole.BodyLarge, Palette.OnSurfaceVariant);
+    private readonly HorizontalStackLayout seen;
+    private readonly Label seenText = Ui.Text(null, TextRole.LabelLarge, Palette.Gold);
+    private readonly VerticalStackLayout detailRows = new() { Spacing = 12, Padding = new Thickness(16, 0, 16, 16) };
+    private readonly Label detailChevron = Icons.Glyph(Icons.ExpandMore, Palette.OnSurfaceVariant);
+    private readonly PressableView detailToggle = new(Theme.CardRadius);
+    private readonly VerticalStackLayout circle = new() { Spacing = 16 };
+    private readonly ImageButton wishlist;
+    private Movie movie = MoviePresentation.Placeholder(0);
+    private CancellationTokenSource? loading;
+    private string? statsKey;
+    private MovieStats? stats;
+    private string? statsMessage;
+    private bool detailsOpen;
+
+    public MovieDetailPage(SessionHost host) : base(host, "Movie", showStatus: false)
+    {
+        Shell.SetNavBarIsVisible(this, false);
+        SafeAreaEdges = SafeAreaEdges.None;
+        Root.SafeAreaEdges = SafeAreaEdges.None;
+        SemanticProperties.SetHeadingLevel(title, SemanticHeadingLevel.Level1);
+
+        log = Ui.Button("Log a movie viewing", ButtonKind.Filled, Icons.Ticket, async (_, _) => await Nav.OpenEditor(movie));
+        log.AutomationId = "LogViewing";
+        seen = new HorizontalStackLayout { Spacing = 8, Children = { Icons.Glyph(Icons.CheckCircle, Palette.Gold, 20, filled: true), seenText } };
+
+        var detailHeader = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], Padding = new Thickness(16, 14), MinimumHeightRequest = 56 };
+        detailHeader.Add(Ui.Text("Movie details", TextRole.TitleMedium), 0);
+        detailHeader.Add(detailChevron, 1);
+        detailToggle.Body = detailHeader;
+        detailToggle.Clicked += (_, _) => SetDetails(!detailsOpen);
+        detailRows.IsVisible = false;
+        var details = Ui.Card(new VerticalStackLayout { Children = { detailToggle, detailRows } }, new Thickness(0));
+
+        var hero = new Grid { HeightRequest = 310 };
+        hero.Add(backdrop);
+        hero.Add(new BoxView
+        {
+            Background = new LinearGradientBrush(
+                [new GradientStop(Palette.Canvas.WithAlpha(0.35f), 0), new GradientStop(Colors.Transparent, 0.35f), new GradientStop(Palette.Canvas, 1)],
+                new Point(0, 0), new Point(0, 1))
+        });
+
+        var heading = new Grid { ColumnDefinitions = [new(114), new(GridLength.Star)], ColumnSpacing = 16, Margin = new Thickness(0, -96, 0, 0) };
+        heading.Add(poster, 0);
+        heading.Add(new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.End, Children = { title, year } }, 1);
+
+        var content = new VerticalStackLayout
+        {
+            Spacing = 20,
+            Padding = new Thickness(Theme.PagePadding, 0, Theme.PagePadding, 32),
+            Children = { heading, log, overview, seen, details, circle, Ui.Attribution() }
+        };
+        var scroll = new ScrollView
+        {
+            SafeAreaEdges = SafeAreaEdges.None,
+            Content = new VerticalStackLayout { SafeAreaEdges = SafeAreaEdges.None, Children = { hero, content } }
+        };
+
+        var back = Ui.IconButton(Icons.ArrowBack, "Back", async (_, _) => await Nav.Back(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
+        wishlist = Ui.IconButton(Icons.Favorite, "Save to wishlist", async (_, _) => await ToggleWishlist(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
+        wishlist.AutomationId = "ToggleWishlist";
+        var actions = new Grid
+        {
+            SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container),
+            VerticalOptions = LayoutOptions.Start,
+            Padding = new Thickness(8, 8),
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            CascadeInputTransparent = false,
+            InputTransparent = true
+        };
+        actions.Add(back, 0);
+        actions.Add(wishlist, 2);
+
+        var page = new Grid { SafeAreaEdges = SafeAreaEdges.None };
+        page.Add(scroll);
+        page.Add(actions);
+        Body = page;
+        Grid.SetRow(page, 0);
+        Grid.SetRowSpan(page, 2);
+    }
+
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        if (query.TryGetValue("movie", out var value) && value is Movie selected)
+        {
+            movie = Host.State.Movies.TryGetValue(selected.Id, out var cached) && cached.HasDetails() ? cached : selected;
+            statsKey = null;
+            ShowMovie();
+        }
+    }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        _ = LoadDetails();
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        loading?.Cancel();
+        loading = null;
+        statsKey = null;
+    }
+
+    protected override void Render(SessionState state)
+    {
+        if (state.Movies.TryGetValue(movie.Id, out var cached) && cached.HasDetails() && cached != movie)
+        {
+            movie = cached;
+            ShowMovie();
+        }
+        log.IsEnabled = state.CanEdit;
+        var saved = state.Wishlist.Contains(movie.Id);
+        wishlist.Source = Icons.Source(Icons.Favorite, saved ? Palette.Gold : Palette.OnSurface, 24, saved);
+        SemanticProperties.SetDescription(wishlist, saved ? "Remove from wishlist" : "Save to wishlist");
+        ToolTipProperties.SetText(wishlist, saved ? "Saved" : "Wishlist");
+        wishlist.IsEnabled = state.CanEdit;
+
+        var visits = state.Diary.Count(e => e.Value.MovieId == movie.Id && !e.Value.Deleted);
+        seen.IsVisible = visits > 0;
+        seenText.Text = $"You've seen this {visits} {(visits == 1 ? "time" : "times")}";
+
+        var key = StatsKey(state);
+        if (key != statsKey)
+        {
+            statsKey = key;
+            _ = LoadStats(state, key);
+        }
+        RenderCircle(state);
+    }
+
+    private string StatsKey(SessionState state) => string.Join('|', movie.Id, DiaryMath.SharingSignature(state.Group), state.Sync.IsSyncing,
+        state.Sync.LastSyncedAt, state.Status, state.IsDemo ? RuntimeHelpers.GetHashCode(state.Feed) + RuntimeHelpers.GetHashCode(state.Diary) : 0);
+
+    private void ShowMovie()
+    {
+        Title = movie.Title;
+        title.Text = movie.Title;
+        year.Text = movie.Year();
+        poster.Url = movie.PosterUrl("w342");
+        backdrop.Url = movie.BackdropUrl() ?? movie.PosterUrl("w780");
+        overview.Text = movie.Overview;
+        overview.IsVisible = !string.IsNullOrWhiteSpace(movie.Overview);
+        detailRows.Clear();
+        detailRows.Add(DetailRow("Release date", movie.ReleaseText() ?? "Not available"));
+        if (movie.RuntimeText() is { } runtime) detailRows.Add(DetailRow("Runtime", runtime));
+        if (movie.Genres?.Where(g => g.Length > 0).ToList() is { Count: > 0 } genres) detailRows.Add(DetailRow("Genres", string.Join(", ", genres)));
+        SetDetails(detailsOpen);
+    }
+
+    private async Task LoadDetails()
+    {
+        if (movie.Id == 0 || movie.HasDetails()) return;
+        loading?.Cancel();
+        var cancel = loading = new CancellationTokenSource();
+        try
+        {
+            if (await Session.MovieAsync(movie.Id, cancel.Token) is { } full && !cancel.IsCancellationRequested && full.Id == movie.Id)
+            {
+                movie = full;
+                ShowMovie();
+            }
+        }
+        catch (Exception) when (!cancel.IsCancellationRequested)
+        {
+            // Details are optional; the cached summary stays on screen.
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task LoadStats(SessionState state, string key)
+    {
+        stats = null;
+        statsMessage = null;
+        if (state.Group is null || !state.CanEdit)
+        {
+            RenderCircle(state);
+            return;
+        }
+        try
+        {
+            var result = await Session.StatsAsync(movie.Id);
+            if (key != statsKey) return;
+            stats = result;
+        }
+        catch (Exception error)
+        {
+            if (key != statsKey) return;
+            statsMessage = State.Sync.IsOnline ? ClientSession.Describe(error) : "Connect to see current circle statistics.";
+        }
+        RenderCircle(State);
+    }
+
+    private void RenderCircle(SessionState state)
+    {
+        circle.Clear();
+        circle.IsVisible = state.Group is not null;
+        if (state.Group is not { } group) return;
+        circle.Add(Ui.Heading($"In {group.Name}", TextRole.HeadlineSmall, SemanticHeadingLevel.Level2));
+        if (stats is null)
+        {
+            circle.Add(Ui.Secondary(statsMessage ?? (state.Sync.IsOnline ? "Loading circle reactions…" : "Connect to see current circle statistics."), TextRole.BodyMedium));
+            return;
+        }
+        if (stats.AverageRating is { } average)
+        {
+            var value = average.ToString("0.0", CultureInfo.CurrentCulture);
+            var number = Ui.Text(value, TextRole.Display, Palette.OnSurface);
+            number.FontFamily = Fonts.Medium;
+            number.FontSize = 46;
+            var row = new HorizontalStackLayout
+            {
+                Spacing = 10,
+                Children =
+                {
+                    number,
+                    Ui.Text("★ / 5", TextRole.TitleMedium, Palette.Gold).WithMargin(new Thickness(0, 0, 0, 10)),
+                    Ui.Secondary("circle average", TextRole.BodySmall).WithMargin(new Thickness(0, 0, 0, 12))
+                }
+            };
+            foreach (var child in row.Children.OfType<View>()) child.VerticalOptions = LayoutOptions.End;
+            AutomationProperties.SetExcludedWithChildren(row, true);
+            SemanticProperties.SetDescription(row, $"Circle average {value} out of 5 stars");
+            circle.Add(row);
+        }
+        else circle.Add(Ui.Secondary("No ratings yet", TextRole.BodyMedium));
+        circle.Add(Members("Seen it", Icons.Visibility, stats.Seen));
+        circle.Add(Members("Not seen yet", Icons.VisibilityOff, stats.NotSeen));
+        foreach (var review in stats.Reviews)
+        {
+            var card = new FeedCard(expandable: true);
+            card.Show(review);
+            circle.Add(card);
+        }
+    }
+
+    private async Task ToggleWishlist()
+    {
+        var saved = State.Wishlist.Contains(movie.Id);
+        if (await Run(() => Session.ToggleWishlistAsync(movie)))
+            Toast(saved ? "Removed from your wishlist" : "Saved to your wishlist");
+    }
+
+    private void SetDetails(bool open)
+    {
+        detailsOpen = open;
+        detailRows.IsVisible = open;
+        detailChevron.Text = open ? Icons.ExpandLess : Icons.ExpandMore;
+        detailToggle.Description = open ? "Movie details, expanded" : "Movie details, collapsed";
+        detailToggle.Hint = open ? "Hides release date, runtime and genres" : "Shows release date, runtime and genres";
+    }
+
+    private static View DetailRow(string label, string value) => new VerticalStackLayout
+    {
+        Spacing = 2,
+        Children = { Ui.Text(label, TextRole.LabelMedium, Palette.OnSurfaceVariant), Ui.Text(value, TextRole.BodyLarge) }
+    };
+
+    private static View Members(string title, string glyph, IReadOnlyList<Member> members)
+    {
+        var header = new HorizontalStackLayout
+        {
+            Spacing = 8,
+            Children = { Icons.Glyph(glyph, Palette.Gold, 18), Ui.Text($"{title} · {members.Count}", TextRole.TitleSmall) }
+        };
+        SemanticProperties.SetHeadingLevel(header, SemanticHeadingLevel.Level3);
+        var names = members.Count == 0 ? "No one yet" : string.Join(", ", members.Select(m => m.DisplayName));
+        return new VerticalStackLayout { Spacing = 6, Children = { header, Ui.Secondary(names, TextRole.BodyMedium) } };
+    }
+}

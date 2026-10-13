@@ -1,10 +1,45 @@
-﻿using Android.App;
+using Android.App;
 using Android.Content.PM;
 using Android.OS;
+using Android.Views;
+using Android.Widget;
+using TheaterLog.App.Services;
 
 namespace TheaterLog.App;
 
-[Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTop, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+[Activity(Name = "com.theaterlog.app.MainActivity", Theme = "@style/Maui.SplashTheme", MainLauncher = true,
+    LaunchMode = LaunchMode.SingleTop,
+    ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode |
+        ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
+    private FrameLayout? privacyCover;
+
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+#if DEBUG
+        // adb shell am start -n com.theaterlog.app/com.theaterlog.app.MainActivity --ez demo true
+        if (Intent?.GetBooleanExtra("demo", false) == true) AppConfig.DemoRequested = true;
+#endif
+        base.OnCreate(savedInstanceState);
+        // Diary entries, reviews and codes stay out of the recents thumbnail, matching the iOS privacy screen.
+        if (OperatingSystem.IsAndroidVersionAtLeast(33)) SetRecentsScreenshotEnabled(false);
+    }
+
+    protected override void OnPause()
+    {
+        base.OnPause();
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) || Window?.DecorView is not ViewGroup decor) return;
+        // Best effort on older Android: cover content before the recents snapshot is taken.
+        privacyCover ??= new FrameLayout(this) { ContentDescription = "TheaterLog privacy screen" };
+        privacyCover.SetBackgroundColor(Android.Graphics.Color.ParseColor("#090A0F"));
+        if (privacyCover.Parent is null)
+            decor.AddView(privacyCover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        if (privacyCover?.Parent is ViewGroup parent) parent.RemoveView(privacyCover);
+    }
 }

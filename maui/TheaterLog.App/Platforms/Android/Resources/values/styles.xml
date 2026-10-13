@@ -1,10 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    TheaterLog is dark-only ("The Midnight Marquee"). This overrides MAUI's Material 3 base theme so native Material
+    components share the same colour roles as Design/Theme.cs, and opts in to edge-to-edge so pages control safe areas.
+-->
 <resources>
-    <style name="Maui.Material3.Theme.Base" parent="Theme.Material3.DayNight">
-        <item name="maui_edgetoedge_optout">true</item>
+    <style name="Maui.Material3.Theme.Base" parent="Theme.Material3.Dark">
+        <item name="maui_edgetoedge_optout">false</item>
         <item name="maui_splash">false</item>
         <item name="bottomNavigationViewStyle">@style/Widget.Material3.BottomNavigationView</item>
         <item name="materialButtonStyle">@style/MauiMaterialButton</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorBackground">@color/colorCanvas</item>
+        <item name="android:windowBackground">@color/colorCanvas</item>
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorOnPrimary">@color/colorOnPrimary</item>
         <item name="colorPrimaryContainer">@color/colorPrimaryContainer</item>
@@ -13,16 +23,41 @@
         <item name="colorOnSecondary">@color/colorOnPrimary</item>
         <item name="colorSecondaryContainer">@color/colorPrimaryContainer</item>
         <item name="colorOnSecondaryContainer">@color/colorOnPrimaryContainer</item>
-        <item name="android:colorBackground">@color/colorSurface</item>
-        <item name="colorSurface">@color/colorSurface</item>
+        <item name="colorTertiary">@color/colorPrimary</item>
+        <item name="colorOnTertiary">@color/colorOnPrimary</item>
+        <item name="colorSurface">@color/colorCanvas</item>
         <item name="colorOnSurface">@color/colorOnSurface</item>
-        <item name="colorSurfaceVariant">@color/colorSurfaceVariant</item>
+        <item name="colorSurfaceVariant">@color/colorSurfaceHigh</item>
         <item name="colorOnSurfaceVariant">@color/colorOnSurfaceVariant</item>
-        <item name="colorSurfaceContainer">@color/colorSurfaceVariant</item>
-        <item name="colorSurfaceContainerHigh">@color/colorSurfaceContainerHigh</item>
-        <item name="colorSurfaceContainerHighest">@color/colorSurfaceContainerHigh</item>
+        <item name="colorSurfaceContainerLowest">@color/colorSurfaceLowest</item>
+        <item name="colorSurfaceContainerLow">@color/colorSurfaceLow</item>
+        <item name="colorSurfaceContainer">@color/colorSurfaceContainer</item>
+        <item name="colorSurfaceContainerHigh">@color/colorSurfaceHigh</item>
+        <item name="colorSurfaceContainerHighest">@color/colorSurfaceHighest</item>
+        <item name="colorSurfaceInverse">@color/colorInverseSurface</item>
+        <item name="colorOnSurfaceInverse">@color/colorInverseOnSurface</item>
         <item name="colorOutline">@color/colorOutline</item>
+        <item name="colorOutlineVariant">@color/colorOutlineVariant</item>
         <item name="colorError">@color/colorError</item>
         <item name="colorOnError">@color/colorOnError</item>
+        <item name="colorErrorContainer">@color/colorErrorContainer</item>
+        <item name="colorOnErrorContainer">@color/colorOnErrorContainer</item>
+        <item name="colorControlHighlight">@color/colorRipple</item>
+    </style>
+
+    <!-- MAUI sizes buttons itself; keep its zero insets and use a ripple that shows on dark and gold surfaces alike. -->
+    <style name="MauiMaterialButton" parent="Widget.Material3.Button">
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingLeft">0dp</item>
+        <item name="android:paddingRight">0dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="iconSize">0dp</item>
+        <item name="rippleColor">@color/colorRipple</item>
     </style>
 </resources>

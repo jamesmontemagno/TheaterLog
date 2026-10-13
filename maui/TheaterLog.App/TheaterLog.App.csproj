@@ -15,17 +15,21 @@
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <EmbedAssembliesIntoApk Condition="'$(Configuration)' == 'Debug'">true</EmbedAssembliesIntoApk>
     <TheaterLogApiUrl Condition="'$(TheaterLogApiUrl)' == ''">https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1</TheaterLogApiUrl>
+    <!-- dotnet build -p:TheaterLogDemoMode=true produces a build that always runs the in-memory demo. -->
+    <TheaterLogDemoMode Condition="'$(TheaterLogDemoMode)' == ''">false</TheaterLogDemoMode>
   </PropertyGroup>
   <ItemGroup>
     <MauiIcon Include="..\..\ios\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png" Link="Resources\AppIcon\appicon.png" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#090A0F" BaseSize="128,128" />
     <MauiImage Include="Resources\Images\*.svg" />
-    <MauiFont Include="Resources\Fonts\FontAwesomeSolid.ttf" />
-    <MauiAsset Include="Resources\Fonts\FontAwesome-LICENSE.txt" LogicalName="FontAwesome-LICENSE.txt" />
+    <MauiFont Include="Resources\Fonts\*.ttf" />
+    <MauiAsset Include="Resources\Fonts\MaterialSymbols-LICENSE.txt" LogicalName="MaterialSymbols-LICENSE.txt" />
+    <MauiAsset Include="Resources\Fonts\RobotoSerif-OFL.txt" LogicalName="RobotoSerif-OFL.txt" />
     <AssemblyMetadata Include="TheaterLogApiUrl" Value="$(TheaterLogApiUrl)" />
+    <AssemblyMetadata Include="TheaterLogDemoMode" Value="$(TheaterLogDemoMode)" />
     <ProjectReference Include="..\TheaterLog.Client\TheaterLog.Client.csproj" />
-    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.60" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.5" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.12" />
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <PackageReference Include="Microsoft.Maui.DevFlow.Agent" Version="0.1.0-preview.12.26421.1" />

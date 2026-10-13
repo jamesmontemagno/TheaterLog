@@ -1,9 +1,13 @@
 using System.Text.Json;
 using TheaterLog.Client;
 
-namespace TheaterLog.App;
+namespace TheaterLog.App.Services;
 
-internal sealed class IdentityVault : IIdentityVault
+/// <summary>
+/// Keeps the identity (credential and recovery code) in Android Keystore-backed SecureStorage. App backups are disabled
+/// in the manifest, so the credential never leaves the device.
+/// </summary>
+public sealed class IdentityVault : IIdentityVault
 {
     private const string Key = "theaterlog_identity";
 
@@ -16,4 +20,10 @@ internal sealed class IdentityVault : IIdentityVault
 
     public Task SaveAsync(IdentityResult identity) =>
         SecureStorage.Default.SetAsync(Key, JsonSerializer.Serialize(identity, ClientJson.Default.IdentityResult));
+
+    public Task ClearAsync()
+    {
+        SecureStorage.Default.Remove(Key);
+        return Task.CompletedTask;
+    }
 }

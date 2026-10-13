@@ -228,7 +228,8 @@ public sealed partial class ClientSession
                 await store.MarkUnavailableAsync(identityId, movieId);
                 continue;
             }
-            catch (Exception error) when (error is ApiException { Status: HttpStatusCode.TooManyRequests } || ApiClient.IsTransient(error))
+            catch (Exception error) when (!cancellation.IsCancellationRequested &&
+                (error is ApiException { Status: HttpStatusCode.TooManyRequests } || ApiClient.IsTransient(error)))
             {
                 break;
             }

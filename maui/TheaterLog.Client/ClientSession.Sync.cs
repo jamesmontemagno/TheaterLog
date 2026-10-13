@@ -104,6 +104,12 @@ public sealed partial class ClientSession
                 if (me.IdentityId != identityId)
                     throw new ApiException(HttpStatusCode.Unauthorized, "identity_changed", "The server returned a different identity.");
                 Guard(epoch);
+                if (pendingDeletionId == identityId)
+                {
+                    // The identity still authenticates, so the unconfirmed deletion never reached the server.
+                    await store.CancelDeletionAsync();
+                    pendingDeletionId = null;
+                }
                 await store.AdoptGroupAsync(identityId, me.Group);
                 Interlocked.Exchange(ref lastPullGeneration, -1);
                 await PullAsync(identityId, epoch, cancellation);
@@ -129,7 +135,8 @@ public sealed partial class ClientSession
             catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
             {
                 Interlocked.Exchange(ref lastPullGeneration, -1);
-                if (error is ApiException { Status: HttpStatusCode.Unauthorized }) await RevokeAsync();
+                // A rejected credential with a pending deletion completes that deletion; nothing is left to report.
+                if (error is ApiException { Status: HttpStatusCode.Unauthorized } && await RevokeAsync()) return;
                 sync = sync with
                 {
                     LastError = Describe(error),

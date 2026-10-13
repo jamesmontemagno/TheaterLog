@@ -165,4 +165,32 @@ public sealed class StoreTests
         Assert.Single(harness.State.Feed);
         Assert.Null(harness.State.Sync.FeedError);
     }
+
+    [Fact]
+    public async Task PlaceholderMovieIsNotCachedSoHydrationStillFetchesIt()
+    {
+        await using var harness = await Harness.CreateAsync();
+
+        await harness.Session.SaveViewingAsync(TestData.Visit(MoviePresentation.Placeholder(TestData.SecondFilm.Id)));
+
+        Assert.Contains(TestData.SecondFilm.Id, await harness.Session.Store.MoviesNeedingMetadataAsync(TestData.User.IdentityId));
+        await harness.Session.HydrateAsync();
+        Assert.Equal(TestData.SecondFilm.Title, harness.State.MovieOrPlaceholder(TestData.SecondFilm.Id).Title);
+    }
+
+    [Fact]
+    public async Task CancellingHydrationIsReportedToTheCaller()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.SaveViewingAsync(TestData.Visit());
+        harness.Clock.Advance(TimeSpan.FromDays(2));
+        using var cancellation = new CancellationTokenSource();
+        harness.Server.Intercept = request =>
+        {
+            if (request.Path.StartsWith("movies/", StringComparison.Ordinal)) cancellation.Cancel();
+            return null;
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness.Session.HydrateAsync(cancellation.Token));
+    }
 }

@@ -29,6 +29,8 @@ public static class MoviePresentation
 
     public static Movie Placeholder(int id) => new(id, "Movie unavailable", "", null, null, null);
 
+    public static bool IsPlaceholder(this Movie movie) => movie == Placeholder(movie.Id);
+
     private static string? ImageUrl(string? path, string size) => path is not null && path.StartsWith('/') &&
         !path.Contains("..") && !path.Contains('?') && !path.Contains('#') && !path.Contains('\\')
         ? $"https://image.tmdb.org/t/p/{size}{path}" : null;

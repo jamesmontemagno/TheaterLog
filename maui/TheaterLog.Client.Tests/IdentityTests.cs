@@ -148,4 +148,108 @@ public sealed class IdentityTests
         Assert.Equal("group-new", harness.Server.Viewings[id].GroupId);
         await Assert.ThrowsAsync<ArgumentException>(() => harness.Session.CreateGroupAsync("", "Alex"));
     }
+
+    [Fact]
+    public async Task DeletingTheIdentityErasesTheCredentialAndLocalDiary()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.SaveViewingAsync(TestData.Visit());
+
+        await harness.Session.DeleteIdentityAsync();
+
+        Assert.Equal(AccountStatus.Onboarding, harness.State.Status);
+        Assert.Null(harness.Vault.Identity);
+        Assert.False(await harness.Session.Store.HasDataAsync(TestData.User.IdentityId));
+        Assert.Equal(new AccountRecord(null, null, false), await harness.Session.Store.LoadAccountAsync());
+    }
+
+    [Fact]
+    public async Task RejectedDeletionKeepsTheIdentity()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.CreateGroupAsync("Friday crew", "Alex");
+
+        var error = await Assert.ThrowsAsync<ApiException>(() => harness.Session.DeleteIdentityAsync());
+
+        Assert.Equal(HttpStatusCode.Conflict, error.Status);
+        Assert.Equal(AccountStatus.Active, harness.State.Status);
+        Assert.Equal(TestData.User, harness.Vault.Identity);
+        Assert.Null((await harness.Session.Store.LoadAccountAsync()).PendingDeletionId);
+    }
+
+    [Fact]
+    public async Task LostDeletionResponseFinishesOnTheNextRejectedCredential()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.SaveViewingAsync(TestData.Visit());
+        harness.Server.LoseResponse = r => r.Method == HttpMethod.Delete && r.Path == "me";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Session.DeleteIdentityAsync());
+
+        Assert.Equal(AccountStatus.Active, harness.State.Status);
+        Assert.Equal(TestData.User.IdentityId, (await harness.Session.Store.LoadAccountAsync()).PendingDeletionId);
+        harness.Server.LoseResponse = null;
+
+        await harness.Session.SyncAsync();
+
+        Assert.Equal(AccountStatus.Onboarding, harness.State.Status);
+        Assert.Null(harness.Vault.Identity);
+        Assert.False(await harness.Session.Store.HasDataAsync(TestData.User.IdentityId));
+        Assert.Null(harness.State.Sync.LastError);
+        Assert.Null((await harness.Session.Store.LoadAccountAsync()).PendingDeletionId);
+    }
+
+    [Fact]
+    public async Task RetryingALostDeletionFinishesLocally()
+    {
+        await using var harness = await Harness.CreateAsync();
+        harness.Server.LoseResponse = r => r.Method == HttpMethod.Delete && r.Path == "me";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Session.DeleteIdentityAsync());
+        harness.Server.LoseResponse = null;
+
+        await harness.Session.DeleteIdentityAsync();
+
+        Assert.Equal(AccountStatus.Onboarding, harness.State.Status);
+        Assert.Null(harness.Vault.Identity);
+    }
+
+    [Fact]
+    public async Task DeletionInterruptedAfterTheVaultWasClearedCompletesOnRestart()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.SaveViewingAsync(TestData.Visit());
+        harness.Session.Store.BeforeCommit = operation =>
+        {
+            if (operation == "delete-identity") throw new IOException("Process killed.");
+        };
+
+        await Assert.ThrowsAsync<StorageException>(() => harness.Session.DeleteIdentityAsync());
+        Assert.Null(harness.Vault.Identity);
+        harness.Session.Store.BeforeCommit = null;
+        await harness.RestartAsync();
+
+        Assert.Equal(AccountStatus.Onboarding, harness.State.Status);
+        Assert.False(await harness.Session.Store.HasDataAsync(TestData.User.IdentityId));
+        Assert.Empty(harness.State.OrphanedDiaries);
+        Assert.Equal(new AccountRecord(null, null, false), await harness.Session.Store.LoadAccountAsync());
+    }
+
+    [Fact]
+    public async Task UnconfirmedDeletionIsDroppedOnceTheIdentityAuthenticatesAgain()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var id = await harness.Session.SaveViewingAsync(TestData.Visit());
+        harness.Server.Offline = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Session.DeleteIdentityAsync());
+        harness.Server.Offline = false;
+
+        await harness.Session.SyncAsync();
+        Assert.Null((await harness.Session.Store.LoadAccountAsync()).PendingDeletionId);
+        harness.Server.ValidCredential = false;
+        await Assert.ThrowsAsync<ApiException>(() => harness.Session.SyncAsync());
+
+        Assert.Equal(AccountStatus.Revoked, harness.State.Status);
+        Assert.Equal(TestData.User, harness.Vault.Identity);
+        Assert.Equal(EntryStatus.Synced, harness.Entry(id).Status);
+    }
 }

@@ -167,7 +167,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         RenderCircle(state);
     }
 
-    private string StatsKey(SessionState state) => string.Join('|', movie.Id, DiaryMath.SharingSignature(state.Group), state.Sync.IsSyncing,
+    private string StatsKey(SessionState state) => string.Join('|', movie.Id, DiaryMath.SharingSignature(state.Group),
         state.Sync.LastSyncedAt, state.Status, state.IsDemo ? RuntimeHelpers.GetHashCode(state.Feed) + RuntimeHelpers.GetHashCode(state.Diary) : 0);
 
     private void ShowMovie()
@@ -264,8 +264,12 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
                     Ui.Secondary("circle average", TextRole.BodySmall).WithMargin(new Thickness(0, 0, 0, 12))
                 }
             };
-            foreach (var child in row.Children.OfType<View>()) child.VerticalOptions = LayoutOptions.End;
-            AutomationProperties.SetExcludedWithChildren(row, true);
+            foreach (var child in row.Children.OfType<View>())
+            {
+                child.VerticalOptions = LayoutOptions.End;
+                AutomationProperties.SetExcludedWithChildren(child, true);
+            }
+            AutomationProperties.SetIsInAccessibleTree(row, true);
             SemanticProperties.SetDescription(row, $"Circle average {value} out of 5 stars");
             circle.Add(row);
         }

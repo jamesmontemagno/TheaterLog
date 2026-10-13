@@ -131,6 +131,13 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
             return TestData.Error(HttpStatusCode.Unauthorized, "unauthorized", "Credential rejected.");
         if (method == HttpMethod.Get && route is ["me"])
             return TestData.Json(new Me(Identity.IdentityId, Group), ClientJson.Default.Me);
+        if (method == HttpMethod.Delete && route is ["me"])
+        {
+            if (Group?.OwnerId == Identity.IdentityId)
+                return TestData.Error(HttpStatusCode.Conflict, "conflict", "Transfer ownership or delete the group first.");
+            ValidCredential = false;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
         if (method == HttpMethod.Get && route is ["sync"])
         {
             var after = query.TryGetValue("cursor", out var cursor) ? int.Parse(cursor, CultureInfo.InvariantCulture) : 0;

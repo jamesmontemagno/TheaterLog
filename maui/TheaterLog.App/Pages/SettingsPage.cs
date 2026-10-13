@@ -23,6 +23,7 @@ public sealed class SettingsPage : AppPage
     {
         var signature = string.Join('|', state.Status, state.IdentityId, state.IsDemo, DiaryMath.SharingSignature(state.Group),
             state.Group?.JoinCode, state.Group?.OwnerId, state.Group?.Name, state.PendingCount, state.AttentionCount, state.Sync.IsSyncing,
+            state.Sync.IsOnline, state.Sync.LastSyncedAt,
             state.Diary.Count, string.Join(',', state.OrphanedDiaries.Select(o => $"{o.IdentityId}:{o.Visits}:{o.Pending}")));
         if (signature == shown) return;
         shown = signature;
@@ -174,7 +175,7 @@ public sealed class SettingsPage : AppPage
                 "Your credential and recovery code are kept in Android secure storage, protected by the device keystore, so you can review the code here. Save it in a password manager too: it is the only way back if this phone is lost.",
                 "Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.",
                 "Sync runs while the app is open and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.",
-                "Recovery replaces all private local data, including unsynced entries. A revoked credential does not erase your unsynced diary: export it before recovering."
+                "Recovering the same identity keeps this device’s diary and unsynced changes and syncs them afterwards. Recovering a different identity moves the current diary to “Other diaries on this device”, where it stays until you remove it. A revoked credential does not erase your unsynced diary."
             ];
         var stack = new VerticalStackLayout { Spacing = 12 };
         foreach (var paragraph in paragraphs) stack.Add(Ui.Secondary(paragraph, TextRole.BodyMedium));

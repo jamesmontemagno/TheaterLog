@@ -7,7 +7,7 @@ namespace TheaterLog.Client;
 /// <summary>A local persistence failure. Nothing was committed and published state is unchanged.</summary>
 public sealed class StorageException(string message, Exception? inner = null) : Exception(message, inner);
 
-public sealed record AccountRecord(string? ActiveIdentityId, string? PendingAdoptionId, bool Revoked);
+public sealed record AccountRecord(string? ActiveIdentityId, string? PendingAdoptionId, bool Revoked, string? PendingDeletionId = null);
 
 public sealed record IdentityScope(string IdentityId, Group? Group, string? SyncCursor, string? FeedCursor);
 
@@ -73,7 +73,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
     public Task<AccountRecord> LoadAccountAsync() => ReadAsync(db =>
     {
         var row = db.Find<AccountRow>(AccountRow.ActiveKey);
-        return new AccountRecord(row?.ActiveIdentityId, row?.PendingAdoptionId, row?.Revoked ?? false);
+        return new AccountRecord(row?.ActiveIdentityId, row?.PendingAdoptionId, row?.Revoked ?? false, row?.PendingDeletionId);
     });
 
     /// <summary>Records the identity being adopted before the secure vault is written, so either side can resume.</summary>
@@ -108,6 +108,24 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         db.InsertOrReplace(row);
     });
 
+    /// <summary>
+    /// Records that the user asked the server to delete this identity, before the request is sent. Until the outcome is
+    /// known, a later 401 or an interrupted cleanup finishes the local deletion instead of leaving a dead credential.
+    /// </summary>
+    public Task BeginDeletionAsync(string identityId) => WriteAsync("begin-deletion", db =>
+    {
+        var row = Account(db);
+        row.PendingDeletionId = identityId;
+        db.InsertOrReplace(row);
+    });
+
+    public Task CancelDeletionAsync() => WriteAsync("cancel-deletion", db =>
+    {
+        var row = Account(db);
+        row.PendingDeletionId = null;
+        db.InsertOrReplace(row);
+    });
+
     public Task<bool> HasDataAsync(string identityId) => ReadAsync(db =>
         db.Table<ViewingRow>().Where(r => r.IdentityId == identityId).Count() > 0 ||
         db.Table<OutboxRow>().Where(r => r.IdentityId == identityId).Count() > 0);
@@ -133,8 +151,9 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         {
             account.ActiveIdentityId = null;
             account.Revoked = false;
-            db.InsertOrReplace(account);
         }
+        if (account.PendingDeletionId == identityId) account.PendingDeletionId = null;
+        db.InsertOrReplace(account);
     });
 
     // ----- Snapshot -----
@@ -689,7 +708,8 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
 
     private static void CacheMovie(SQLiteConnection db, string identityId, Movie movie, long now)
     {
-        if (movie.Id <= 0) return;
+        // A placeholder carries no metadata; caching it as fresh would hide the movie from hydration.
+        if (movie.Id <= 0 || movie.IsPlaceholder()) return;
         var key = Key(identityId, movie.Id.ToString());
         var existing = db.Find<MovieRow>(key);
         var lifetime = (long)MetadataLifetime.TotalMilliseconds;
@@ -774,6 +794,7 @@ internal sealed class AccountRow
     public string? ActiveIdentityId { get; set; }
     public string? PendingAdoptionId { get; set; }
     public bool Revoked { get; set; }
+    public string? PendingDeletionId { get; set; }
 }
 
 [Table("identity_scope")]

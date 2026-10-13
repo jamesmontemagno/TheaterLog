@@ -110,8 +110,13 @@ public sealed class DiaryPage : DestinationPage
 
     private static View Stat(Label value, string caption)
     {
-        var card = Ui.Card(new VerticalStackLayout { Spacing = 2, Children = { value, Ui.Secondary(caption, TextRole.LabelLarge) } }, new Thickness(16, 14));
-        AutomationProperties.SetExcludedWithChildren(card, true);
+        var label = Ui.Secondary(caption, TextRole.LabelLarge);
+        var card = Ui.Card(new VerticalStackLayout { Spacing = 2, Children = { value, label } }, new Thickness(16, 14));
+        // The card is the single accessible element; its labels are announced through its description.
+        AutomationProperties.SetExcludedWithChildren(value, true);
+        AutomationProperties.SetExcludedWithChildren(label, true);
+        AutomationProperties.SetIsInAccessibleTree(card, true);
+        SemanticProperties.SetDescription(card, $"{value.Text} {caption}");
         value.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(Label.Text)) SemanticProperties.SetDescription(card, $"{value.Text} {caption}");

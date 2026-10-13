@@ -36,6 +36,7 @@ public sealed partial class ClientSession : IAsyncDisposable
     private IdentityResult? identity;
     private AccountStatus status = AccountStatus.Onboarding;
     private string? scopeIdentityId;
+    private string? pendingDeletionId;
     private SyncStatus sync = SyncStatus.Initial;
     private long generation;
     private SessionState state = SessionState.Empty;
@@ -94,6 +95,23 @@ public sealed partial class ClientSession : IAsyncDisposable
         {
             var account = await store.LoadAccountAsync();
             var saved = await LoadVaultAsync();
+            if (account.PendingDeletionId is { } deleting && (saved?.IdentityId != deleting || account.Revoked))
+            {
+                // Cleanup was interrupted after the credential was cleared, or the server rejected the credential after
+                // deletion was requested: finish removing the identity from this device.
+                if (saved?.IdentityId == deleting)
+                {
+                    try { await vault.ClearAsync(); }
+                    catch (Exception error) when (error is not StorageException)
+                    {
+                        throw new StorageException("TheaterLog could not finish deleting your identity. Nothing else was changed; try again.", error);
+                    }
+                    saved = null;
+                }
+                await store.DeleteIdentityDataAsync(deleting);
+                account = await store.LoadAccountAsync();
+            }
+            pendingDeletionId = account.PendingDeletionId;
             if (account.PendingAdoptionId is { } pending)
             {
                 if (saved?.IdentityId == pending) await store.CompleteAdoptionAsync(pending);
@@ -169,6 +187,12 @@ public sealed partial class ClientSession : IAsyncDisposable
                 throw new StorageException("TheaterLog could not save your credential securely. Nothing was changed.", error);
             }
             await store.CompleteAdoptionAsync(result.IdentityId);
+            if (pendingDeletionId is not null)
+            {
+                // An explicit sign-in supersedes an unconfirmed deletion; the earlier diary stays under "Other diaries".
+                await store.CancelDeletionAsync();
+                pendingDeletionId = null;
+            }
             Adopt(result, AccountStatus.Active);
             sync = SyncStatus.Initial with { IsOnline = sync.IsOnline };
         }
@@ -252,10 +276,44 @@ public sealed partial class ClientSession : IAsyncDisposable
         }
     }
 
-    private async Task RevokeAsync()
+    /// <summary>
+    /// Handles a rejected credential. When this identity has a pending deletion the rejection means the server already
+    /// deleted it, so the local deletion is finished instead. Returns true when the identity was deleted.
+    /// </summary>
+    private async Task<bool> RevokeAsync()
     {
+        if (identity is { } current && pendingDeletionId == current.IdentityId)
+        {
+            try
+            {
+                await FinalizeDeletionAsync(current.IdentityId);
+                return true;
+            }
+            catch (Exception)
+            {
+                /* The marker stays, so the next launch or 401 finishes the deletion. */
+            }
+        }
         status = AccountStatus.Revoked;
         try { await store.SetRevokedAsync(true); } catch (StorageException) { /* Re-detected on the next 401. */ }
+        return false;
+    }
+
+    /// <summary>
+    /// Idempotently removes a server-deleted identity from this device: the credential first, then its rows and the
+    /// deletion marker in one transaction, so an interruption is completed by the next <see cref="InitializeAsync"/>.
+    /// </summary>
+    private async Task FinalizeDeletionAsync(string identityId)
+    {
+        Interlocked.Increment(ref generation);
+        await vault.ClearAsync();
+        await store.DeleteIdentityDataAsync(identityId);
+        pendingDeletionId = null;
+        identity = null;
+        api.Credential = null;
+        scopeIdentityId = null;
+        status = AccountStatus.Onboarding;
+        sync = SyncStatus.Initial with { IsOnline = sync.IsOnline };
     }
 
     /// <summary>Republishes committed state. Serialized so a slower reload never replaces a newer snapshot.</summary>

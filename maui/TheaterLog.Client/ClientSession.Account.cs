@@ -70,7 +70,8 @@ public sealed partial class ClientSession
 
     /// <summary>
     /// Deletes the identity on the server, then the credential and this identity's local data. The server rejects the
-    /// request while the identity still owns a circle.
+    /// request while the identity still owns a circle. The intent is persisted first: if the response is lost, a retry,
+    /// the next rejected credential or the next launch finishes the local deletion.
     /// </summary>
     public async Task DeleteIdentityAsync(CancellationToken cancellation = default)
     {
@@ -79,15 +80,31 @@ public sealed partial class ClientSession
         await operation.WaitAsync(cancellation);
         try
         {
-            await api.DeleteAsync("me", cancellation);
             Interlocked.Increment(ref generation);
-            await vault.ClearAsync();
-            await store.DeleteIdentityDataAsync(identityId);
-            identity = null;
-            api.Credential = null;
-            scopeIdentityId = null;
-            status = AccountStatus.Onboarding;
-            sync = SyncStatus.Initial with { IsOnline = sync.IsOnline };
+            await store.BeginDeletionAsync(identityId);
+            pendingDeletionId = identityId;
+            try
+            {
+                await api.DeleteAsync("me", cancellation);
+            }
+            catch (ApiException error) when (error.Status == HttpStatusCode.Unauthorized)
+            {
+                // An earlier attempt reached the server; the credential no longer exists.
+            }
+            catch (ApiException error) when (!ApiClient.IsTransient(error))
+            {
+                // A definitive rejection (such as owning a circle): nothing was deleted.
+                await store.CancelDeletionAsync();
+                pendingDeletionId = null;
+                throw;
+            }
+            catch (Exception error) when (ApiClient.IsTransient(error) && !cancellation.IsCancellationRequested)
+            {
+                throw new InvalidOperationException(
+                    "TheaterLog couldn't confirm the deletion. Try again when you're online; if the server already deleted your identity, this device finishes automatically.",
+                    error);
+            }
+            await FinalizeDeletionAsync(identityId);
         }
         finally
         {

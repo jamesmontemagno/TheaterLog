@@ -66,7 +66,10 @@ public sealed class WelcomePage : AppPage
     }, start, "Creating your diary…");
 }
 
-/// <summary>Restores an identity from a recovery code. Replaces all local state, so it asks for explicit confirmation.</summary>
+/// <summary>
+/// Restores an identity from a recovery code. The recovery code is rotated and a different identity moves the current
+/// diary aside, so it asks for explicit confirmation.
+/// </summary>
 public sealed class RecoverPage : AppPage
 {
     private readonly AppNavigator navigator;
@@ -99,7 +102,7 @@ public sealed class RecoverPage : AppPage
 
         submit = Ui.Button("Recover identity", ButtonKind.Filled, Icons.Restart, async (_, _) => await Recover());
         submit.AutomationId = "SubmitRecovery";
-        export = Ui.ActionItem("Export local diary first", "Share a JSON copy before it is replaced", Icons.Download,
+        export = Ui.ActionItem("Export local diary first", "Share a JSON copy of this device’s diary", Icons.Download,
             async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export())));
         code.TextChanged += (_, _) => Update();
         confirmed.Toggled += (_, _) => Update();
@@ -118,9 +121,9 @@ public sealed class RecoverPage : AppPage
                         Spacing = 12,
                         Children =
                         {
-                            Ui.Text("Recovery replaces every local diary entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost. The old recovery code stops working.", TextRole.BodyMedium),
+                            Ui.Text("Recovering this diary’s identity keeps its visits and unsynced changes on this device and syncs them afterwards. Recovering a different identity moves the current diary to “Other diaries on this device”, where it stays private until you remove it. Recovery issues a new recovery code; the old one stops working.", TextRole.BodyMedium),
                             export.WithMargin(new Thickness(-16, 0)),
-                            SwitchRow("I understand and saved any unsynced work", confirmed)
+                            SwitchRow("I understand my old recovery code will stop working", confirmed)
                         }
                     }),
                     submit

@@ -99,7 +99,11 @@ jobs:
           echo "KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
 
       - name: Install Android MAUI workload
-        run: dotnet workload install maui-android --skip-manifest-update
+        # Skipping the manifest update leaves the SDK's baseline Android workload,
+        # which does not match the current runtime and fails Release restore on Linux.
+        run: |
+          dotnet workload install maui-android
+          dotnet workload --version
       - name: Install Android SDK dependencies
         run: >-
           dotnet build "$PROJECT"

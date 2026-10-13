@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Generate TheaterLog App Store screenshot compositions and original brand art."""
+"""Generate TheaterLog App Store and Google Play screenshot compositions and original brand art."""
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 ROOT = Path(__file__).resolve().parent
-SOURCES = ROOT / "source-captures"
-OUT = ROOT
+OUT = ROOT / "ios"
+SOURCES = OUT / "source-captures"
+ANDROID = ROOT / "android"
+ANDROID_SOURCES = ANDROID / "source-captures"
+APP_ICON = ROOT.parent / "ios" / "App" / "Assets.xcassets" / "AppIcon.appiconset" / "AppIcon.png"
 
 GOLD = (255, 194, 92)
 INK = (7, 9, 15)
@@ -39,6 +42,21 @@ SCREENS = [
      "The next movie night starts here.",
      "Discover something great to watch together."),
 ]
+
+
+# Android captures paired with SCREENS by position; titles break into two lines so every Play screenshot lines up.
+ANDROID_SCREENS = [
+    ("phone-circle", "Your movie nights,\nmade memorable."),
+    ("phone-movie-detail", "See what your\nfriends loved."),
+    ("phone-log-form", "Make every viewing\na memory."),
+    ("phone-diary", "A diary of every\nmovie night."),
+    ("phone-discover", "The next movie night\nstarts here."),
+]
+PLAY_PHONE = (1080, 1920)
+ANDROID_STATUS_BAR = 142
+DEMO_BANNER = (60, 47, 27)
+DEMO_BANNER_HEIGHT = 110
+NAV_BAR = (24, 26, 34)
 
 
 def font(path: str, size: int) -> ImageFont.FreeTypeFont:
@@ -109,14 +127,15 @@ def draw_wrapped(draw: ImageDraw.ImageDraw, text: str, xy: tuple[int, int],
     return y
 
 
-def draw_ticket(draw: ImageDraw.ImageDraw, x: int, y: int, size: int) -> None:
+def draw_ticket(draw: ImageDraw.ImageDraw, x: int, y: int, size: int,
+                notch: tuple[int, ...] = INK, color: tuple[int, int, int] = GOLD) -> None:
     radius = size * 0.16
     draw.rounded_rectangle((x, y, x + size, y + size * 0.66),
-                           radius=radius, fill=GOLD)
+                           radius=radius, fill=color)
     draw.ellipse((x - size * 0.055, y + size * 0.22,
-                  x + size * 0.12, y + size * 0.39), fill=INK)
+                  x + size * 0.12, y + size * 0.39), fill=notch)
     draw.ellipse((x + size * 0.88, y + size * 0.22,
-                  x + size * 1.055, y + size * 0.39), fill=INK)
+                  x + size * 1.055, y + size * 0.39), fill=notch)
     draw.line((x + size * 0.5, y + size * 0.12,
                x + size * 0.5, y + size * 0.54),
               fill=(132, 87, 39), width=max(2, size // 35))
@@ -302,7 +321,141 @@ def generate_brand_assets() -> None:
         save_png(marketing_art(size), OUT / filename)
 
 
+def close_to(color: tuple[int, int, int], target: tuple[int, int, int], tolerance: int) -> bool:
+    return all(abs(a - b) <= tolerance for a, b in zip(color, target))
+
+
+def load_android_capture(stem: str) -> Image.Image:
+    """Drop the status bar and the demo-mode banner so every capture shares one height."""
+    source = Image.open(ANDROID_SOURCES / f"{stem}.png").convert("RGB")
+    width, height = source.size
+    edges = (8, width - 9)
+    banner = [y for y in range(ANDROID_STATUS_BAR, height // 3)
+              if all(close_to(source.getpixel((x, y)), DEMO_BANNER, 10) for x in edges)]
+    if banner:
+        cut = (banner[0], banner[-1] + 1)
+    else:
+        # Screens without the banner (movie detail) give up the same height just above the navigation bar.
+        nav_top = next(y for y in range(height // 2, height)
+                       if all(close_to(source.getpixel((x, y)), NAV_BAR, 2) for x in edges))
+        cut = (nav_top - DEMO_BANNER_HEIGHT, nav_top)
+    if cut[1] - cut[0] != DEMO_BANNER_HEIGHT or cut[0] < ANDROID_STATUS_BAR:
+        raise ValueError(f"{stem}: unexpected demo banner rows {cut}")
+    clean = Image.new("RGB", (width, height - ANDROID_STATUS_BAR - DEMO_BANNER_HEIGHT))
+    clean.paste(source.crop((0, ANDROID_STATUS_BAR, width, cut[0])), (0, 0))
+    clean.paste(source.crop((0, cut[1], width, height)), (0, cut[0] - ANDROID_STATUS_BAR))
+    return clean
+
+
+def play_composition(stem: str, title: str, subtitle: str) -> Image.Image:
+    width, height = PLAY_PHONE
+    canvas = gradient(PLAY_PHONE).convert("RGBA")
+    add_glow(canvas, (round(width * 0.84), round(height * 0.52)),
+             round(width * 0.5), (106, 60, 24), 43)
+    draw = ImageDraw.Draw(canvas)
+
+    left = 76
+    copy_width = width - 2 * left
+    draw_ticket(draw, left, 76, 38)
+    draw.text((left + 54, 73), "THEATERLOG", font=font(ARIAL_BOLD, 22), fill=GOLD)
+    draw.text((left, 128), "THE GOOD STUFF, TOGETHER", font=font(ARIAL_BOLD, 17), fill=GOLD)
+    after_title = draw_wrapped(draw, title, (left, 164), font(GEORGIA_BOLD, 64),
+                               WHITE, copy_width, 76)
+    copy_bottom = draw_wrapped(draw, subtitle, (left, after_title + 10), font(ARIAL, 27),
+                               MUTED, copy_width, 36)
+
+    frame_top, frame_bottom, corner, inset = 456, height - 52, 40, 12
+    if copy_bottom > frame_top - 40:
+        raise ValueError(f"{stem}: copy runs into the screenshot")
+    capture = load_android_capture(stem)
+    frame_height = frame_bottom - frame_top
+    frame_width = round(capture.width * frame_height / capture.height)
+    frame_x = (width - frame_width) // 2
+    draw.rounded_rectangle((frame_x - inset, frame_top - inset,
+                            frame_x + frame_width + inset, frame_bottom + inset),
+                           radius=corner + inset, fill=(3, 4, 8, 255),
+                           outline=(71, 61, 47, 255), width=2)
+    screenshot = capture.resize((frame_width, frame_height), Image.Resampling.LANCZOS)
+    mask = Image.new("L", screenshot.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, frame_width - 1, frame_height - 1),
+                                           radius=corner, fill=255)
+    canvas.paste(screenshot.convert("RGBA"), (frame_x, frame_top), mask)
+    return canvas.convert("RGB")
+
+
+def ticket_tile(size: int, angle: float = 0, color: tuple[int, int, int] = GOLD) -> Image.Image:
+    """A ticket on a transparent tile, so its notches show the background behind it."""
+    tile = Image.new("RGBA", (size + 30, round(size * 0.86)), (0, 0, 0, 0))
+    draw_ticket(ImageDraw.Draw(tile), 12, 12, size, notch=(0, 0, 0, 0), color=color)
+    return tile.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False)
+
+
+def paste_with_shadow(canvas: Image.Image, tile: Image.Image, xy: tuple[int, int]) -> None:
+    shadow = Image.new("RGBA", tile.size, (12, 6, 24, 0))
+    shadow.putalpha(tile.getchannel("A").point(lambda a: a * 150 // 255).filter(ImageFilter.GaussianBlur(7)))
+    canvas.alpha_composite(shadow, (xy[0] + 5, xy[1] + 8))
+    canvas.alpha_composite(tile, xy)
+
+
+def feature_graphic() -> Image.Image:
+    width, height = size = (1024, 500)
+    # Play recommends against near-black feature graphics, so this leans into the indigo placeholder tone.
+    canvas = gradient(size, (52, 44, 110), (20, 16, 44)).convert("RGBA")
+    add_glow(canvas, (round(width * 0.8), round(height * 0.5)), 420, (196, 110, 36), 92)
+
+    light = Image.new("RGBA", size, (0, 0, 0, 0))
+    light_draw = ImageDraw.Draw(light)
+    light_draw.polygon([(600, 0), (760, 0), (930, height), (690, height)], fill=(255, 196, 92, 18))
+    light_draw.ellipse((650, 96, 950, 404), outline=(255, 194, 92, 56), width=2)
+    light_draw.ellipse((700, 146, 900, 354), outline=(255, 194, 92, 38), width=2)
+    canvas = Image.alpha_composite(canvas, light)
+
+    shades = ((206, 140, 58), (232, 166, 72), GOLD)
+    for i, (angle, shade) in enumerate(zip((-15, -3, 10), shades)):
+        paste_with_shadow(canvas, ticket_tile(104, angle, shade), (712 + i * 34, 184 + i * 14))
+
+    left = 76
+    canvas.alpha_composite(ticket_tile(44), (left - 12, 80))
+    draw = ImageDraw.Draw(canvas)
+    draw.text((left + 62, 90), "THEATERLOG", font=font(ARIAL_BOLD, 27), fill=GOLD)
+    draw.text((left, 166), "The good stuff,", font=font(GEORGIA_BOLD, 64), fill=WHITE)
+    draw.text((left, 240), "together.", font=font(GEORGIA_BOLD, 64), fill=WHITE)
+    draw.text((left, 344), "A private movie diary for your circle.",
+              font=font(ARIAL, 25), fill=(222, 216, 236))
+    return canvas.convert("RGB")
+
+
+def generate_play_assets() -> None:
+    out = ANDROID / "play-store"
+    screens: list[Image.Image] = []
+    assert len(SCREENS) == len(ANDROID_SCREENS)
+    for (slug, _, _, _, subtitle), (stem, title) in zip(SCREENS, ANDROID_SCREENS):
+        image = play_composition(stem, title, subtitle)
+        save_png(image, out / "phone" / f"{slug}.png")
+        screens.append(image)
+    graphic = feature_graphic()
+    save_png(graphic, out / "feature-graphic-1024x500.png")
+    icon = Image.open(APP_ICON).convert("RGBA").resize((512, 512), Image.Resampling.LANCZOS)
+    save_png(icon, out / "icon-512.png")
+
+    cell_width, gap = 300, 20
+    thumb_height = round(cell_width * PLAY_PHONE[1] / PLAY_PHONE[0])
+    sheet_width = len(screens) * (cell_width + gap) + gap
+    feature_width = sheet_width - 3 * gap - 220
+    feature_height = round(feature_width * graphic.height / graphic.width)
+    sheet = Image.new("RGB", (sheet_width, thumb_height + feature_height + 3 * gap), "#10121b")
+    for index, image in enumerate(screens):
+        sheet.paste(image.resize((cell_width, thumb_height), Image.Resampling.LANCZOS),
+                    (gap + index * (cell_width + gap), gap))
+    row_y = thumb_height + 2 * gap
+    sheet.paste(graphic.resize((feature_width, feature_height), Image.Resampling.LANCZOS), (gap, row_y))
+    sheet.paste(icon.resize((220, 220), Image.Resampling.LANCZOS).convert("RGB"),
+                (sheet_width - gap - 220, row_y))
+    sheet.save(ANDROID / "play-store-preview.jpg", format="JPEG", quality=91, optimize=True)
+
+
 if __name__ == "__main__":
     generate_screens()
     generate_brand_assets()
-    print("Generated App Store screenshots, product-page headers, and search art.")
+    generate_play_assets()
+    print("Generated App Store and Google Play screenshots, headers, search art, and the feature graphic.")

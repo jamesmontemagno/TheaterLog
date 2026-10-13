@@ -1,0 +1,214 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+
+namespace TheaterLog.Client;
+
+/// <summary>
+/// An in-process stand-in for the TheaterLog API used by demo mode. It serves <see cref="DemoCatalog"/> data, keeps
+/// edits in memory and never touches the network, so the real outbox, sync, feed and statistics paths run unchanged.
+/// Identity and circle administration is refused, matching the iOS demo.
+/// </summary>
+public sealed class DemoBackend : HttpMessageHandler
+{
+    public const string Endpoint = "https://demo.theaterlog.app/api/v1";
+    public const string AdministrationMessage = "Group and identity changes are unavailable in demo mode.";
+
+    private readonly TimeProvider clock;
+    private readonly Lock gate = new();
+    private readonly Dictionary<string, Viewing> viewings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Viewing> mutations = new(StringComparer.Ordinal);
+    private readonly List<Viewing> events = [];
+    private IReadOnlyList<FeedItem> friends = [];
+
+    public DemoBackend(TimeProvider? clock = null)
+    {
+        this.clock = clock ?? TimeProvider.System;
+        Reset();
+    }
+
+    public static IdentityResult Identity { get; } = new(DemoCatalog.IdentityId, "demo-credential", "DEMO-ONLY-RECOVERY");
+
+    /// <summary>Restores the original sample diary and circle activity.</summary>
+    public void Reset()
+    {
+        lock (gate)
+        {
+            var now = clock.GetUtcNow();
+            viewings.Clear();
+            mutations.Clear();
+            events.Clear();
+            foreach (var viewing in DemoCatalog.Viewings(now))
+            {
+                viewings[viewing.Id] = viewing;
+                events.Add(viewing);
+            }
+            friends = DemoCatalog.FriendFeed(now);
+        }
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        var uri = request.RequestUri!;
+        var path = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(2)
+            .Select(Uri.UnescapeDataString).ToArray();
+        var query = Query(uri.Query);
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+        try
+        {
+            lock (gate) return Dispatch(request.Method, path, query, body);
+        }
+        catch (DemoError error)
+        {
+            return Response(error.Status, new ApiError(error.Code, error.Message), ClientJson.Default.ApiError);
+        }
+        catch (JsonException)
+        {
+            return Response(HttpStatusCode.BadRequest, new ApiError("bad_request", "The request body is invalid."), ClientJson.Default.ApiError);
+        }
+    }
+
+    private HttpResponseMessage Dispatch(HttpMethod method, string[] path, Dictionary<string, string> query, string body)
+    {
+        var get = method == HttpMethod.Get;
+        if (get && path is ["me"]) return Ok(new Me(DemoCatalog.IdentityId, DemoCatalog.Group), ClientJson.Default.Me);
+        if (get && path is ["sync"]) return Ok(Sync(query), ClientJson.Default.SyncPage);
+        if (get && path is ["movies", "search"])
+            return Ok(DemoCatalog.Search(query.GetValueOrDefault("q", ""), Number(query, "page", 1)), ClientJson.Default.MoviePage);
+        if (get && path is ["movies", "upcoming"])
+            return Ok(DemoCatalog.Search("", Number(query, "page", 1)), ClientJson.Default.MoviePage);
+        if (get && path is ["movies", var movieId])
+        {
+            var id = int.TryParse(movieId, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
+            var movie = DemoCatalog.Movies.FirstOrDefault(m => m.Id == id)
+                ?? throw new DemoError(HttpStatusCode.NotFound, "not_found", "This movie is not in the demo catalog.");
+            return Ok(movie with { Genres = movie.Genres ?? [] }, ClientJson.Default.Movie);
+        }
+        if (get && path is ["groups", var groupId])
+        {
+            RequireGroup(groupId);
+            return Ok(DemoCatalog.Group, ClientJson.Default.Group);
+        }
+        if (get && path is ["groups", var feedGroup, "feed"])
+        {
+            RequireGroup(feedGroup);
+            return Ok(Feed(query), ClientJson.Default.FeedPage);
+        }
+        if (get && path is ["groups", var statsGroup, "movies", var statsMovie, "stats"])
+        {
+            RequireGroup(statsGroup);
+            var id = int.TryParse(statsMovie, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
+            return Ok(DemoCatalog.Stats(id, AllFeed()), ClientJson.Default.MovieStats);
+        }
+        if (method == HttpMethod.Put && path is ["viewings", var putId])
+            return Ok(Put(putId, JsonSerializer.Deserialize(body, ClientJson.Default.PutViewing)!), ClientJson.Default.Viewing);
+        if (method == HttpMethod.Delete && path is ["viewings", var deleteId])
+            return Ok(Delete(deleteId, JsonSerializer.Deserialize(body, ClientJson.Default.DeleteViewing)!), ClientJson.Default.Viewing);
+        if (path is ["identity", ..] or ["me"] or ["groups", ..])
+            throw new DemoError(HttpStatusCode.Forbidden, "demo_mode", AdministrationMessage);
+        throw new DemoError(HttpStatusCode.NotFound, "not_found", "The requested resource was not found.");
+    }
+
+    private SyncPage Sync(Dictionary<string, string> query)
+    {
+        var after = query.TryGetValue("cursor", out var cursor) && long.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed : 0;
+        var limit = Math.Clamp(Number(query, "limit", 50), 1, 100);
+        if (after > events.Count) throw new DemoError(HttpStatusCode.BadRequest, "bad_request", "Cursor is ahead of this diary.");
+        var page = events.Skip((int)after).Take(limit).ToList();
+        var next = after + page.Count;
+        return new SyncPage(page, next.ToString(CultureInfo.InvariantCulture), next < events.Count);
+    }
+
+    private Viewing Put(string id, PutViewing write)
+    {
+        if (mutations.TryGetValue(write.MutationId, out var replay)) return replay;
+        if (write.GroupId is not null && (write.GroupId != DemoCatalog.Group.Id || write.MembershipId != DemoCatalog.Group.MembershipId))
+            throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed. Save this visit privately or share it again.");
+        viewings.TryGetValue(id, out var existing);
+        if (existing?.Deleted == true)
+            throw new DemoError(HttpStatusCode.Conflict, "conflict", "This visit was deleted on another device.");
+        if (existing is not null && write.ExpectedVersion != existing.Version)
+            throw new DemoError(HttpStatusCode.Conflict, "conflict", "This visit changed on another device.");
+        if (existing is null && write.ExpectedVersion is not null)
+            throw new DemoError(HttpStatusCode.Conflict, "conflict", "This visit is no longer available.");
+        var saved = new Viewing(id, write.MovieId, write.SeenDate, write.RatingHalfStars, write.Reaction, write.Review,
+            write.Location, write.GroupId, write.MembershipId, NewVersion(), clock.GetUtcNow(), false);
+        return Commit(saved, write.MutationId);
+    }
+
+    private Viewing Delete(string id, DeleteViewing input)
+    {
+        if (mutations.TryGetValue(input.MutationId, out var replay)) return replay;
+        if (!viewings.TryGetValue(id, out var existing))
+            throw new DemoError(HttpStatusCode.NotFound, "not_found", "This visit was not found.");
+        if (existing.Deleted || existing.Version != input.ExpectedVersion)
+            throw new DemoError(HttpStatusCode.Conflict, "conflict", "This visit changed on another device.");
+        var tombstone = existing with
+        {
+            RatingHalfStars = null, Reaction = null, Review = null, Location = null, GroupId = null, MembershipId = null,
+            Version = NewVersion(), UpdatedAt = clock.GetUtcNow(), Deleted = true
+        };
+        return Commit(tombstone, input.MutationId);
+    }
+
+    private Viewing Commit(Viewing viewing, string mutationId)
+    {
+        viewings[viewing.Id] = viewing;
+        mutations[mutationId] = viewing;
+        events.Add(viewing);
+        return viewing;
+    }
+
+    private Page<FeedItem> Feed(Dictionary<string, string> query)
+    {
+        var offset = query.TryGetValue("cursor", out var cursor) && int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed : 0;
+        var limit = Math.Clamp(Number(query, "limit", 30), 1, 100);
+        var all = AllFeed();
+        var page = all.Skip(offset).Take(limit).ToList();
+        var next = offset + page.Count;
+        return new Page<FeedItem>(page, next < all.Count ? next.ToString(CultureInfo.InvariantCulture) : null);
+    }
+
+    private List<FeedItem> AllFeed() => viewings.Values
+        .Where(v => !v.Deleted && v.GroupId == DemoCatalog.Group.Id && v.MembershipId == DemoCatalog.Group.MembershipId)
+        .Select(v => DemoCatalog.FeedItem(v, DemoCatalog.Movies.FirstOrDefault(m => m.Id == v.MovieId) ?? MoviePresentation.Placeholder(v.MovieId)))
+        .Concat(friends)
+        .OrderByDescending(f => f.UpdatedAt).ThenBy(f => f.Id, StringComparer.Ordinal)
+        .ToList();
+
+    private static void RequireGroup(string groupId)
+    {
+        if (groupId != DemoCatalog.Group.Id)
+            throw new DemoError(HttpStatusCode.Forbidden, "forbidden", "You are not a member of this circle.");
+    }
+
+    private static string NewVersion() => "demo-" + Guid.NewGuid().ToString("N");
+
+    private static int Number(Dictionary<string, string> query, string key, int fallback) =>
+        query.TryGetValue(key, out var text) && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            ? value : fallback;
+
+    private static Dictionary<string, string> Query(string query) => query.TrimStart('?')
+        .Split('&', StringSplitOptions.RemoveEmptyEntries)
+        .Select(part => part.Split('=', 2))
+        .ToDictionary(p => Uri.UnescapeDataString(p[0]), p => p.Length > 1 ? Uri.UnescapeDataString(p[1].Replace('+', ' ')) : "");
+
+    private static HttpResponseMessage Ok<T>(T value, JsonTypeInfo<T> type) => Response(HttpStatusCode.OK, value, type);
+
+    private static HttpResponseMessage Response<T>(HttpStatusCode status, T value, JsonTypeInfo<T> type) => new(status)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(value, type), Encoding.UTF8, "application/json")
+    };
+
+    private sealed class DemoError(HttpStatusCode status, string code, string message) : Exception(message)
+    {
+        public HttpStatusCode Status { get; } = status;
+        public string Code { get; } = code;
+    }
+}

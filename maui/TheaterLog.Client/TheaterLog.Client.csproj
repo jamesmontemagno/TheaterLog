@@ -5,6 +5,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="TheaterLog.Client.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\shared\TheaterLog.Contracts\TheaterLog.Contracts.csproj" />
     <PackageReference Include="sqlite-net-base" Version="1.9.172" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />

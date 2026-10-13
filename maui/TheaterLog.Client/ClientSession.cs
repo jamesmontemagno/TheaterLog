@@ -1,205 +1,337 @@
+using System.Net;
+using System.Text.Json;
+
 namespace TheaterLog.Client;
 
 public interface IIdentityVault
 {
     Task<IdentityResult?> LoadAsync();
     Task SaveAsync(IdentityResult identity);
+    Task ClearAsync();
 }
 
-public interface IStateStore
+/// <summary>A process-lifetime vault for demo mode and tests. Nothing is persisted.</summary>
+public sealed class MemoryVault(IdentityResult? identity = null) : IIdentityVault
 {
-    Task<ClientState?> LoadAsync();
-    Task SaveAsync(ClientState state);
+    public IdentityResult? Identity { get; private set; } = identity;
+    public Task<IdentityResult?> LoadAsync() => Task.FromResult(Identity);
+    public Task SaveAsync(IdentityResult identity) { Identity = identity; return Task.CompletedTask; }
+    public Task ClearAsync() { Identity = null; return Task.CompletedTask; }
 }
 
-public sealed class ClientSession(ApiClient api, IIdentityVault vault, IStateStore store)
+/// <summary>
+/// The app-scoped diary session. Local SQLite is the source of truth: every user change commits locally first, then a
+/// coalesced background sync drains the outbox. <see cref="State"/> is an immutable snapshot republished after every commit.
+/// </summary>
+public sealed partial class ClientSession : IAsyncDisposable
 {
-    private const int MovieMetadataBatchLimit = 8;
+    private readonly ApiClient api;
+    private readonly IIdentityVault vault;
+    private readonly LocalStore store;
+    private readonly TimeProvider clock;
+    private readonly DemoBackend? demo;
+    private readonly SemaphoreSlim operation = new(1, 1);
+    private readonly SemaphoreSlim publishing = new(1, 1);
+    private readonly CancellationTokenSource lifetime = new();
+    private IdentityResult? identity;
+    private AccountStatus status = AccountStatus.Onboarding;
+    private string? scopeIdentityId;
+    private SyncStatus sync = SyncStatus.Initial;
+    private long generation;
+    private SessionState state = SessionState.Empty;
 
-    public IdentityResult? Identity { get; private set; }
-    public ClientState State { get; private set; } = new();
-    public List<FeedItem> Feed { get; private set; } = [];
-    public string? FeedCursor { get; private set; }
+    public ClientSession(ApiClient api, IIdentityVault vault, LocalStore store, TimeProvider? clock = null)
+        : this(api, vault, store, clock, null) { }
 
+    private ClientSession(ApiClient api, IIdentityVault vault, LocalStore store, TimeProvider? clock, DemoBackend? demo)
+    {
+        this.api = api;
+        this.vault = vault;
+        this.store = store;
+        this.clock = clock ?? TimeProvider.System;
+        this.demo = demo;
+    }
+
+    /// <summary>
+    /// Creates an isolated demo session: an in-memory database, an in-memory credential and the in-process
+    /// <see cref="DemoBackend"/>. The real diary, secure storage and network are never touched; data resets on launch.
+    /// </summary>
+    public static async Task<ClientSession> CreateDemoAsync(TimeProvider? clock = null, bool automaticSync = true)
+    {
+        var backend = new DemoBackend(clock);
+        var api = new ApiClient(new HttpClient(backend), DemoBackend.Endpoint, clock, movieBucketLimit: 600);
+        var session = new ClientSession(api, new MemoryVault(DemoBackend.Identity), new LocalStore(":memory:", clock), clock, backend)
+        {
+            AutomaticSync = automaticSync
+        };
+        await session.InitializeAsync();
+        await session.SyncAsync();
+        return session;
+    }
+
+    public event EventHandler<SessionState>? StateChanged;
+
+    public SessionState State => Volatile.Read(ref state);
+
+    public bool IsDemo => demo is not null;
+
+    /// <summary>The adopted credential, including the recovery code the user may reveal in Settings.</summary>
+    public IdentityResult? Identity => identity;
+
+    /// <summary>When false, callers drive <see cref="SyncAsync"/> explicitly (tests).</summary>
+    public bool AutomaticSync { get; set; } = true;
+
+    public LocalStore Store => store;
+
+    /// <summary>
+    /// Restores the account: finishes or cancels an interrupted adoption, switches to the vault identity (other
+    /// identities' rows stay quarantined) and never erases a diary whose credential is missing.
+    /// </summary>
     public async Task InitializeAsync()
     {
-        Identity = await vault.LoadAsync();
-        api.Credential = Identity?.Credential;
-        var cached = await store.LoadAsync();
-        State = Identity is not null && cached?.IdentityId == Identity.IdentityId
-            ? cached : new ClientState { IdentityId = Identity?.IdentityId };
-        await store.SaveAsync(State);
-    }
-
-    public async Task AuthenticateAsync(string? recoveryCode = null)
-    {
-        if (Identity is not null) throw new InvalidOperationException("An identity is already active.");
-        var identity = recoveryCode is null
-            ? await api.PostAsync("identity", new EmptyRequest(), ClientJson.Default.EmptyRequest, ClientJson.Default.IdentityResult)
-            : await api.PostAsync("identity/recover", new RecoverInput(recoveryCode.Trim()),
-                ClientJson.Default.RecoverInput, ClientJson.Default.IdentityResult);
-        // Commit all secrets together before adopting any private data.
-        await vault.SaveAsync(identity);
-        Identity = identity;
-        api.Credential = identity.Credential;
-        State = new ClientState { IdentityId = identity.IdentityId };
-        Feed = [];
-        FeedCursor = null;
-        await store.SaveAsync(State);
-    }
-
-    public async Task RefreshAsync()
-    {
-        RequireIdentity();
-        Feed = [];
-        FeedCursor = null;
-        var me = await api.GetAsync("me", ClientJson.Default.Me);
-        if (me.IdentityId != Identity!.IdentityId)
-            throw new InvalidDataException("The server returned a different identity.");
-        State.Group = me.Group;
-        await store.SaveAsync(State);
-        var cursor = State.SyncCursor;
-        SyncPage page;
-        do
+        await operation.WaitAsync();
+        try
         {
-            var path = "sync?limit=100";
-            if (cursor is not null) path += $"&cursor={Uri.EscapeDataString(cursor)}";
-            page = await api.GetAsync(path, ClientJson.Default.SyncPage);
-            var diary = State.Diary.ToDictionary(viewing => viewing.Id);
-            foreach (var viewing in page.Items)
+            var account = await store.LoadAccountAsync();
+            var saved = await LoadVaultAsync();
+            if (account.PendingAdoptionId is { } pending)
             {
-                if (viewing.Deleted) diary.Remove(viewing.Id);
-                else diary[viewing.Id] = viewing;
+                if (saved?.IdentityId == pending) await store.CompleteAdoptionAsync(pending);
+                else await store.CancelAdoptionAsync();
+                account = await store.LoadAccountAsync();
             }
-            State.Diary = diary.Values.ToList();
-            State.SyncCursor = cursor = page.NextCursor;
-            await store.SaveAsync(State);
-        } while (page.HasMore);
-        await RefreshFeedAsync();
-    }
-
-    public async Task RefreshFeedAsync()
-    {
-        Feed = [];
-        FeedCursor = null;
-        if (State.Group is null) return;
-        var page = await api.GetAsync($"groups/{Uri.EscapeDataString(State.Group.Id)}/feed?limit=30",
-            ClientJson.Default.FeedPage);
-        Feed = page.Items.ToList();
-        FeedCursor = page.NextCursor;
-    }
-
-    public async Task LoadMoreFeedAsync()
-    {
-        if (FeedCursor is null || State.Group is null) return;
-        var page = await api.GetAsync($"groups/{Uri.EscapeDataString(State.Group.Id)}/feed?limit=30&cursor={Uri.EscapeDataString(FeedCursor)}",
-            ClientJson.Default.FeedPage);
-        Feed = Feed.Concat(page.Items).DistinctBy(v => v.Id).ToList();
-        FeedCursor = page.NextCursor;
-    }
-
-    public Task<MoviePage> SearchAsync(string query, int page = 1)
-    {
-        RequireIdentity();
-        if (string.IsNullOrWhiteSpace(query)) throw new ArgumentException("Enter a movie title.");
-        return api.GetAsync($"movies/search?q={Uri.EscapeDataString(query.Trim())}&page={page}", ClientJson.Default.MoviePage);
-    }
-
-    public async Task<Movie> MovieAsync(int id)
-    {
-        if (State.Movies.TryGetValue(id, out var cached)) return cached;
-        var movie = await api.GetAsync($"movies/{id}", ClientJson.Default.Movie);
-        State.Movies[id] = movie;
-        await store.SaveAsync(State);
-        return movie;
-    }
-
-    public async Task<IReadOnlyList<Movie>> LoadMovieMetadataAsync(IEnumerable<int> ids)
-    {
-        var missing = ids.Where(id => id > 0).Distinct()
-            .Where(id => !State.Movies.ContainsKey(id))
-            .Take(MovieMetadataBatchLimit)
-            .ToArray();
-        if (missing.Length == 0) return [];
-        var movies = await Task.WhenAll(missing.Select(id =>
-            api.GetAsync($"movies/{id}", ClientJson.Default.Movie)));
-        foreach (var movie in movies) State.Movies[movie.Id] = movie;
-        await store.SaveAsync(State);
-        return movies;
-    }
-
-    public async Task CreateGroupAsync(string name, string displayName)
-    {
-        RequireIdentity();
-        State.Group = await api.PostAsync("groups", new CreateGroupInput(name.Trim(), displayName.Trim()),
-            ClientJson.Default.CreateGroupInput, ClientJson.Default.Group);
-        await store.SaveAsync(State);
-        await RefreshFeedAsync();
-    }
-
-    public async Task JoinGroupAsync(string code, string displayName)
-    {
-        RequireIdentity();
-        State.Group = await api.PostAsync("groups/join", new JoinInput(code.Trim(), displayName.Trim()),
-            ClientJson.Default.JoinInput, ClientJson.Default.Group);
-        await store.SaveAsync(State);
-        await RefreshFeedAsync();
-    }
-
-    public async Task SaveViewingAsync(Movie movie, DateTimeOffset seenDate, int? rating, string? reaction,
-        string? review, string? location, bool share)
-    {
-        RequireIdentity();
-        if (State.Pending is not null)
-            throw new InvalidOperationException("Retry or discard the pending visit before recording another.");
-        if (movie.Id <= 0 || seenDate.Year < 1900 || seenDate > DateTimeOffset.UtcNow.AddDays(1))
-            throw new ArgumentException("Choose a valid movie and viewing date.");
-        if (rating is < 1 or > 10) throw new ArgumentException("Choose a rating between half a star and five stars.");
-        if (reaction is not (null or "amazing" or "liked" or "fine" or "disliked"))
-            throw new ArgumentException("Choose a valid reaction.");
-        if (review?.Length > 4000 || location?.Length > 160)
-            throw new ArgumentException("Reviews can contain 4,000 characters and venues 160 characters.");
-        if (share && State.Group is null) throw new InvalidOperationException("Join a circle before sharing.");
-        State.Pending = new PendingViewing(Guid.NewGuid().ToString(), new PutViewing(movie.Id, seenDate.ToUniversalTime(),
-            rating, reaction, Clean(review), Clean(location), share ? State.Group!.Id : null,
-            share ? State.Group!.MembershipId : null, null, Guid.NewGuid().ToString()), movie);
-        await store.SaveAsync(State);
-        await RetryPendingAsync();
-    }
-
-    public async Task RetryPendingAsync()
-    {
-        RequireIdentity();
-        var pending = State.Pending ?? throw new InvalidOperationException("There is no pending visit.");
-        await store.SaveAsync(State);
-        var result = await api.PutViewingAsync(pending);
-        var oldDiary = State.Diary;
-        var oldMovies = State.Movies;
-        var diary = oldDiary.Where(viewing => viewing.Id != result.Id).ToList();
-        if (!result.Deleted) diary.Insert(0, result);
-        var movies = new Dictionary<int, Movie>(oldMovies) { [pending.Movie.Id] = pending.Movie };
-        State.Diary = diary;
-        State.Movies = movies;
-        State.Pending = null;
-        try { await store.SaveAsync(State); }
-        catch
+            if (saved is not null)
+            {
+                if (account.ActiveIdentityId != saved.IdentityId)
+                {
+                    await store.CompleteAdoptionAsync(saved.IdentityId);
+                    account = await store.LoadAccountAsync();
+                }
+                Adopt(saved, account.Revoked ? AccountStatus.Revoked : AccountStatus.Active);
+            }
+            else if (account.ActiveIdentityId is { } active && await store.HasDataAsync(active))
+            {
+                identity = null;
+                api.Credential = null;
+                scopeIdentityId = active;
+                status = AccountStatus.MissingCredential;
+            }
+            else
+            {
+                identity = null;
+                api.Credential = null;
+                scopeIdentityId = null;
+                status = AccountStatus.Onboarding;
+            }
+        }
+        finally
         {
-            State.Diary = oldDiary;
-            State.Movies = oldMovies;
-            State.Pending = pending;
-            throw;
+            operation.Release();
+        }
+        await PublishAsync();
+        RequestSync();
+    }
+
+    /// <summary>
+    /// Creates a new identity, or recovers one with a recovery code. The adoption marker is committed before the secure
+    /// vault write, so an interruption at any point is completed or rolled back by the next <see cref="InitializeAsync"/>.
+    /// </summary>
+    public async Task<IdentityResult> AuthenticateAsync(string? recoveryCode = null, CancellationToken cancellation = default)
+    {
+        RequireNotDemo();
+        if (recoveryCode is not null && string.IsNullOrWhiteSpace(recoveryCode))
+            throw new ArgumentException("Enter your recovery code.");
+        await operation.WaitAsync(cancellation);
+        IdentityResult result;
+        try
+        {
+            Interlocked.Increment(ref generation);
+            result = recoveryCode is null
+                ? await api.PostAnonymousAsync("identity", new EmptyRequest(), ClientJson.Default.EmptyRequest,
+                    ClientJson.Default.IdentityResult, cancellation)
+                : await api.PostAnonymousAsync("identity/recover", new RecoverInput(recoveryCode.Trim()),
+                    ClientJson.Default.RecoverInput, ClientJson.Default.IdentityResult, cancellation);
+            await store.BeginAdoptionAsync(result.IdentityId);
+            try
+            {
+                await vault.SaveAsync(result);
+            }
+            catch (Exception error)
+            {
+                try { await store.CancelAdoptionAsync(); } catch (StorageException) { /* Initialization cancels it. */ }
+                throw new StorageException("TheaterLog could not save your credential securely. Nothing was changed.", error);
+            }
+            await store.CompleteAdoptionAsync(result.IdentityId);
+            Adopt(result, AccountStatus.Active);
+            sync = SyncStatus.Initial with { IsOnline = sync.IsOnline };
+        }
+        finally
+        {
+            operation.Release();
+        }
+        await PublishAsync();
+        RequestSync();
+        return result;
+    }
+
+    /// <summary>Restores the original sample data. Only available in demo mode.</summary>
+    public async Task ResetDemoAsync()
+    {
+        if (demo is null) throw new InvalidOperationException("Reset is only available in demo mode.");
+        await operation.WaitAsync();
+        try
+        {
+            Interlocked.Increment(ref generation);
+            demo.Reset();
+            await store.DeleteIdentityDataAsync(DemoCatalog.IdentityId);
+            await store.CompleteAdoptionAsync(DemoCatalog.IdentityId);
+            Adopt(DemoBackend.Identity, AccountStatus.Active);
+            sync = SyncStatus.Initial;
+        }
+        finally
+        {
+            operation.Release();
+        }
+        await SyncAsync();
+    }
+
+    public void SetOnline(bool online)
+    {
+        if (sync.IsOnline == online) return;
+        sync = sync with { IsOnline = online };
+        _ = PublishSafelyAsync();
+        if (online) RequestSync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await lifetime.CancelAsync();
+        if (syncLoop is { } loop)
+        {
+            try { await loop; } catch (Exception) { /* The loop reports its own failures. */ }
+        }
+        store.Dispose();
+        lifetime.Dispose();
+    }
+
+    /// <summary>Human-readable explanation for an exception raised by any session operation.</summary>
+    public static string Describe(Exception error) => error switch
+    {
+        ApiException { Status: HttpStatusCode.Unauthorized } =>
+            "This device's credential is no longer valid. Recover your diary with your recovery code; local visits are kept.",
+        ApiException api => api.Message,
+        StorageException storage => storage.Message,
+        HttpRequestException => "You're offline. Changes are saved on this device and will sync when you reconnect.",
+        TaskCanceledException or TimeoutException => "The server took too long to respond. Your changes are saved on this device.",
+        JsonException => "The server sent a response TheaterLog could not read.",
+        ArgumentException or InvalidOperationException => error.Message,
+        _ => "Something went wrong. Your saved visits are safe on this device."
+    };
+
+    private void Adopt(IdentityResult result, AccountStatus newStatus)
+    {
+        identity = result;
+        api.Credential = result.Credential;
+        scopeIdentityId = result.IdentityId;
+        status = newStatus;
+    }
+
+    private async Task<IdentityResult?> LoadVaultAsync()
+    {
+        try { return await vault.LoadAsync(); }
+        catch (Exception error) when (error is not StorageException)
+        {
+            throw new StorageException("TheaterLog could not read its secure credential. Nothing was erased; try again.", error);
         }
     }
 
-    public async Task DiscardPendingAsync()
+    private async Task RevokeAsync()
     {
-        State.Pending = null;
-        await store.SaveAsync(State);
+        status = AccountStatus.Revoked;
+        try { await store.SetRevokedAsync(true); } catch (StorageException) { /* Re-detected on the next 401. */ }
     }
 
-    private void RequireIdentity()
+    /// <summary>Republishes committed state. Serialized so a slower reload never replaces a newer snapshot.</summary>
+    private async Task PublishAsync()
     {
-        if (Identity is null) throw new InvalidOperationException("Create or recover your diary first.");
+        SessionState next;
+        await publishing.WaitAsync();
+        try
+        {
+            next = await BuildStateAsync();
+            Volatile.Write(ref state, next);
+        }
+        finally
+        {
+            publishing.Release();
+        }
+        StateChanged?.Invoke(this, next);
+    }
+
+    private async Task PublishSafelyAsync()
+    {
+        try { await PublishAsync(); }
+        catch (StorageException error) { sync = sync with { LastError = error.Message }; }
+    }
+
+    private async Task<SessionState> BuildStateAsync()
+    {
+        var id = scopeIdentityId;
+        var currentSync = sync;
+        if (id is null)
+            return SessionState.Empty with { Status = status, Sync = currentSync, IsDemo = IsDemo };
+        var scope = await store.ScopeAsync(id);
+        var snapshot = await store.SnapshotAsync(id, DiaryMath.SharingSignature(scope.Group));
+        var byViewing = snapshot.Outbox.ToLookup(m => m.ViewingId);
+        var all = snapshot.Entries.Select(entry =>
+        {
+            var mutations = byViewing[entry.Value.Id].ToList();
+            var entryStatus = mutations.Any(m => m.Status == MutationStatus.Conflict) ? EntryStatus.Conflict
+                : mutations.Any(m => m.Status == MutationStatus.Blocked) ? EntryStatus.Blocked
+                : mutations.Count > 0 ? EntryStatus.Pending : EntryStatus.Synced;
+            var message = mutations.Select(m => m.Error).FirstOrDefault(e => e is not null);
+            return new DiaryEntry(entry.Value, entry.Server, entryStatus, message, mutations.FirstOrDefault()?.MutationId);
+        }).ToList();
+        var orphans = await store.OrphansAsync(id);
+        return new SessionState
+        {
+            Status = status,
+            IdentityId = id,
+            Group = snapshot.Scope.Group,
+            Diary = all.Where(e => !e.Value.Deleted)
+                .OrderByDescending(e => e.Value.SeenDate).ThenByDescending(e => e.Value.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal)
+                .ToList(),
+            Attention = all.Where(e => e.Status is EntryStatus.Conflict or EntryStatus.Blocked)
+                .OrderByDescending(e => e.Value.UpdatedAt).ToList(),
+            Outbox = snapshot.Outbox,
+            Movies = snapshot.Movies,
+            Feed = snapshot.Feed,
+            FeedHasMore = snapshot.Scope.FeedCursor is not null,
+            Wishlist = snapshot.Wishlist,
+            RecentResults = snapshot.RecentResults,
+            OrphanedDiaries = orphans,
+            Sync = currentSync,
+            IsDemo = IsDemo
+        };
+    }
+
+    private string RequireActive()
+    {
+        if (status != AccountStatus.Active || identity is null)
+            throw new InvalidOperationException(status switch
+            {
+                AccountStatus.Revoked => "Recover your diary with your recovery code to keep syncing. Local visits are kept.",
+                AccountStatus.MissingCredential => "This device lost its secure credential. Recover your diary with your recovery code.",
+                _ => "Create or recover your diary first."
+            });
+        return identity.IdentityId;
+    }
+
+    private string RequireScope() => scopeIdentityId ?? throw new InvalidOperationException("Create or recover your diary first.");
+
+    private void RequireNotDemo()
+    {
+        if (demo is not null) throw new InvalidOperationException(DemoBackend.AdministrationMessage);
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

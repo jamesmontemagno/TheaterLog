@@ -1,13 +1,13 @@
 # Storage architecture
 
-TheaterLog has two persistence layers: the iOS app keeps a durable local copy for offline use, and the backend stores synchronized data in Azure Table Storage. The local store is not a replica of the Azure table's physical row layout.
+TheaterLog has two persistence layers: the iOS and Android apps each keep a durable local copy for offline use, and the backend stores synchronized data in Azure Table Storage. The local stores are not replicas of the Azure table's physical row layout.
 
 ```mermaid
 flowchart LR
-    subgraph Device["iOS device"]
-        App["SwiftUI app"]
-        Local[("SwiftData<br/>drafts, caches, pending writes")]
-        Sync["AppModel sync worker"]
+    subgraph Device["iOS or Android device"]
+        App["SwiftUI / .NET MAUI app"]
+        Local[("SwiftData or SQLite<br/>drafts, caches, pending writes")]
+        Sync["Sync worker + outbox"]
         App <--> Local
         App --> Sync
         Sync <--> Local
@@ -74,6 +74,28 @@ Membership incarnations are part of share-index keys. Leaving and rejoining crea
 
 The device credential is kept separately in Keychain. The wishlist and recent search IDs are stored in identity-scoped `UserDefaults` entries. Resetting private identity data clears local diary, pending writes, movie/feed caches, wishlist, recent searches, group state, and sync cursor. Demo mode uses an in-memory store and does not use real credentials or the network.
 
+## Android local persistence
+
+`LocalStore` in `maui/TheaterLog.Client/LocalStore.cs` is a versioned sqlite-net database at `theaterlog.db3` in app-private storage; Android backup is disabled. Every public mutation runs in one SQLite transaction, and every row except `meta` and `account` is keyed by identity, so data from another identity is never adopted or erased implicitly.
+
+| Table | Contents |
+| --- | --- |
+| `meta` | Schema version. A newer version than the app understands is refused rather than overwritten. |
+| `account` | Active identity, an in-progress adoption marker, and the revoked flag. |
+| `identity_scope` | Current circle, diary sync cursor, and feed cursor. |
+| `viewings` | Local value and last server value of each visit (including tombstones), indexed by seen date and movie. |
+| `outbox` | Ordered pending saves/deletes with their exact payload, `mutationId`, expected version, attempts, backoff time, and last error. |
+| `movies` | TMDB metadata cache (one-day lifetime, 200-entry limit, unavailable markers). |
+| `feed` | Cached circle feed pages for the current sharing signature. |
+| `wishlist`, `recent_results` | Wishlist and recently opened search results. |
+| `drafts` | Unsaved editor drafts, restored after the app is killed. |
+
+A visit and its outbox entry commit together, so every change works offline. The sync worker sends entries in order, reuses the stored `mutationId` on retries, and applies the server's change feed through the sync cursor. A version conflict, or an edit to a visit deleted elsewhere, keeps both values and appears under **Resolve changes**; nothing is silently overwritten.
+
+The credential and recovery code are stored together in MAUI `SecureStorage` (Android Keystore). Adopting an identity writes an adoption marker before the secure-storage write and completes it afterward, so an interrupted adoption is finished or rolled back on next launch. Unlike iOS, the recovery code is kept so Settings can show it again; the screen that shows it blocks screenshots. Earlier Android prototype data (such as `diary.json`) is not migrated because no Android release has shipped.
+
+Android demo mode opens the same store at `:memory:` with an in-memory vault and an in-process backend, so it never touches the real diary, secure storage, or the network.
+
 ## Configuration and source of truth
 
 `TableStore` uses `TABLE_NAME` (default `TheaterLog`) and either:
@@ -83,4 +105,4 @@ The device credential is kept separately in Keychain. The wishlist and recent se
 
 Table auto-creation is enabled for Azurite or when `TABLE_AUTO_CREATE=true`. The Bicep template creates the production table. See the [backend run instructions](../README.md#run-the-backend) for local setup.
 
-Implementation references: `backend/TheaterLog.Api/Storage.cs`, `DirectoryService.cs`, `DiaryService.cs`, `GroupQueries.cs`, `Movies.cs`, and `MovieCacheMaintenance.cs`; client persistence and sync live in `ios/App/Persistence.swift`, `ios/App/AppModel.swift`, and `ios/Sources/TheaterLogCore/Outbox.swift`.
+Implementation references: `backend/TheaterLog.Api/Storage.cs`, `DirectoryService.cs`, `DiaryService.cs`, `GroupQueries.cs`, `Movies.cs`, and `MovieCacheMaintenance.cs`; client persistence and sync live in `ios/App/Persistence.swift`, `ios/App/AppModel.swift`, and `ios/Sources/TheaterLogCore/Outbox.swift` on iOS, and in `maui/TheaterLog.Client/LocalStore.cs` and `ClientSession.Sync.cs` on Android.

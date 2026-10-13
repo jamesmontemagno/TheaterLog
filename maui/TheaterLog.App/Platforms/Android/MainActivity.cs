@@ -7,7 +7,7 @@ using TheaterLog.App.Services;
 
 namespace TheaterLog.App;
 
-[Activity(Name = "com.theaterlog.app.MainActivity", Theme = "@style/Maui.SplashTheme", MainLauncher = true,
+[Activity(Name = "com.refractored.theaterlog.MainActivity", Theme = "@style/Maui.SplashTheme", MainLauncher = true,
     LaunchMode = LaunchMode.SingleTop,
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode |
         ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
@@ -18,7 +18,7 @@ public class MainActivity : MauiAppCompatActivity
     protected override void OnCreate(Bundle? savedInstanceState)
     {
 #if DEBUG
-        // adb shell am start -n com.theaterlog.app/com.theaterlog.app.MainActivity --ez demo true
+        // adb shell am start -n com.refractored.theaterlog/com.refractored.theaterlog.MainActivity --ez demo true
         if (Intent?.GetBooleanExtra("demo", false) == true) AppConfig.DemoRequested = true;
 #endif
         base.OnCreate(savedInstanceState);

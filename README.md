@@ -89,7 +89,7 @@ dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -c Debug
 dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -t:Run -c Debug
 ```
 
-Start an emulator or connect a device before `-t:Run`. With multiple devices, add `-p:AdbTarget="-s <device-serial>"`. The app identifier is `com.theaterlog.app`; replace it with your distribution identifier before publishing.
+Start an emulator or connect a device before `-t:Run`. With multiple devices, add `-p:AdbTarget="-s <device-serial>"`. The Google Play package name is `com.refractored.theaterlog`. It can't change after the first upload to Play.
 
 On first launch, Android connects to the same deployed **HTTPS** `/api/v1` endpoint configured by the Xcode project. Override it for development builds with `-p:TheaterLogApiUrl=https://your-function.azurewebsites.net/api/v1`; use a trusted HTTPS endpoint reachable from the emulator/device. If the configured endpoint is invalid, the app asks for one at startup and saves it as a device preference, which then overrides the build default. HTTP endpoints, embedded credentials, query strings, and redirects are rejected. Never embed a TMDB token or bypass TLS validation.
 
@@ -103,7 +103,7 @@ Build with `-p:TheaterLogDemoMode=true` to produce an APK that always opens the 
 
 ```sh
 dotnet build maui/TheaterLog.App/TheaterLog.App.csproj -c Release -p:TheaterLogDemoMode=true
-adb shell am start -n com.theaterlog.app/com.theaterlog.app.MainActivity --ez demo true   # Debug builds only
+adb shell am start -n com.refractored.theaterlog/com.refractored.theaterlog.MainActivity --ez demo true   # Debug builds only
 ```
 
 Like the Swift demo, it skips onboarding and opens the shared sample circle, movies, and visits from `DemoCatalog`. An in-process demo backend replaces the network, so the real outbox, sync, feed, statistics, and wishlist code paths run against an **in-memory SQLite store**. Secure storage, the real diary, and the server are never touched. Changes reset on each launch, and **Settings → Reset demo data** restores the samples. Identity recovery/deletion, circle administration, and revealing a recovery code are disabled, and a persistent banner identifies demo mode. Artwork still loads from TMDB over HTTPS when online.

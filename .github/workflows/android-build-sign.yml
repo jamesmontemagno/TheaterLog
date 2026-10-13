@@ -145,6 +145,7 @@ jobs:
             echo "::error::The built manifest does not carry version $VERSION_NAME ($VERSION_CODE)"
             exit 1
           fi
+          package=$(sed -n 's/.* package="\([^"]*\)".*/\1/p' <<< "$manifest" | head -n1)
           aab="$RUNNER_TEMP/theaterlog-$VERSION_NAME-$VERSION_CODE.aab"
           mv "${signed[0]}" "$aab"
           # jarsigner exits 0 for unsigned bundles too, so check its verdict.
@@ -165,6 +166,7 @@ jobs:
             echo ""
             echo "| | |"
             echo "| --- | --- |"
+            echo "| Package | \`$package\` |"
             echo "| Version | $VERSION_NAME ($VERSION_CODE) |"
             echo "| ABIs | $abis |"
             echo "| Size | $(du -h "$aab" | cut -f1) |"

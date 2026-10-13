@@ -35,7 +35,7 @@ Suggested Play Console alt text:
 
 ### Recapturing Android screens
 
-1. Build the demo APK: `dotnet build maui/TheaterLog.App/TheaterLog.App.csproj -c Release -p:TheaterLogDemoMode=true -o /tmp/theaterlog-demo`, then install `com.theaterlog.app-Signed.apk` on a Pixel 9 (API 36, 1080 × 2424) emulator.
+1. Build the demo APK: `dotnet build maui/TheaterLog.App/TheaterLog.App.csproj -c Release -p:TheaterLogDemoMode=true -o /tmp/theaterlog-demo`, then install `com.refractored.theaterlog-Signed.apk` on a Pixel 9 (API 36, 1080 × 2424) emulator.
 2. Clean up the status bar with SystemUI demo mode:
 
    ```sh

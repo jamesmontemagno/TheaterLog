@@ -61,6 +61,26 @@ jobs:
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
+      - name: Patch csproj with version
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          for element in ApplicationDisplayVersion ApplicationVersion; do
+            count=$(grep -c "<$element>[^<]*</$element>" "$PROJECT" || true)
+            if [ "$count" -ne 1 ]; then
+              echo "::error::Expected one <$element> in $PROJECT, found $count"
+              exit 1
+            fi
+          done
+          sed -i -E \
+            -e "s#<ApplicationDisplayVersion>[^<]*</ApplicationDisplayVersion>#<ApplicationDisplayVersion>$VERSION_NAME</ApplicationDisplayVersion>#" \
+            -e "s#<ApplicationVersion>[^<]*</ApplicationVersion>#<ApplicationVersion>$VERSION_CODE</ApplicationVersion>#" \
+            "$PROJECT"
+          grep -Fq "<ApplicationDisplayVersion>$VERSION_NAME</ApplicationDisplayVersion>" "$PROJECT"
+          grep -Fq "<ApplicationVersion>$VERSION_CODE</ApplicationVersion>" "$PROJECT"
+          grep -E '<Application(Display)?Version>' "$PROJECT"
+
       - name: Decode upload keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_PLAYSTORE_KEYSTORE }}
@@ -92,20 +112,17 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_PLAYSTORE_KEY_ALIAS }}
           STORE_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEY_PASSWORD }}
-          VERSION_NAME: ${{ steps.version.outputs.name }}
-          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: >-
           dotnet publish "$PROJECT"
           --configuration Release -f net10.0-android --output "$RUNNER_TEMP/publish"
           -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
-          -p:ApplicationDisplayVersion="$VERSION_NAME" -p:ApplicationVersion="$VERSION_CODE"
           -p:AndroidPackageFormats=aab
           -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$KEYSTORE_PATH"
           -p:AndroidSigningKeyAlias="$KEY_ALIAS"
           -p:AndroidSigningStorePass=env:STORE_PASSWORD
           -p:AndroidSigningKeyPass=env:KEY_PASSWORD
 
-      - name: Verify signature
+      - name: Verify version and signature
         id: aab
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
@@ -115,6 +132,13 @@ jobs:
           signed=("$RUNNER_TEMP"/publish/*-Signed.aab)
           if [ "${#signed[@]}" -ne 1 ]; then
             echo "::error::Expected one signed AAB, found ${#signed[@]}"
+            exit 1
+          fi
+          manifest=$(< maui/TheaterLog.App/obj/Release/net10.0-android/android/AndroidManifest.xml)
+          if ! grep -Fq "android:versionCode=\"$VERSION_CODE\"" <<< "$manifest" ||
+             ! grep -Fq "android:versionName=\"$VERSION_NAME\"" <<< "$manifest"; then
+            grep -oE 'android:version(Code|Name)="[^"]*"' <<< "$manifest" || true
+            echo "::error::The built manifest does not carry version $VERSION_NAME ($VERSION_CODE)"
             exit 1
           fi
           aab="$RUNNER_TEMP/theaterlog-$VERSION_NAME-$VERSION_CODE.aab"

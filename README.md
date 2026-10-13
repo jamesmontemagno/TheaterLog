@@ -156,7 +156,7 @@ The Android demo mode (above) uses the same sample catalog as the Swift app, so 
 
 ### Android release builds
 
-Run **Actions → Build & Sign - Android** to produce a Google Play App Bundle. Enter a version name such as `1.0.0` and, optionally, a version code; the run number is used when it is blank. Google Play requires every upload to have a higher version code than the last.
+Run **Actions → Build & Sign - Android** to produce a Google Play App Bundle. Enter a version name such as `1.0.0` and, optionally, a version code; the run number is used when it is blank. The workflow writes them into `ApplicationDisplayVersion` and `ApplicationVersion` in `TheaterLog.App.csproj` before building (the change is not committed) and checks that the built manifest carries them. Google Play requires every upload to have a higher version code than the last.
 
 The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the production API with demo mode off. It signs the bundle with the upload key from four repository secrets: `ANDROID_PLAYSTORE_KEYSTORE` (the base64-encoded keystore), `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD`, `ANDROID_PLAYSTORE_KEY_ALIAS` and `ANDROID_PLAYSTORE_KEY_PASSWORD`. It then verifies the signature and uploads the bundle as a run artifact. The run summary shows the upload certificate's SHA-256 fingerprint, which should match the upload key on Play Console's **App signing** page.
 

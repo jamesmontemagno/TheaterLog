@@ -25,6 +25,7 @@ internal sealed class SettingsPage : ClientPage
             invite,
             Ui.Note("This Android release supports setup/recovery, movie search, logging, diary, and a circle feed. Full offline sync, editing/deleting visits, wishlist, export, movie statistics, and group administration remain planned."),
             Ui.Note("Movie information and artwork provided by The Movie Database (TMDB). This product is not endorsed or certified by TMDB."),
+            Ui.Note("Icons by Font Awesome Free 6.7.2. The font is licensed under SIL OFL 1.1; its license is included with the app."),
             Ui.Action("About TMDB", "TmdbAttribution", () => RunAsync(async () =>
                 await Launcher.Default.OpenAsync(new Uri("https://www.themoviedb.org/")))));
     }

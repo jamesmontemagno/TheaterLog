@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#181A22</color>
+    <color name="colorPrimary">#FFC25C</color>
     <color name="colorPrimaryDark">#090A0F</color>
     <color name="colorAccent">#FFC25C</color>
+    <color name="colorOnPrimary">#090A0F</color>
+    <color name="colorPrimaryContainer">#3C2F1B</color>
+    <color name="colorOnPrimaryContainer">#FFE0A8</color>
+    <color name="colorSurface">#090A0F</color>
+    <color name="colorOnSurface">#F5F5F7</color>
+    <color name="colorSurfaceVariant">#181A22</color>
+    <color name="colorOnSurfaceVariant">#BABCC7</color>
+    <color name="colorSurfaceContainerHigh">#24262F</color>
+    <color name="colorOutline">#8E9099</color>
+    <color name="colorError">#FFB4AB</color>
+    <color name="colorOnError">#690005</color>
 </resources>

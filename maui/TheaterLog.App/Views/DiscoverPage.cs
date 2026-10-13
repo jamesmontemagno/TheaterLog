@@ -78,17 +78,80 @@ internal sealed class MoviePage : ClientPage
 {
     public MoviePage(ClientUi ui, Movie movie, Func<Task>? log = null) : base(ui, movie.Title)
     {
-        var poster = Ui.Poster(movie, 200, 300);
         var children = new List<View>
         {
-            poster, Ui.Heading(movie.Title),
-            Ui.Note(string.Join(" | ", new[] { movie.Year(), movie.Runtime is { } minutes ? $"{minutes} min" : null }
-                .Where(s => s is not null))),
-            new Label { Text = movie.Overview },
-            Ui.Note(movie.Genres is null ? "" : string.Join(", ", movie.Genres))
+            Header(movie)
         };
-        if (log is not null) children.Add(Ui.Action("Log a viewing", "LogMovie", () => RunAsync(log)));
+        if (log is not null)
+            children.Add(Ui.Action("Log a viewing", "LogMovie", () => RunAsync(log), AppIcons.Ticket));
+        children.Add(new Label { Text = movie.Overview, LineHeight = 1.25 });
+        children.Add(Ui.Note(movie.Genres is null ? "" : string.Join(", ", movie.Genres)));
         children.Add(Ui.Note("Movie information and artwork provided by TMDB. This product is not endorsed or certified by TMDB."));
         Form(children.ToArray());
+    }
+
+    private static View Header(Movie movie)
+    {
+        var backdropUrl = movie.BackdropUrl();
+        var header = new Grid
+        {
+            AutomationId = "MovieHeader", BackgroundColor = Ui.Canvas,
+            RowDefinitions = { new(backdropUrl is null ? 0 : 128), new(GridLength.Auto) }
+        };
+        if (backdropUrl is not null)
+        {
+            var backdrop = new Image
+            {
+                Source = backdropUrl, Aspect = Aspect.AspectFill, InputTransparent = true,
+                AutomationId = "MovieBackdrop"
+            };
+            AutomationProperties.SetIsInAccessibleTree(backdrop, false);
+            header.Add(backdrop);
+            Grid.SetRowSpan(backdrop, 2);
+            var scrim = new BoxView
+            {
+                InputTransparent = true,
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+                    GradientStops =
+                    {
+                        new GradientStop(Color.FromArgb("#20090A0F"), 0),
+                        new GradientStop(Color.FromArgb("#E6090A0F"), 0.38f),
+                        new GradientStop(Ui.Canvas, 1)
+                    }
+                }
+            };
+            AutomationProperties.SetIsInAccessibleTree(scrim, false);
+            header.Add(scrim);
+            Grid.SetRowSpan(scrim, 2);
+        }
+        var identity = new Grid
+        {
+            ColumnDefinitions = { new(104), new(GridLength.Star) }, ColumnSpacing = 16,
+            Padding = new Thickness(0, 16, 0, 8)
+        };
+        var poster = new Border
+        {
+            StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+            Content = Ui.Poster(movie, 104, 156), VerticalOptions = LayoutOptions.End
+        };
+        identity.Add(poster);
+        var title = Ui.Heading(movie.Title);
+        title.Margin = 0;
+        SemanticProperties.SetHeadingLevel(title, SemanticHeadingLevel.Level1);
+        var copy = new VerticalStackLayout
+        {
+            Spacing = 8, VerticalOptions = LayoutOptions.End,
+            Children =
+            {
+                title,
+                Ui.Note(string.Join(" | ", new[] { movie.Year(), movie.Runtime is { } minutes ? $"{minutes} min" : null }
+                    .Where(s => s is not null)))
+            }
+        };
+        identity.Add(copy, 1);
+        header.Add(identity, 0, 1);
+        return header;
     }
 }

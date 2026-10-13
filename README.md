@@ -76,6 +76,8 @@ See [Storage architecture](docs/storage.md) for the partition and row-key layout
 
 The initial Android client covers identity setup/recovery, movie search/details, repeat-viewing logging, a personal diary, circle creation/joining, and a paginated circle feed. It is not yet at iOS feature parity: full offline synchronization, wishlist, export, editing/deleting visits, statistics, and group administration remain planned. iOS continues to use the native Swift app. The MAUI launcher icon reuses the iOS app icon; unused template artwork and bundled Open Sans fonts have been removed.
 
+Android enables .NET 10 MAUI's Material 3 controls while retaining TheaterLog's dark-and-gold colors. Navigation uses labeled Font Awesome Free icons, and movie details display TMDB backdrop artwork fading behind the poster and title, with a rounded viewing action. Missing backdrop artwork falls back to the dark canvas. The Font Awesome Free 6.7.2 solid font is licensed under SIL OFL 1.1; its license is included in `Resources\Fonts` and packaged with the app.
+
 Requirements: .NET 10 SDK, the `maui-android` workload, JDK 21, Android SDK API 36, and an Android 8 (API 26) or newer emulator/device. Install tooling after accepting the relevant Android SDK licenses:
 
 ```powershell

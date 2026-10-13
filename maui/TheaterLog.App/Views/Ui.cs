@@ -13,6 +13,7 @@ internal sealed class ClientUi(ClientSession session, ILogger logger)
 
 internal static class Ui
 {
+    public static readonly Color Canvas = Color.FromArgb("#090A0F");
     public static readonly Color Gold = Color.FromArgb("#FFC25C");
     public static readonly Color Surface = Color.FromArgb("#181A22");
     public static Label Heading(string text) => new()
@@ -20,9 +21,16 @@ internal static class Ui
         Text = text, FontSize = 28, FontAttributes = FontAttributes.Bold, Margin = new Thickness(0, 8)
     };
     public static Label Note(string text) => new() { Text = text, TextColor = Color.FromArgb("#BABCC7") };
-    public static Button Action(string title, string id, Func<Task> action)
+    public static Button Action(string title, string id, Func<Task> action, string? icon = null)
     {
         var button = new Button { Text = title, AutomationId = id };
+        if (icon is not null)
+        {
+            var image = AppIcons.Source(icon);
+            image.SetBinding(FontImageSource.ColorProperty, new Binding(nameof(Button.TextColor), source: button));
+            button.ImageSource = image;
+            button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 8);
+        }
         button.Clicked += async (_, _) => await action();
         return button;
     }
@@ -58,6 +66,22 @@ internal static class Ui
             ? $"Poster unavailable for {movie.Title}" : $"Poster for {movie.Title}");
         return poster;
     }
+}
+
+internal static class AppIcons
+{
+    public const string FontFamily = "FontAwesomeSolid";
+    public const string Users = "\uf0c0";
+    public const string Search = "\uf002";
+    public const string Plus = "\uf067";
+    public const string Film = "\uf008";
+    public const string Ticket = "\uf145";
+    public const string Settings = "\uf013";
+
+    public static FontImageSource Source(string glyph) => new()
+    {
+        FontFamily = FontFamily, Glyph = glyph, Size = 24, Color = Colors.White
+    };
 }
 
 internal abstract class ClientPage : ContentPage

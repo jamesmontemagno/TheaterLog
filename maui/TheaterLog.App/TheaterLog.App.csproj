@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>TheaterLog.App</RootNamespace>
     <UseMaui>true</UseMaui>
+    <UseMaterial3>true</UseMaterial3>
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -19,6 +20,8 @@
     <MauiIcon Include="..\..\ios\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png" Link="Resources\AppIcon\appicon.png" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#090A0F" BaseSize="128,128" />
     <MauiImage Include="Resources\Images\*.svg" />
+    <MauiFont Include="Resources\Fonts\FontAwesomeSolid.ttf" />
+    <MauiAsset Include="Resources\Fonts\FontAwesome-LICENSE.txt" LogicalName="FontAwesome-LICENSE.txt" />
     <AssemblyMetadata Include="TheaterLogApiUrl" Value="$(TheaterLogApiUrl)" />
     <ProjectReference Include="..\TheaterLog.Client\TheaterLog.Client.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.60" />

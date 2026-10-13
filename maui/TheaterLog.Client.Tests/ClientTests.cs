@@ -391,12 +391,24 @@ public sealed class ClientTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData("")]
     [InlineData("/../secret")]
     [InlineData("/poster.jpg?x=1")]
+    [InlineData("/poster.jpg#fragment")]
+    [InlineData("/folder\\poster.jpg")]
     [InlineData("https://another.example/image.jpg")]
     public void UnsafeArtworkDoesNotBecomeRemoteUrl(string? path)
     {
         Assert.Null((Film with { PosterPath = path }).PosterUrl());
+        Assert.Null((Film with { BackdropPath = path }).BackdropUrl());
+    }
+
+    [Fact]
+    public void ArtworkUsesTmdbPosterAndBackdropSizes()
+    {
+        var movie = Film with { PosterPath = "/poster.jpg", BackdropPath = "/backdrop.jpg" };
+        Assert.Equal("https://image.tmdb.org/t/p/w500/poster.jpg", movie.PosterUrl());
+        Assert.Equal("https://image.tmdb.org/t/p/w1280/backdrop.jpg", movie.BackdropUrl());
     }
 
     [Fact]

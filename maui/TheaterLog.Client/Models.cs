@@ -7,9 +7,13 @@ public static class MoviePresentation
     public static string Year(this Movie movie) =>
         movie.ReleaseDate is { Length: >= 4 } date ? date[..4] : "Unknown year";
 
-    public static string? PosterUrl(this Movie movie) => movie.PosterPath is { } path && path.StartsWith('/') &&
+    public static string? PosterUrl(this Movie movie) => ImageUrl(movie.PosterPath, "w500");
+
+    public static string? BackdropUrl(this Movie movie) => ImageUrl(movie.BackdropPath, "w1280");
+
+    private static string? ImageUrl(string? path, string size) => path is not null && path.StartsWith('/') &&
         !path.Contains("..") && !path.Contains('?') && !path.Contains('#') && !path.Contains('\\')
-        ? $"https://image.tmdb.org/t/p/w500{path}" : null;
+        ? $"https://image.tmdb.org/t/p/{size}{path}" : null;
 }
 
 public sealed record PendingViewing(string Id, PutViewing Write, Movie Movie);

@@ -1,0 +1,152 @@
+name: Build & Sign - Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version name shown in Google Play (for example 1.0.0)
+        required: true
+        default: '1.0.0'
+        type: string
+      version_code:
+        description: Version code; must increase with every upload. Leave blank to use the run number.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-sign
+  cancel-in-progress: false
+
+jobs:
+  build-sign:
+    name: Build and sign AAB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PROJECT: maui/TheaterLog.App/TheaterLog.App.csproj
+      DOTNET_INSTALL_DIR: ${{ github.workspace }}/.dotnet
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+      - name: Select preinstalled JDK 21
+        run: |
+          test -d "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
+      - name: Resolve version
+        id: version
+        env:
+          VERSION_NAME: ${{ inputs.version }}
+          VERSION_CODE: ${{ inputs.version_code || github.run_number }}
+        run: |
+          if [[ ! "$VERSION_NAME" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
+            echo "::error::version must look like 1.0.0"
+            exit 1
+          fi
+          # Google Play's maximum version code is 2100000000.
+          if [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || (( VERSION_CODE > 2100000000 )); then
+            echo "::error::version_code must be a whole number from 1 to 2100000000"
+            exit 1
+          fi
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Decode upload keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_PLAYSTORE_KEYSTORE }}
+          KEY_ALIAS: ${{ secrets.ANDROID_PLAYSTORE_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEY_PASSWORD }}
+        run: |
+          : "${KEYSTORE_BASE64:?Set the ANDROID_PLAYSTORE_KEYSTORE secret}"
+          : "${KEY_ALIAS:?Set the ANDROID_PLAYSTORE_KEY_ALIAS secret}"
+          : "${STORE_PASSWORD:?Set the ANDROID_PLAYSTORE_KEYSTORE_PASSWORD secret}"
+          : "${KEY_PASSWORD:?Set the ANDROID_PLAYSTORE_KEY_PASSWORD secret}"
+          keystore="$RUNNER_TEMP/theaterlog-upload.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore"
+          # Fails early on a corrupt keystore, a wrong store password, or an unknown alias.
+          keytool -list -keystore "$keystore" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
+          echo "KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+
+      - name: Install Android MAUI workload
+        run: dotnet workload install maui-android --skip-manifest-update
+      - name: Install Android SDK dependencies
+        run: >-
+          dotnet build "$PROJECT"
+          -t:InstallAndroidDependencies -f net10.0-android -r android-arm64
+          -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+          -p:AcceptAndroidSdkLicenses=true
+
+      - name: Publish signed AAB
+        env:
+          KEY_ALIAS: ${{ secrets.ANDROID_PLAYSTORE_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEY_PASSWORD }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: >-
+          dotnet publish "$PROJECT"
+          --configuration Release -f net10.0-android --output "$RUNNER_TEMP/publish"
+          -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+          -p:ApplicationDisplayVersion="$VERSION_NAME" -p:ApplicationVersion="$VERSION_CODE"
+          -p:AndroidPackageFormats=aab
+          -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$KEYSTORE_PATH"
+          -p:AndroidSigningKeyAlias="$KEY_ALIAS"
+          -p:AndroidSigningStorePass=env:STORE_PASSWORD
+          -p:AndroidSigningKeyPass=env:KEY_PASSWORD
+
+      - name: Verify signature
+        id: aab
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          shopt -s nullglob
+          signed=("$RUNNER_TEMP"/publish/*-Signed.aab)
+          if [ "${#signed[@]}" -ne 1 ]; then
+            echo "::error::Expected one signed AAB, found ${#signed[@]}"
+            exit 1
+          fi
+          aab="$RUNNER_TEMP/theaterlog-$VERSION_NAME-$VERSION_CODE.aab"
+          mv "${signed[0]}" "$aab"
+          # jarsigner exits 0 for unsigned bundles too, so check its verdict.
+          verdict=$(jarsigner -verify "$aab")
+          if ! grep -Fxq 'jar verified.' <<< "$verdict"; then
+            echo "$verdict"
+            echo "::error::The AAB is not signed"
+            exit 1
+          fi
+          certificate=$(keytool -printcert -jarfile "$aab")
+          fingerprint=$(sed -n 's/^[[:space:]]*SHA256: //p' <<< "$certificate")
+          entries=$(unzip -Z1 "$aab")
+          abis=$(sed -n 's#^base/lib/\([^/]*\)/.*#\1#p' <<< "$entries" | sort -u | paste -sd ' ' -)
+          echo "path=$aab" >> "$GITHUB_OUTPUT"
+          echo "artifact=theaterlog-android-$VERSION_NAME-$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Signed Android App Bundle"
+            echo ""
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Version | $VERSION_NAME ($VERSION_CODE) |"
+            echo "| ABIs | $abis |"
+            echo "| Size | $(du -h "$aab" | cut -f1) |"
+            echo "| Upload certificate SHA-256 | \`$fingerprint\` |"
+            echo ""
+            echo "Check that the fingerprint matches the upload key certificate on Play Console's App signing page."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.aab.outputs.artifact }}
+          path: ${{ steps.aab.outputs.path }}
+          if-no-files-found: error

@@ -154,6 +154,12 @@ For a device smoke test, use a disposable identity and test backend: configure H
 
 The Android demo mode (above) uses the same sample catalog as the Swift app, so demo screenshots match across platforms without a backend. Use a disposable test backend when the smoke test must exercise the real API client and backend contracts.
 
+### Android release builds
+
+Run **Actions → Build & Sign - Android** to produce a Google Play App Bundle. Enter a version name such as `1.0.0` and, optionally, a version code; the run number is used when it is blank. Google Play requires every upload to have a higher version code than the last.
+
+The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the production API with demo mode off. It signs the bundle with the upload key from four repository secrets: `ANDROID_PLAYSTORE_KEYSTORE` (the base64-encoded keystore), `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD`, `ANDROID_PLAYSTORE_KEY_ALIAS` and `ANDROID_PLAYSTORE_KEY_PASSWORD`. It then verifies the signature and uploads the bundle as a run artifact. The run summary shows the upload certificate's SHA-256 fingerprint, which should match the upload key on Play Console's **App signing** page.
+
 ## Run the iOS app
 
 Requirements: macOS and Xcode 26 or newer with an iOS 26 SDK/simulator. The Xcode project is checked in and ready to open. XcodeGen is needed only when regenerating the project after changing `ios/project.yml`.

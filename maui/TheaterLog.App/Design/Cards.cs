@@ -132,16 +132,12 @@ public sealed class FeedCard : PressableView
 /// <summary>A 2:3 poster with title and year; one accessible element per film.</summary>
 public sealed class PosterCard : PressableView
 {
-    private readonly Artwork poster = new(16, 40);
+    private readonly Artwork poster = new(16, 40) { AspectRatio = 1.5 };
     private readonly Label title = Ui.Text(null, TextRole.TitleSmall).Lines(2);
     private readonly Label year = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant);
 
     public PosterCard() : base(16)
     {
-        poster.SizeChanged += (_, _) =>
-        {
-            if (poster.Width > 0) poster.HeightRequest = Math.Round(poster.Width * 1.5);
-        };
         Body = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(0, 0, 0, 12), Children = { poster, title, year } };
         Hint = "Opens movie details";
     }

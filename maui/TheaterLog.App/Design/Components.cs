@@ -478,6 +478,18 @@ public sealed class Artwork : Border
         }
     }
 
+    /// <summary>Height as a multiple of the available width; resolved during measure so list cells size in a single pass.</summary>
+    public double AspectRatio { get; init; }
+
+    protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+    {
+        if (AspectRatio <= 0 || double.IsInfinity(widthConstraint))
+            return base.MeasureOverride(widthConstraint, heightConstraint);
+        var height = Math.Round((widthConstraint - Margin.HorizontalThickness) * AspectRatio) + Margin.VerticalThickness;
+        base.MeasureOverride(widthConstraint, height);
+        return new Size(widthConstraint, height);
+    }
+
     public static Artwork Poster(Movie? movie, double width, double radius = 12)
     {
         var art = new Artwork(radius, Math.Max(20, width / 3)) { WidthRequest = width, HeightRequest = width * 1.5 };

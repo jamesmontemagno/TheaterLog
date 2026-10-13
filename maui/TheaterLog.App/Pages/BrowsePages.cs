@@ -26,6 +26,7 @@ public abstract class BrowsePage : DestinationPage
     private readonly HorizontalStackLayout messageRow;
     private readonly Label message = Ui.Secondary(null, TextRole.BodySmall);
     private readonly HorizontalStackLayout finding;
+    private readonly ActivityIndicator spinner = new() { WidthRequest = 20, HeightRequest = 20 };
     private readonly ContentView empty = new();
     private readonly Button more;
     private readonly CollectionView grid;
@@ -69,7 +70,7 @@ public abstract class BrowsePage : DestinationPage
         {
             Spacing = 12,
             HorizontalOptions = LayoutOptions.Center,
-            Children = { new ActivityIndicator { IsRunning = true, WidthRequest = 20, HeightRequest = 20 }, Ui.Secondary("Finding films…") }
+            Children = { spinner, Ui.Secondary("Finding films…") }
         };
         more = Ui.Button("More films", ButtonKind.Tonal, Icons.ExpandMore, async (_, _) => await LoadMore());
         more.Margin = new Thickness(0, 8, 0, 24);
@@ -244,13 +245,12 @@ public abstract class BrowsePage : DestinationPage
         var term = Term;
         intro.IsVisible = term.Length == 0;
         heading.Text = logging ? "ON YOUR RADAR"
-            : term.Length > 0 ? "RESULTS"
             : ShowingRecent ? "RECENT SEARCH RESULTS"
             : Host.IsDemo ? "SAMPLE FILMS"
             : savedFallback ? "SAVED FILMS" : "UPCOMING IN THEATERS";
-        heading.IsVisible = term.Length == 0 || results.Count > 0;
+        heading.IsVisible = term.Length == 0;
         messageRow.IsVisible = message.Text is not null && (term.Length > 0 || !ShowingRecent);
-        finding.IsVisible = loading && results.Count == 0;
+        finding.IsVisible = spinner.IsRunning = loading && results.Count == 0;
         more.IsVisible = hasMore && (term.Length > 0 || !ShowingRecent);
         more.IsEnabled = !loading;
         more.Text = loading ? "Loading…" : "More films";

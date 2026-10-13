@@ -22,6 +22,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private readonly PressableView detailToggle = new(Theme.CardRadius);
     private readonly VerticalStackLayout circle = new() { Spacing = 16 };
     private readonly ImageButton wishlist;
+    private readonly BoxView bar = new() { Color = Palette.SurfaceLow };
+    private readonly Label barTitle = Ui.Text(null, TextRole.TitleLarge);
     private Movie movie = MoviePresentation.Placeholder(0);
     private CancellationTokenSource? loading;
     private string? statsKey;
@@ -76,21 +78,39 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         var back = Ui.IconButton(Icons.ArrowBack, "Back", async (_, _) => await Nav.Back(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
         wishlist = Ui.IconButton(Icons.Favorite, "Save to wishlist", async (_, _) => await ToggleWishlist(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
         wishlist.AutomationId = "ToggleWishlist";
+        barTitle.LineBreakMode = LineBreakMode.TailTruncation;
+        barTitle.VerticalOptions = LayoutOptions.Center;
+        barTitle.Margin = new Thickness(8, 0);
+        barTitle.Opacity = 0;
+        AutomationProperties.SetIsInAccessibleTree(barTitle, false);
         var actions = new Grid
         {
             SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container),
-            VerticalOptions = LayoutOptions.Start,
             Padding = new Thickness(8, 8),
             ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
             CascadeInputTransparent = false,
             InputTransparent = true
         };
         actions.Add(back, 0);
+        actions.Add(barTitle, 1);
         actions.Add(wishlist, 2);
+
+        // Collapsing top app bar: the scrim fades in once the backdrop scrolls under the status bar.
+        bar.Opacity = 0;
+        bar.InputTransparent = true;
+        var chrome = new Grid
+        {
+            SafeAreaEdges = SafeAreaEdges.None,
+            VerticalOptions = LayoutOptions.Start,
+            CascadeInputTransparent = false,
+            InputTransparent = true,
+            Children = { bar, actions }
+        };
+        scroll.Scrolled += (_, e) => SetBarProgress(Math.Clamp((e.ScrollY - 170) / 80, 0, 1));
 
         var page = new Grid { SafeAreaEdges = SafeAreaEdges.None };
         page.Add(scroll);
-        page.Add(actions);
+        page.Add(chrome);
         Body = page;
         Grid.SetRow(page, 0);
         Grid.SetRowSpan(page, 2);
@@ -154,6 +174,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     {
         Title = movie.Title;
         title.Text = movie.Title;
+        barTitle.Text = movie.Title;
         year.Text = movie.Year();
         poster.Url = movie.PosterUrl("w342");
         backdrop.Url = movie.BackdropUrl() ?? movie.PosterUrl("w780");
@@ -164,6 +185,13 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         if (movie.RuntimeText() is { } runtime) detailRows.Add(DetailRow("Runtime", runtime));
         if (movie.Genres?.Where(g => g.Length > 0).ToList() is { Count: > 0 } genres) detailRows.Add(DetailRow("Genres", string.Join(", ", genres)));
         SetDetails(detailsOpen);
+    }
+
+    private void SetBarProgress(double progress)
+    {
+        if (bar.Opacity == progress) return;
+        bar.Opacity = barTitle.Opacity = progress;
+        bar.InputTransparent = progress == 0;
     }
 
     private async Task LoadDetails()

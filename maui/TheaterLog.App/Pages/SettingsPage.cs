@@ -139,8 +139,8 @@ public sealed class SettingsPage : AppPage
         rows.Add(Ui.ActionItem("Export local diary", "A JSON copy of every visit, including unsynced changes", Icons.Download,
             async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export()))));
         if (state.IdentityId is not null)
-            rows.Add(Ui.ActionItem("Show recovery code", "The only way back into your diary on a new device", Icons.Key,
-                async (_, _) => await Nav.Go(Routes.RecoveryCode), chevron: true));
+            rows.Add(Enabled(Ui.ActionItem("Show recovery code", "The only way back into your diary on a new device", Icons.Key,
+                async (_, _) => await Nav.Go(Routes.RecoveryCode), chevron: true), !demo));
         rows.Add(Enabled(Ui.ActionItem("Recover or switch identity", null, Icons.Swap, async (_, _) => await Nav.Go(Routes.Recover), chevron: true), !demo));
         rows.Add(Enabled(Ui.ActionItem("Delete identity and diary", null, Icons.PersonOff, async (_, _) => await Destructive("Delete my identity",
             "Permanently delete your server identity and diary, then erase this device’s private cache and pending work. This cannot be undone. Owners must transfer ownership or delete their circle first.",

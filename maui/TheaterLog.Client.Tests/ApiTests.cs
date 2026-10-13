@@ -54,6 +54,19 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public async Task RejectedRecoveryCodeExplainsTheCodeAndAdoptsNothing()
+    {
+        await using var harness = await Harness.CreateAsync(signedIn: false);
+        harness.Server.Intercept = _ => TestData.Error(HttpStatusCode.Unauthorized, "unauthorized");
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => harness.Session.AuthenticateAsync("wrong-code"));
+
+        Assert.Contains("recovery code wasn't recognized", ClientSession.Describe(error));
+        Assert.Null(harness.Vault.Identity);
+        Assert.NotEqual(AccountStatus.Active, harness.State.Status);
+    }
+
+    [Fact]
     public async Task NonJsonHttpErrorStillReportsStatus()
     {
         await using var harness = await Harness.CreateAsync();

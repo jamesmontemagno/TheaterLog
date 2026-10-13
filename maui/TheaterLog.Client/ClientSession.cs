@@ -146,11 +146,18 @@ public sealed partial class ClientSession : IAsyncDisposable
         try
         {
             Interlocked.Increment(ref generation);
-            result = recoveryCode is null
-                ? await api.PostAnonymousAsync("identity", new EmptyRequest(), ClientJson.Default.EmptyRequest,
-                    ClientJson.Default.IdentityResult, cancellation)
-                : await api.PostAnonymousAsync("identity/recover", new RecoverInput(recoveryCode.Trim()),
-                    ClientJson.Default.RecoverInput, ClientJson.Default.IdentityResult, cancellation);
+            try
+            {
+                result = recoveryCode is null
+                    ? await api.PostAnonymousAsync("identity", new EmptyRequest(), ClientJson.Default.EmptyRequest,
+                        ClientJson.Default.IdentityResult, cancellation)
+                    : await api.PostAnonymousAsync("identity/recover", new RecoverInput(recoveryCode.Trim()),
+                        ClientJson.Default.RecoverInput, ClientJson.Default.IdentityResult, cancellation);
+            }
+            catch (ApiException error) when (recoveryCode is not null && error.Status == HttpStatusCode.Unauthorized)
+            {
+                throw new ArgumentException("That recovery code wasn't recognized. Check it and try again.", error);
+            }
             await store.BeginAdoptionAsync(result.IdentityId);
             try
             {

@@ -46,7 +46,6 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         this.clock = clock ?? TimeProvider.System;
         try
         {
-            SQLitePCL.Batteries_V2.Init();
             connection = new SQLiteConnection(databasePath,
                 SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex);
         }

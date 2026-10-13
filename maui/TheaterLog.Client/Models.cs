@@ -42,4 +42,5 @@ public sealed class ClientState
 [JsonSerializable(typeof(ApiError))]
 [JsonSerializable(typeof(EmptyRequest))]
 [JsonSerializable(typeof(ClientState))]
+[JsonSerializable(typeof(PendingViewing))]
 public partial class ClientJson : JsonSerializerContext;

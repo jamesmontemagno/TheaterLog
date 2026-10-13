@@ -17,28 +17,3 @@ internal sealed class IdentityVault : IIdentityVault
     public Task SaveAsync(IdentityResult identity) =>
         SecureStorage.Default.SetAsync(Key, JsonSerializer.Serialize(identity, ClientJson.Default.IdentityResult));
 }
-
-internal sealed class StateStore : IStateStore
-{
-    private readonly string path = Path.Combine(FileSystem.AppDataDirectory, "diary.json");
-
-    public async Task<ClientState?> LoadAsync()
-    {
-        if (!File.Exists(path)) return null;
-        await using var stream = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync(stream, ClientJson.Default.ClientState)
-            ?? throw new InvalidDataException("The local diary is unreadable. Keep your recovery code before resetting app data.");
-    }
-
-    public async Task SaveAsync(ClientState state)
-    {
-        var temporary = path + ".tmp";
-        await using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            await JsonSerializer.SerializeAsync(stream, state, ClientJson.Default.ClientState);
-            await stream.FlushAsync();
-            stream.Flush(flushToDisk: true);
-        }
-        File.Move(temporary, path, overwrite: true);
-    }
-}

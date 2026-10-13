@@ -32,7 +32,7 @@ jobs:
           predicate-quantifier: every
           filters: |
             maui:
-              - '{maui/**,shared/TheaterLog.Contracts/**,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml}'
+              - '{maui/**,shared/TheaterLog.Contracts/**,ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml}'
               - '!**/*.md'
             ios:
               - 'ios/**'

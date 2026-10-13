@@ -146,6 +146,64 @@ public sealed class ClientTests
     }
 
     [Fact]
+    public async Task SqliteStoreMigratesLegacySnapshotAndCommitsStateAtomically()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "theaterlog-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "theaterlog.db3");
+        var legacyPath = Path.Combine(directory, "diary.json");
+        var legacyState = new ClientState
+        {
+            IdentityId = User.IdentityId,
+            Group = Circle,
+            Diary = [ViewingValue("legacy-visit")],
+            SyncCursor = "legacy-cursor",
+            Movies = new() { [Film.Id] = Film },
+            Pending = Pending()
+        };
+        await File.WriteAllTextAsync(legacyPath, JsonSerializer.Serialize(legacyState, ClientJson.Default.ClientState));
+        var replacement = new ClientState { IdentityId = User.IdentityId, SyncCursor = "new-cursor" };
+
+        try
+        {
+            await using (var store = new SqliteStateStore(databasePath, legacyPath))
+            {
+                var migrated = await store.LoadAsync();
+                Assert.Equal(legacyState.IdentityId, migrated!.IdentityId);
+                Assert.Equal(legacyState.Group!.Id, migrated.Group!.Id);
+                Assert.Equal(legacyState.Group.Name, migrated.Group.Name);
+                Assert.Empty(migrated.Group.Members);
+                Assert.Equal(legacyState.Diary, migrated.Diary);
+                Assert.Equal(legacyState.SyncCursor, migrated.SyncCursor);
+                Assert.Equal(legacyState.Movies, migrated.Movies);
+                Assert.Equal(legacyState.Pending, migrated.Pending);
+                Assert.False(File.Exists(legacyPath));
+
+                await store.SaveAsync(replacement);
+                await Assert.ThrowsAsync<SQLite.SQLiteException>(() => store.SaveAsync(new ClientState
+                {
+                    IdentityId = User.IdentityId,
+                    SyncCursor = "invalid-update",
+                    Diary = [ViewingValue("duplicate"), ViewingValue("duplicate")]
+                }));
+            }
+
+            await using var reopened = new SqliteStateStore(databasePath);
+            var persisted = await reopened.LoadAsync();
+            Assert.Equal(replacement.IdentityId, persisted!.IdentityId);
+            Assert.Equal(replacement.SyncCursor, persisted.SyncCursor);
+            Assert.Empty(persisted.Diary);
+            Assert.Empty(persisted.Movies);
+            Assert.Null(persisted.Group);
+            Assert.Null(persisted.Pending);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task LostWriteResponseCanBeReplayedAfterRestartWithoutDuplicatingVisit()
     {
         var bodies = new List<string>();

@@ -74,7 +74,7 @@ See [Storage architecture](docs/storage.md) for the partition and row-key layout
 
 ## Run the Android app
 
-The initial Android client covers identity setup/recovery, movie search/details, repeat-viewing logging, a personal diary, circle creation/joining, and a paginated circle feed. It is not yet at iOS feature parity: full offline synchronization, wishlist, export, editing/deleting visits, statistics, and group administration remain planned. iOS continues to use the native Swift app.
+The initial Android client covers identity setup/recovery, movie search/details, repeat-viewing logging, a personal diary, circle creation/joining, and a paginated circle feed. It is not yet at iOS feature parity: full offline synchronization, wishlist, export, editing/deleting visits, statistics, and group administration remain planned. iOS continues to use the native Swift app. The MAUI launcher icon reuses the iOS app icon; unused template artwork and bundled Open Sans fonts have been removed.
 
 Requirements: .NET 10 SDK, the `maui-android` workload, JDK 21, Android SDK API 36, and an Android 8 (API 26) or newer emulator/device. Install tooling after accepting the relevant Android SDK licenses:
 
@@ -92,7 +92,7 @@ On first launch, Android connects to the same deployed **HTTPS** `/api/v1` endpo
 
 For a local HTTPS backend, Android Debug builds also trust explicitly installed user CA certificates. Install your disposable development CA on the emulator and use an endpoint whose certificate includes the host (typically `10.0.2.2`). Android ignores the network-security `debug-overrides` in Release: only system CAs are trusted, and cleartext remains disabled in both configurations. Remove disposable certificates when testing is finished.
 
-Credentials and recovery codes are committed together in MAUI `SecureStorage`. Diary snapshots, loaded movie details, and one pending viewing are persisted atomically in app-private storage; Android backup is disabled. A viewing is saved to disk with stable visit/mutation IDs **before** it is sent. Failed saves can be explicitly retried from Log, including after an app restart, without creating another visit. Conflicts retain their original payload and are never silently overwritten. Discarding a retry does not undo a possible server commit; refresh Diary before re-recording. New saves require connectivity; this is not the iOS offline outbox.
+Credentials and recovery codes are committed together in MAUI `SecureStorage`. Diary entries, loaded movie details, and one pending viewing are stored in SQLite in app-private storage; state changes commit in a database transaction, and Android backup is disabled. Existing `diary.json` snapshots are migrated to SQLite on first launch. A viewing is saved with stable visit/mutation IDs **before** it is sent. Failed saves can be explicitly retried from Log, including after an app restart, without creating another visit. Conflicts retain their original payload and are never silently overwritten. Discarding a retry does not undo a possible server commit; refresh Diary before re-recording. New saves require connectivity; this is not the iOS offline outbox.
 
 Recovery currently follows the backend's actual `{ "recoveryCode": "..." }` request contract. The replacement-secret replay protocol described later in this README is not implemented by the current backend. If the recovery response is lost, the old code may already have rotated: do not blindly retry. Save the newly returned recovery code from Settings before resetting or moving devices.
 
@@ -121,7 +121,7 @@ Run commands from the repository root so the local tool manifest is discovered. 
 
 ### MAUI structure and future Windows support
 
-`shared/TheaterLog.Contracts` targets plain `net10.0` and owns the API request/response models used by both the backend and MAUI. Backend-only storage models remain in the API; presentation helpers and persisted client state remain in the client. Moving the contracts does not change their JSON field names, required fields, or storage representation.
+`shared/TheaterLog.Contracts` targets plain `net10.0` and owns the API request/response models used by both the backend and MAUI, organized into separate files by API area. Backend-only storage models remain in the API; presentation helpers and persisted client state remain in the client. Moving the contracts does not change their JSON field names, required fields, or storage representation.
 
 `maui/TheaterLog.Client` also targets plain `net10.0` and contains source-generated JSON, API access, identity adoption, pagination, and stable viewing retries. Its storage interfaces are implemented in `TheaterLog.App/Services`; screens and native navigation live in `TheaterLog.App/Views`. Android-specific startup and manifests stay in `Platforms/Android`. Client logic has no Android or MAUI dependency and can be tested without workloads. Debug APKs embed their assemblies, so they can be installed directly for emulator smoke tests without Visual Studio fast deployment.
 

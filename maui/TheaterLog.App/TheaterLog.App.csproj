@@ -16,7 +16,7 @@
     <TheaterLogApiUrl Condition="'$(TheaterLogApiUrl)' == ''">https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1</TheaterLogApiUrl>
   </PropertyGroup>
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#090A0F" />
+    <MauiIcon Include="..\..\ios\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png" Link="Resources\AppIcon\appicon.png" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#090A0F" BaseSize="128,128" />
     <MauiImage Include="Resources\Images\*.svg" />
     <AssemblyMetadata Include="TheaterLogApiUrl" Value="$(TheaterLogApiUrl)" />

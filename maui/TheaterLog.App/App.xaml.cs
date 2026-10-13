@@ -37,7 +37,10 @@ public partial class App : Application
         var endpoint = Preferences.Default.Get("api_endpoint", configured);
         try
         {
-            var session = new ClientSession(new ApiClient(http, endpoint), new IdentityVault(), new StateStore());
+            var session = new ClientSession(new ApiClient(http, endpoint), new IdentityVault(),
+                new SqliteStateStore(
+                    Path.Combine(FileSystem.AppDataDirectory, "theaterlog.db3"),
+                    Path.Combine(FileSystem.AppDataDirectory, "diary.json")));
             var ui = new ClientUi(session, logger);
             window.Page = new StartupPage(ui, () =>
             {

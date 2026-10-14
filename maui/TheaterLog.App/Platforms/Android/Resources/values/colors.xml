@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirrors Design/Theme.cs Palette so native surfaces (dialogs, pickers, ripples) match the MAUI views. -->
+<resources>
+    <color name="colorPrimary">#FFC25C</color>
+    <color name="colorPrimaryDark">#090A0F</color>
+    <color name="colorAccent">#FFC25C</color>
+    <color name="colorOnPrimary">#090A0F</color>
+    <color name="colorPrimaryContainer">#3C2F1B</color>
+    <color name="colorOnPrimaryContainer">#FFDEA8</color>
+    <color name="colorCanvas">#090A0F</color>
+    <color name="colorSurfaceLowest">#050608</color>
+    <color name="colorSurfaceLow">#111219</color>
+    <color name="colorSurfaceContainer">#181A22</color>
+    <color name="colorSurfaceHigh">#21232C</color>
+    <color name="colorSurfaceHighest">#2B2D37</color>
+    <color name="colorOnSurface">#F5F5F7</color>
+    <color name="colorOnSurfaceVariant">#BABCC7</color>
+    <color name="colorInverseSurface">#F5F5F7</color>
+    <color name="colorInverseOnSurface">#181A22</color>
+    <color name="colorOutline">#8E9099</color>
+    <color name="colorOutlineVariant">#2E3039</color>
+    <color name="colorError">#FFB4AB</color>
+    <color name="colorOnError">#690005</color>
+    <color name="colorErrorContainer">#93000A</color>
+    <color name="colorOnErrorContainer">#FFDAD6</color>
+    <color name="colorRipple">#29FFFFFF</color>
+</resources>

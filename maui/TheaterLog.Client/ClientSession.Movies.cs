@@ -1,0 +1,263 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+
+namespace TheaterLog.Client;
+
+public sealed partial class ClientSession
+{
+    public const int MaxQueryLength = 120;
+    private const int FeedPageSize = 50;
+    private const int HydrationBatch = 8;
+    private const int HydrationReserve = 10;
+    private readonly ConcurrentDictionary<int, Task<Movie?>> movieRequests = new();
+
+    /// <summary>Searches TMDB through the backend, caching results and remembering them for offline matching.</summary>
+    public async Task<MoviePage> SearchAsync(string query, int page = 1, CancellationToken cancellation = default)
+    {
+        var identityId = RequireActive();
+        var text = query.Trim();
+        if (text.Length == 0) throw new ArgumentException("Enter a movie title.");
+        if (text.Length > MaxQueryLength) throw new ArgumentException("Search for 120 characters or fewer.");
+        var epoch = Interlocked.Read(ref generation);
+        var result = await api.GetAsync($"movies/search?q={Uri.EscapeDataString(text)}&page={page.ToString(CultureInfo.InvariantCulture)}",
+            ClientJson.Default.MoviePage, cancellation);
+        Guard(epoch);
+        await store.RememberResultsAsync(identityId, result.Items);
+        await PublishAsync();
+        return result;
+    }
+
+    /// <summary>Offline title matching across every movie this device has cached.</summary>
+    public Task<IReadOnlyList<Movie>> CachedSearchAsync(string query, int limit = 20) =>
+        scopeIdentityId is { } id ? store.SearchCachedAsync(id, query, limit) : Task.FromResult<IReadOnlyList<Movie>>([]);
+
+    /// <summary>Upcoming releases; in demo mode this is the sample catalog.</summary>
+    public async Task<MoviePage> UpcomingAsync(int page = 1, CancellationToken cancellation = default)
+    {
+        var identityId = RequireActive();
+        var epoch = Interlocked.Read(ref generation);
+        var result = await api.GetAsync($"movies/upcoming?page={page.ToString(CultureInfo.InvariantCulture)}",
+            ClientJson.Default.MoviePage, cancellation);
+        Guard(epoch);
+        await store.CacheMoviesAsync(identityId, result.Items);
+        await PublishAsync();
+        return result;
+    }
+
+    /// <summary>
+    /// Full movie details. Fresh cached details are returned without a request; concurrent callers share one request;
+    /// a network failure falls back to whatever is cached. Returns null when the movie no longer exists.
+    /// </summary>
+    public async Task<Movie?> MovieAsync(int movieId, CancellationToken cancellation = default)
+    {
+        var identityId = RequireScope();
+        var cached = await store.MovieAsync(identityId, movieId);
+        if (cached is { Movie: { } fresh } && cached.IsFresh(clock.GetUtcNow()) && fresh.HasDetails()) return fresh;
+        if (cached is { Unavailable: true } && cached.IsFresh(clock.GetUtcNow())) return cached.Movie;
+        if (status != AccountStatus.Active) return cached?.Movie;
+        var request = SharedMovieRequest(identityId, movieId);
+        try
+        {
+            return await request.WaitAsync(cancellation);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
+        {
+            if (error is ApiException { Status: HttpStatusCode.Unauthorized }) await RevokeAndPublishAsync();
+            if (cached?.Movie is { } fallback) return fallback;
+            throw;
+        }
+    }
+
+    /// <summary>Concurrent callers for one movie share a single request; it is unpublished before it completes.</summary>
+    private Task<Movie?> SharedMovieRequest(string identityId, int movieId)
+    {
+        while (true)
+        {
+            if (movieRequests.TryGetValue(movieId, out var existing)) return existing;
+            var source = new TaskCompletionSource<Movie?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!movieRequests.TryAdd(movieId, source.Task)) continue;
+            _ = CompleteMovieRequestAsync(source, identityId, movieId);
+            return source.Task;
+        }
+    }
+
+    private async Task CompleteMovieRequestAsync(TaskCompletionSource<Movie?> source, string identityId, int movieId)
+    {
+        Movie? result = null;
+        Exception? failure = null;
+        try { result = await FetchMovieAsync(identityId, movieId); }
+        catch (Exception error) { failure = error; }
+        movieRequests.TryRemove(KeyValuePair.Create(movieId, source.Task));
+        if (failure is null) source.SetResult(result);
+        else source.SetException(failure);
+    }
+
+    private async Task<Movie?> FetchMovieAsync(string identityId, int movieId)
+    {
+        var epoch = Interlocked.Read(ref generation);
+        try
+        {
+            var movie = await api.GetAsync("movies/" + movieId.ToString(CultureInfo.InvariantCulture), ClientJson.Default.Movie);
+            Guard(epoch);
+            await store.CacheMoviesAsync(identityId, [movie]);
+            await PublishAsync();
+            return movie;
+        }
+        catch (ApiException error) when (error.Status == HttpStatusCode.NotFound)
+        {
+            Guard(epoch);
+            await store.MarkUnavailableAsync(identityId, movieId);
+            await PublishAsync();
+            return null;
+        }
+    }
+
+    /// <summary>Circle statistics for a movie, or null when there is no circle (or membership was just lost).</summary>
+    public async Task<MovieStats?> StatsAsync(int movieId, CancellationToken cancellation = default)
+    {
+        var identityId = RequireActive();
+        if (State.Group is not { } group) return null;
+        var epoch = Interlocked.Read(ref generation);
+        try
+        {
+            var stats = await api.GetAsync($"groups/{Uri.EscapeDataString(group.Id)}/movies/{movieId.ToString(CultureInfo.InvariantCulture)}/stats",
+                ClientJson.Default.MovieStats, cancellation);
+            Guard(epoch);
+            return stats;
+        }
+        catch (ApiException error) when (error.Status == HttpStatusCode.Forbidden)
+        {
+            Guard(epoch);
+            await store.AdoptGroupAsync(identityId, null);
+            await PublishAsync();
+            return null;
+        }
+    }
+
+    public async Task ToggleWishlistAsync(Movie movie)
+    {
+        var identityId = RequireScope();
+        await store.SetWishlistAsync(identityId, movie, !State.Wishlist.Contains(movie.Id));
+        await PublishAsync();
+    }
+
+    public async Task RefreshFeedAsync(CancellationToken cancellation = default)
+    {
+        var identityId = RequireActive();
+        if (State.Group is not { } group) return;
+        var epoch = Interlocked.Read(ref generation);
+        try
+        {
+            await RefreshFeedCoreAsync(identityId, group, epoch, cancellation);
+            sync = sync with { FeedError = null };
+        }
+        catch (ApiException error) when (error.Status == HttpStatusCode.Unauthorized)
+        {
+            await RevokeAndPublishAsync();
+            throw;
+        }
+        await PublishAsync();
+    }
+
+    public async Task LoadMoreFeedAsync(CancellationToken cancellation = default)
+    {
+        var identityId = RequireActive();
+        if (State.Group is not { } group) return;
+        var scope = await store.ScopeAsync(identityId);
+        if (scope.FeedCursor is not { } cursor) return;
+        var epoch = Interlocked.Read(ref generation);
+        var signature = DiaryMath.SharingSignature(group);
+        var page = await FeedPageAsync(identityId, group, cursor, epoch, cancellation);
+        if (page is null) return;
+        if (DiaryMath.SharingSignature(State.Group) != signature) return;
+        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: true);
+        await PublishAsync();
+    }
+
+    private async Task RefreshFeedCoreAsync(string identityId, Group group, long epoch, CancellationToken cancellation)
+    {
+        var signature = DiaryMath.SharingSignature(group);
+        var page = await FeedPageAsync(identityId, group, null, epoch, cancellation);
+        if (page is null) return;
+        var current = await store.ScopeAsync(identityId);
+        if (DiaryMath.SharingSignature(current.Group) != signature) return;
+        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: false);
+    }
+
+    private async Task<Page<FeedItem>?> FeedPageAsync(string identityId, Group group, string? cursor, long epoch,
+        CancellationToken cancellation)
+    {
+        var path = $"groups/{Uri.EscapeDataString(group.Id)}/feed?limit={FeedPageSize.ToString(CultureInfo.InvariantCulture)}";
+        if (cursor is not null) path += "&cursor=" + Uri.EscapeDataString(cursor);
+        try
+        {
+            var page = await api.GetAsync(path, ClientJson.Default.FeedPage, cancellation);
+            Guard(epoch);
+            return page;
+        }
+        catch (ApiException error) when (error.Status == HttpStatusCode.Forbidden)
+        {
+            Guard(epoch);
+            await store.AdoptGroupAsync(identityId, null);
+            await PublishAsync();
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Fetches missing or stale metadata for movies referenced by the diary, wishlist and outbox. It leaves headroom in the
+    /// request budget for interactive use and stops at the first rate limit or connectivity failure.
+    /// </summary>
+    public async Task HydrateAsync(CancellationToken cancellation = default)
+    {
+        var identityId = RequireActive();
+        var epoch = Interlocked.Read(ref generation);
+        var batch = new List<Movie>();
+        foreach (var movieId in await store.MoviesNeedingMetadataAsync(identityId))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                batch.Add(await api.GetAsync("movies/" + movieId.ToString(CultureInfo.InvariantCulture),
+                    ClientJson.Default.Movie, cancellation, HydrationReserve));
+            }
+            catch (ApiException error) when (error.Status == HttpStatusCode.NotFound)
+            {
+                Guard(epoch);
+                await store.MarkUnavailableAsync(identityId, movieId);
+                continue;
+            }
+            catch (Exception error) when (!cancellation.IsCancellationRequested &&
+                (error is ApiException { Status: HttpStatusCode.TooManyRequests } || ApiClient.IsTransient(error)))
+            {
+                break;
+            }
+            if (batch.Count >= HydrationBatch)
+            {
+                Guard(epoch);
+                await store.CacheMoviesAsync(identityId, batch);
+                batch.Clear();
+                await PublishAsync();
+            }
+        }
+        Guard(epoch);
+        if (batch.Count > 0) await store.CacheMoviesAsync(identityId, batch);
+        await PublishAsync();
+    }
+
+    private async Task HydrateSafelyAsync(CancellationToken cancellation)
+    {
+        try { await HydrateAsync(cancellation); }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
+        {
+            if (error is ApiException { Status: HttpStatusCode.Unauthorized }) await RevokeAndPublishAsync();
+        }
+    }
+
+    private async Task RevokeAndPublishAsync()
+    {
+        await RevokeAsync();
+        await PublishSafelyAsync();
+    }
+}

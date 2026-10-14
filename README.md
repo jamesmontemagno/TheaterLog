@@ -1,6 +1,6 @@
 # TheaterLog
 
-A private, account-free movie diary for small friend groups. Native **iOS 26 / SwiftUI**, local **SwiftData**, and a **.NET 10 isolated Azure Functions** API backed by Azure Table Storage.
+A private, account-free movie diary for small friend groups. Native **iOS 26 / SwiftUI**, an **Android .NET 10 MAUI** client, and a **.NET 10 isolated Azure Functions** API backed by Azure Table Storage.
 
 ## Features
 
@@ -22,10 +22,13 @@ No streaming integration, public profiles, followers, ads, GPS tracking, comment
 | Location | Purpose |
 | --- | --- |
 | `ios/` | Swift package, native app, SwiftData persistence, Xcode project and XcodeGen definition, tests |
+| `maui/` | Android MAUI app, portable client logic for future Windows support, and client tests |
+| `shared/TheaterLog.Contracts/` | Framework-independent API request/response models shared by the .NET backend and MAUI client |
 | `backend/TheaterLog.Api/` | Isolated Functions host, domain services, TMDB proxy, Table Storage |
 | `backend/TheaterLog.Tests/` | Backend behavior and Azurite integration tests |
 | `infra/main.bicep` | Flex Consumption, storage, managed identity, monitoring, optional budget |
 | `docs/storage.md` | Storage architecture, Azure Table row layout, and local persistence |
+| `docs/android-design.md` | Android Material 3 design tokens, components, fonts, and icon subsetting |
 | `.github/workflows/` | Validation and manually approved Azure deployment |
 
 ## Run the backend
@@ -68,7 +71,94 @@ The emulator's version check is disabled for compatibility with current Azure SD
 
 For Azure, set `TABLE_SERVICE_URI` and grant the app's managed identity Storage Table Data Contributor. The template creates the `TheaterLog` table. Local Azurite creates it automatically; other development connection strings require `TABLE_AUTO_CREATE=true` or pre-created tables. `TABLE_NAME` optionally overrides the table name.
 
-See [Storage architecture](docs/storage.md) for the partition and row-key layout, write concurrency, deletion cleanup, and iOS local persistence.
+See [Storage architecture](docs/storage.md) for the partition and row-key layout, write concurrency, deletion cleanup, and iOS and Android local persistence.
+
+## Run the Android app
+
+The Android client is at feature parity with the iOS app: identity setup and recovery, movie search with recent searches and upcoming releases, movie details with circle statistics, a wishlist, repeat-viewing logging with reactions, ratings, reviews, venues, and private/shared visibility, editing and deleting visits with draft protection, a personal diary with statistics and JSON export, circle creation, joining, and a paginated feed, and group administration (invites, member removal, ownership transfer, leaving, withdrawing shares). Changes are saved locally first and synchronized by an offline outbox; conflicts are presented for explicit resolution. iOS continues to use the native Swift app. The launcher icon reuses the iOS app icon.
+
+The UI is a dark-only, black-and-gold Material 3 design built in C# on .NET 10 MAUI's Material 3 controls: a bottom navigation bar with filled/outlined Material Symbols Rounded icons, Roboto Serif display type, edge-to-edge movie details with a collapsing app bar, snackbars, and the Material calendar date picker. Recents thumbnails are hidden and the recovery-code screen blocks screenshots. See [docs/android-design.md](docs/android-design.md) for tokens, components, and how to rebuild the icon font subsets. Font licenses (Apache 2.0 and SIL OFL 1.1) are packaged with the app and listed under **Settings → Licenses**.
+
+Requirements: .NET 10 SDK, the `maui-android` workload, JDK 21, Android SDK API 36, and an Android 8 (API 26) or newer emulator/device. Install tooling after accepting the relevant Android SDK licenses:
+
+```powershell
+dotnet workload install maui-android
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -t:InstallAndroidDependencies -p:AcceptAndroidSdkLicenses=true
+dotnet tool restore
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -c Debug
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -t:Run -c Debug
+```
+
+Start an emulator or connect a device before `-t:Run`. With multiple devices, add `-p:AdbTarget="-s <device-serial>"`. The Google Play package name is `com.refractored.theaterlog`. It can't change after the first upload to Play.
+
+On first launch, Android connects to the same deployed **HTTPS** `/api/v1` endpoint configured by the Xcode project. Override it for development builds with `-p:TheaterLogApiUrl=https://your-function.azurewebsites.net/api/v1`; use a trusted HTTPS endpoint reachable from the emulator/device. If the configured endpoint is invalid, the app asks for one at startup and saves it as a device preference, which then overrides the build default. HTTP endpoints, embedded credentials, query strings, and redirects are rejected. Never embed a TMDB token or bypass TLS validation.
+
+For a local HTTPS backend, Android Debug builds also trust explicitly installed user CA certificates. Install your disposable development CA on the emulator and use an endpoint whose certificate includes the host (typically `10.0.2.2`). Android ignores the network-security `debug-overrides` in Release: only system CAs are trusted, and cleartext remains disabled in both configurations. Remove disposable certificates when testing is finished.
+
+The credential and recovery code are committed together in MAUI `SecureStorage` (Android Keystore-backed), so **Settings → Show recovery code** can reveal the code again; iOS shows it only once. Everything else lives in a versioned SQLite database in app-private storage, and Android backup is disabled. Each change commits in one transaction together with its outbox entry, using stable visit and mutation IDs **before** anything is sent, so saves, edits, and deletes work offline and survive restarts. The sync worker retries with backoff, never duplicates a visit, and keeps conflicting edits for review instead of overwriting them. See [docs/storage.md](docs/storage.md#android-local-persistence) for the schema.
+
+### Android demo mode
+
+Build with `-p:TheaterLogDemoMode=true` to produce an APK that always opens the demo, or launch a Debug build with the `demo` intent extra:
+
+```sh
+dotnet build maui/TheaterLog.App/TheaterLog.App.csproj -c Release -p:TheaterLogDemoMode=true
+adb shell am start -n com.refractored.theaterlog/com.refractored.theaterlog.MainActivity --ez demo true   # Debug builds only
+```
+
+Like the Swift demo, it skips onboarding and opens the shared sample circle, movies, and visits from `DemoCatalog`. An in-process demo backend replaces the network, so the real outbox, sync, feed, statistics, and wishlist code paths run against an **in-memory SQLite store**. Secure storage, the real diary, and the server are never touched. Changes reset on each launch, and **Settings → Reset demo data** restores the samples. Identity recovery/deletion, circle administration, and revealing a recovery code are disabled, and a persistent banner identifies demo mode. Artwork still loads from TMDB over HTTPS when online.
+
+Recovery currently follows the backend's actual `{ "recoveryCode": "..." }` request contract. The replacement-secret replay protocol described later in this README is not implemented by the current backend. If the recovery response is lost, the old code may already have rotated: do not blindly retry. Save the newly returned recovery code from Settings before resetting or moving devices.
+
+### MAUI DevFlow
+
+DevFlow has moved to [dotnet/maui-labs](https://github.com/dotnet/maui-labs/tree/main/src/DevFlow). The app references `Microsoft.Maui.DevFlow.Agent` only in Debug and registers it under `#if DEBUG`; Release does not reference or start the agent. The matching experimental `Microsoft.Maui.Cli` is pinned in `.config/dotnet-tools.json`. Restore it with `dotnet tool restore` rather than relying on a machine-wide tool.
+
+The debug agent uses port 9223 via `maui/TheaterLog.App/.mauidevflow`. For an Android emulator/device:
+
+```powershell
+adb -s <device-serial> reverse tcp:19223 tcp:19223
+adb -s <device-serial> forward tcp:9223 tcp:9223
+dotnet tool run maui -- devflow agent status --agent-port 9223
+dotnet tool run maui -- devflow ui tree --agent-port 9223
+dotnet tool run maui -- devflow ui screenshot --agent-port 9223 --output screen.png
+dotnet tool run maui -- devflow mcp
+```
+
+The repository includes a VS Code MCP server definition in `.vscode/mcp.json`. Copilot CLI can use the same local tool command:
+
+```powershell
+copilot mcp add maui-devflow --type stdio --command dotnet --args tool run maui -- devflow mcp
+```
+
+Run commands from the repository root so the local tool manifest is discovered. Stable `AutomationId` values identify setup, search, logging, diary, feed, and recovery controls. DevFlow can inspect app storage and sensitive screen content: use disposable development identities, never expose its port to untrusted networks, and do not capture credentials/recovery codes or private reviews. Remove forwarding afterward with `adb -s <device-serial> forward --remove tcp:9223` and `adb -s <device-serial> reverse --remove tcp:19223`.
+
+### MAUI structure and future Windows support
+
+`shared/TheaterLog.Contracts` targets plain `net10.0` and owns the API request/response models used by both the backend and MAUI, organized into separate files by API area. Backend-only storage models remain in the API; presentation helpers and persisted client state remain in the client. Moving the contracts does not change their JSON field names, required fields, or storage representation.
+
+`maui/TheaterLog.Client` also targets plain `net10.0` and contains source-generated JSON, API access, the SQLite store, outbox sync, conflict handling, presentation math, and the demo backend. Its storage interfaces are implemented in `TheaterLog.App/Services`; the design system lives in `TheaterLog.App/Design` and screens in `TheaterLog.App/Pages`. Android-specific startup, manifests, and handler customizations stay in `Platforms/Android`. Client logic has no Android or MAUI dependency and can be tested without workloads. Debug APKs embed their assemblies, so they can be installed directly for emulator smoke tests without Visual Studio fast deployment.
+
+Android is the only enabled MAUI target today. When Windows is added, extend the app to conditionally target `net10.0-windows10.0.19041.0`, add the WinUI startup/manifest under `Platforms/Windows`, set Windows minimum-version properties, and adapt navigation/window sizing. Reuse the same client, storage abstractions, and screens; do not add MAUI iOS/Mac Catalyst targets or require Apple workloads. Windows signing, packaging, and desktop UI validation belong to that later change.
+
+```powershell
+dotnet test maui\TheaterLog.Client.Tests\TheaterLog.Client.Tests.csproj -c Release
+dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -c Release
+```
+
+CI runs portable unit tests (including a setup → circle → shared viewing → restart lifecycle smoke test) and Android Debug/Release builds only when the MAUI source/assets/tests, shared contracts, or relevant build/workflow configuration change. Pull requests are checked against their base branch; pushes to `main` check the pushed commits. Documentation-only pull requests/pushes skip these jobs; manual validation runs them regardless. Filtering is job-level so unrelated changes still report skipped checks instead of leaving required checks pending. The native Swift/iOS job is separate and runs only for `ios/` changes; it does not build MAUI for iOS.
+
+Android CI uses Ubuntu 24.04 with its preinstalled Android SDK and JDK 21, builds one ARM64 target in both configurations, and retains Release trimming/AOT validation. NuGet packages are cached separately from the Android workload. Workload packs, manifests, and installation metadata live in an isolated SDK directory and are cached by exact SDK version, OS/architecture, and workload configuration, without fallback to incompatible workload caches. Debug and Release builds remain sequential and each restores its configuration-specific dependencies. No emulator, Azure account, or TMDB token is required for the portable tests.
+
+For a device smoke test, use a disposable identity and test backend: configure HTTPS, create/recover a diary, create/join a circle, search and open a movie, log private/shared repeat visits, refresh Diary/Circle, and relaunch. Interrupt a save and verify its persisted retry sends the same visit exactly once. Confirm Debug exposes DevFlow and Release does not. Screenshots should contain synthetic data only and never show recovery or invite codes; a local in-memory test backend does not validate Azure Table Storage or the live TMDB service.
+
+The Android demo mode (above) uses the same sample catalog as the Swift app, so demo screenshots match across platforms without a backend. Use a disposable test backend when the smoke test must exercise the real API client and backend contracts.
+
+### Android release builds
+
+Run **Actions → Build & Sign - Android** to produce a Google Play App Bundle. Enter a version name such as `1.0.0` and, optionally, a version code; the run number is used when it is blank. The workflow writes them into `ApplicationDisplayVersion` and `ApplicationVersion` in `TheaterLog.App.csproj` before building (the change is not committed) and checks that the built manifest carries them. Google Play requires every upload to have a higher version code than the last.
+
+The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the production API with demo mode off. It signs the bundle with the upload key from four repository secrets: `ANDROID_PLAYSTORE_KEYSTORE` (the base64-encoded keystore), `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD`, `ANDROID_PLAYSTORE_KEY_ALIAS` and `ANDROID_PLAYSTORE_KEY_PASSWORD`. It then verifies the signature and uploads the bundle as a run artifact. The run summary shows the upload certificate's SHA-256 fingerprint, which should match the upload key on Play Console's **App signing** page.
 
 ## Run the iOS app
 

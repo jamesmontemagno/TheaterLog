@@ -252,6 +252,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
             db.Update(row);
         }
         CacheMovie(db, identityId, movie, now);
+        db.Delete<WishlistRow>(Key(identityId, movie.Id.ToString()));
         InsertMutation(db, identityId, draft, write, isDelete: false, now);
         if (editorDraftKey is not null) db.Delete<DraftRow>(Key(identityId, editorDraftKey));
         return write;

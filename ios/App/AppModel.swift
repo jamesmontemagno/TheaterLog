@@ -308,6 +308,7 @@ import TheaterLogCore
         } else {
             try store.saveDraft(viewing, movie: movie)
         }
+        try store.removeWishlistMovie(movie.id)
         try reload()
         Task { await sync() }
     }

@@ -95,6 +95,19 @@ struct PersistenceTests {
         #expect(try store.wishlistMovies() == [second])
     }
 
+    @Test func savingViewingRemovesMovieFromWishlist() throws {
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "viewer"
+        let movie = Movie(id: 1, title: "Film")
+        try store.setWishlistMovies([movie, Movie(id: 2, title: "Other film")])
+        let model = AppModel(store: store, isolated: true)
+        try model.reload()
+
+        try model.save(Viewing(movieId: movie.id), movie: movie)
+
+        #expect(model.wishlist.map(\.id) == [2])
+    }
+
     @Test func recentSearchResultsAreDistinctAndMostRecentFirst() async throws {
         let model = try AppModel.demo()
         await model.start()

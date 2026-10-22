@@ -70,6 +70,18 @@ public sealed class StoreTests
     }
 
     [Fact]
+    public async Task SavingViewingRemovesMovieFromWishlist()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.ToggleWishlistAsync(TestData.Film);
+        await harness.Session.ToggleWishlistAsync(TestData.SecondFilm);
+
+        await harness.Session.SaveViewingAsync(TestData.Visit());
+
+        Assert.Equal([TestData.SecondFilm.Id], harness.State.Wishlist);
+    }
+
+    [Fact]
     public async Task HydrationLeavesBudgetHeadroomForInteractiveRequests()
     {
         await using var harness = await Harness.CreateAsync(movieBudget: 60);

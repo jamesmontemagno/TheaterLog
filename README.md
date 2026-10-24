@@ -204,6 +204,8 @@ xcodebuild test -project ios/TheaterLog.xcodeproj -scheme TheaterLog \
 
 Choose an installed simulator name from `xcrun simctl list devices available`. CI selects an available iOS 26 iPhone automatically. Linux can validate the portable Swift core but cannot compile SwiftUI, SwiftData, Keychain Services, or simulator UI tests.
 
+The iOS CI job starts that simulator before project generation and portable tests, then waits for it to finish booting before running the full native test scheme (including every UI test and coverage). XcodeGen installation skips unrelated Homebrew auto-updates and cleanup. Build caching is deferred: trial runs verified compilation reuse but did not demonstrate net job savings sufficient to justify native cache compatibility and timestamp-restoration machinery. Tests always execute, and no overall runtime or cost reduction is claimed from these setup changes.
+
 ## API contract
 
 JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD`. Errors have `code` and `message`. Private operations require bearer-token authentication through the HTTP Authorization header; identifiers alone never grant access.

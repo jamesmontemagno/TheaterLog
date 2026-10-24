@@ -6,6 +6,31 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_maui_client:
+        description: Run portable .NET client tests
+        type: boolean
+        default: false
+      android_configuration:
+        description: Android build (Debug includes DevFlow)
+        type: choice
+        default: Skip
+        options:
+          - Skip
+          - Release
+          - Debug
+      run_backend:
+        description: Run backend tests, Table Storage integration and publish validation
+        type: boolean
+        default: false
+      run_infra:
+        description: Validate Bicep infrastructure
+        type: boolean
+        default: false
+      run_ios:
+        description: Run ALL iOS tests (portable Swift, native and UI) on macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,25 +47,34 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      maui: ${{ steps.filter.outputs.maui }}
-      ios: ${{ steps.filter.outputs.ios }}
+      maui_client: ${{ steps.filter.outputs.maui_client }}
+      android: ${{ steps.filter.outputs.android }}
+      backend: ${{ steps.filter.outputs.backend }}
+      infra: ${{ steps.filter.outputs.infra }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: dorny/paths-filter@15192bc058cc28a13dbf6cde61f19e18988b7af6 # v3.0.2
+      - uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
         id: filter
+        if: github.event_name != 'workflow_dispatch'
         with:
           predicate-quantifier: every
           filters: |
-            maui:
-              - '{maui/**,shared/TheaterLog.Contracts/**,ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml}'
+            maui_client:
+              - '{maui/TheaterLog.Client/**,maui/TheaterLog.Client.Tests/**,shared/TheaterLog.Contracts/**,maui/Directory.Build.*,maui/Directory.Packages.props,maui/[Nn]u[Gg]et.[Cc]onfig,shared/Directory.Build.*,shared/Directory.Packages.props,shared/[Nn]u[Gg]et.[Cc]onfig,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml,.github/scripts/**}'
               - '!**/*.md'
-            ios:
-              - 'ios/**'
+            android:
+              - '{maui/TheaterLog.App/**,maui/TheaterLog.Client/**,shared/TheaterLog.Contracts/**,maui/Directory.Build.*,maui/Directory.Packages.props,maui/[Nn]u[Gg]et.[Cc]onfig,shared/Directory.Build.*,shared/Directory.Packages.props,shared/[Nn]u[Gg]et.[Cc]onfig,ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png,.config/dotnet-tools.json,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml,.github/scripts/**}'
+              - '!**/*.md'
+            backend:
+              - '{backend/**,shared/TheaterLog.Contracts/**,shared/Directory.Build.*,shared/Directory.Packages.props,shared/[Nn]u[Gg]et.[Cc]onfig,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml,.github/scripts/**}'
+              - '!**/*.md'
+            infra:
+              - '{infra/**,.github/workflows/ci.yml,.github/scripts/**}'
               - '!**/*.md'
 
   maui-client:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.maui == 'true'
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_maui_client) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.maui_client == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -62,12 +96,13 @@ jobs:
 
   android:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.maui == 'true'
+    if: (github.event_name == 'workflow_dispatch' && inputs.android_configuration != 'Skip') || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.android == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       DOTNET_INSTALL_DIR: ${{ github.workspace }}/.dotnet
       NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+      BUILD_CONFIGURATION: ${{ github.event_name == 'workflow_dispatch' && inputs.android_configuration || 'Release' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
@@ -105,26 +140,25 @@ jobs:
           -t:InstallAndroidDependencies -f net10.0-android -r android-arm64
           -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
           -p:AcceptAndroidSdkLicenses=true
-      - name: Build Android with DevFlow
+      - name: Build Android (${{ env.BUILD_CONFIGURATION }})
         run: >-
           dotnet build maui/TheaterLog.App/TheaterLog.App.csproj
-          --configuration Debug -f net10.0-android -r android-arm64
-          -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
-      - name: Build Android without DevFlow
-        run: >-
-          dotnet build maui/TheaterLog.App/TheaterLog.App.csproj
-          --configuration Release -f net10.0-android -r android-arm64
+          --configuration "$BUILD_CONFIGURATION" -f net10.0-android -r android-arm64
           -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
 
   backend:
+    needs: changes
+    if: (github.event_name == 'workflow_dispatch' && (inputs.run_backend || inputs.run_infra)) || (github.event_name != 'workflow_dispatch' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.infra == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_backend) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.backend == 'true')
         with:
           dotnet-version: 10.0.x
       - name: Start Table Storage emulator
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_backend) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.backend == 'true')
         run: |
           docker run -d --name theaterlog-azurite \
             -p 127.0.0.1:10000:10000 -p 127.0.0.1:10001:10001 -p 127.0.0.1:10002:10002 \
@@ -137,17 +171,20 @@ jobs:
           docker logs theaterlog-azurite
           exit 1
       - name: Test backend and Table Storage integration
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_backend) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.backend == 'true')
         run: dotnet test "$GITHUB_WORKSPACE/backend/TheaterLog.slnx" --configuration Release
         env:
           AZURITE_TESTS: 'true'
       - name: Verify publish output
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_backend) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.backend == 'true')
         run: dotnet publish "$GITHUB_WORKSPACE/backend/TheaterLog.Api/TheaterLog.Api.csproj" --configuration Release --output "$RUNNER_TEMP/publish"
       - name: Validate infrastructure
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_infra) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.infra == 'true')
         run: az bicep build --file "$GITHUB_WORKSPACE/infra/main.bicep" --outfile "$RUNNER_TEMP/main.json"
 
   ios:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ios == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.run_ios
     runs-on: macos-26
     timeout-minutes: 30
     steps:

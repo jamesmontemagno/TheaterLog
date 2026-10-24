@@ -152,6 +152,9 @@ typealias AccountState = TheaterSchemaV1.AccountState
         guard let wishlistKey else { return }
         defaults.set(try Wire.encoder().encode(movies), forKey: wishlistKey)
     }
+    func removeWishlistMovie(_ id: Int) throws {
+        try setWishlistMovies(wishlistMovies().filter { $0.id != id })
+    }
     func feed() throws -> [CachedFeed] {
         try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
             SortDescriptor(\.updatedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)

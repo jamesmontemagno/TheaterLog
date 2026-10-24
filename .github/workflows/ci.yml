@@ -152,23 +152,74 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Test portable Swift core
-        run: swift test --package-path "$GITHUB_WORKSPACE/ios"
+      - name: Prepare build cache paths and check timestamp helper
+        run: |
+          echo "IOS_DERIVED_DATA=$RUNNER_TEMP/DerivedData" >> "$GITHUB_ENV"
+          echo "IOS_INPUT_MANIFEST=$RUNNER_TEMP/ios-build-inputs.json" >> "$GITHUB_ENV"
+          python3 -m unittest discover -s ios/ci -p 'test_*.py'
+      - name: Select and start an available iPhone simulator
+        run: |
+          read -r DEVICE_ID DEVICE_STATE < <(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; d=next(d for runtime, group in devices.items() if "iOS-26" in runtime for d in group if d["name"].startswith("iPhone")); print(d["udid"], d["state"])')
+          echo "SIMULATOR_ID=$DEVICE_ID" >> "$GITHUB_ENV"
+          if [ "$DEVICE_STATE" != "Booted" ]; then
+            xcrun simctl boot "$DEVICE_ID"
+          fi
       - name: Generate Xcode project
         working-directory: ios
         run: |
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           xcodegen generate
-      - name: Select an available iPhone simulator
+      - name: Identify compatible iOS build cache
+        id: ios-cache
         run: |
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, group in devices.items() if "iOS-26" in runtime for d in group if d["name"].startswith("iPhone")))')
-          echo "SIMULATOR_ID=$DEVICE_ID" >> "$GITHUB_ENV"
+          TOOLCHAIN=$({
+            xcodebuild -version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            xcrun --sdk iphonesimulator --show-sdk-build-version
+            xcrun --sdk iphonesimulator --show-sdk-path
+            swift --version
+            xcodegen --version
+            sw_vers -productVersion
+            uname -m
+            printf '%s\n' "$GITHUB_WORKSPACE" "$RUNNER_TEMP" 'Debug-coverage-unsigned'
+          } | shasum -a 256 | cut -d ' ' -f 1)
+          echo "toolchain=$TOOLCHAIN" >> "$GITHUB_OUTPUT"
+      - name: Restore iOS build artifacts
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: ios-build-cache
+        with:
+          path: |
+            ${{ env.IOS_DERIVED_DATA }}/Build
+            ${{ env.IOS_DERIVED_DATA }}/ModuleCache.noindex
+            ${{ env.IOS_DERIVED_DATA }}/SDKStatCaches.noindex
+            ${{ github.workspace }}/ios/.build
+            ${{ env.IOS_INPUT_MANIFEST }}
+          key: ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ios-cache.outputs.toolchain }}-${{ hashFiles('ios/project.yml', 'ios/Package.swift', 'ios/**/Package.resolved', 'ios/TheaterLog.xcodeproj/project.pbxproj', 'ios/TheaterLog.xcodeproj/xcshareddata/xcschemes/*', 'ios/ci/*.py') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ios-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ios-cache.outputs.toolchain }}-${{ hashFiles('ios/project.yml', 'ios/Package.swift', 'ios/**/Package.resolved', 'ios/TheaterLog.xcodeproj/project.pbxproj', 'ios/TheaterLog.xcodeproj/xcshareddata/xcschemes/*', 'ios/ci/*.py') }}-
+      - name: Restore unchanged build input timestamps
+        run: python3 ios/ci/build_inputs.py "$GITHUB_WORKSPACE" "$IOS_INPUT_MANIFEST"
+      - name: Test portable Swift core
+        run: swift test --package-path "$GITHUB_WORKSPACE/ios"
+      - name: Wait for simulator startup
+        run: xcrun simctl bootstatus "$SIMULATOR_ID" -b
       - name: Build and test iOS app
         run: |
           xcodebuild test \
             -project "$GITHUB_WORKSPACE/ios/TheaterLog.xcodeproj" \
             -scheme TheaterLog \
+            -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -derivedDataPath "$IOS_DERIVED_DATA" \
             -resultBundlePath "$RUNNER_TEMP/TheaterLog.xcresult" \
             CODE_SIGNING_ALLOWED=NO
+      - name: Save successful iOS build artifacts
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ env.IOS_DERIVED_DATA }}/Build
+            ${{ env.IOS_DERIVED_DATA }}/ModuleCache.noindex
+            ${{ env.IOS_DERIVED_DATA }}/SDKStatCaches.noindex
+            ${{ github.workspace }}/ios/.build
+            ${{ env.IOS_INPUT_MANIFEST }}
+          key: ${{ steps.ios-build-cache.outputs.cache-primary-key }}

@@ -146,9 +146,9 @@ dotnet test maui\TheaterLog.Client.Tests\TheaterLog.Client.Tests.csproj -c Relea
 dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -c Release
 ```
 
-CI runs portable unit tests (including a setup → circle → shared viewing → restart lifecycle smoke test) and Android Debug/Release builds only when the MAUI source/assets/tests, shared contracts, or relevant build/workflow configuration change. Pull requests are checked against their base branch; pushes to `main` check the pushed commits. Documentation-only pull requests/pushes skip these jobs; manual validation runs them regardless. Filtering is job-level so unrelated changes still report skipped checks instead of leaving required checks pending. The native Swift/iOS job is separate and runs only for `ios/` changes; it does not build MAUI for iOS.
+CI runs portable unit tests (including a setup → circle → shared viewing → restart lifecycle smoke test) when client source/tests, shared contracts, or relevant build/workflow configuration change. Android gets **one Release ARM64 build** when app/client source, resources (including the shared iOS app icon), shared contracts, or relevant configuration change. Client-test-only changes do not rebuild Android, and app-only changes do not rerun portable client tests. Pull requests are checked against their base branch; pushes to `main` check the pushed commits, including deletions and renames. Documentation-only changes skip these jobs. Filtering is job-level: the workflow still runs and unrelated jobs report skipped checks. Existing job names are retained; no branch protection changes are needed.
 
-Android CI uses Ubuntu 24.04 with its preinstalled Android SDK and JDK 21, builds one ARM64 target in both configurations, and retains Release trimming/AOT validation. NuGet packages are cached separately from the Android workload. Workload packs, manifests, and installation metadata live in an isolated SDK directory and are cached by exact SDK version, OS/architecture, and workload configuration, without fallback to incompatible workload caches. Debug and Release builds remain sequential and each restores its configuration-specific dependencies. No emulator, Azure account, or TMDB token is required for the portable tests.
+Android CI uses Ubuntu 24.04 with its preinstalled Android SDK and JDK 21 and retains Release trimming/AOT validation. The `InstallAndroidDependencies` target provisions SDK dependencies; it is not a second full app build. Debug/DevFlow compilation remains available on demand rather than running alongside Release every time. NuGet packages are cached separately from the Android workload. Workload packs, manifests, and installation metadata live in an isolated SDK directory and are cached by exact SDK version, OS/architecture, and workload configuration, without fallback to incompatible workload caches. Each selected configuration restores its own dependencies. No emulator, Azure account, or TMDB token is required for the portable tests.
 
 For a device smoke test, use a disposable identity and test backend: configure HTTPS, create/recover a diary, create/join a circle, search and open a movie, log private/shared repeat visits, refresh Diary/Circle, and relaunch. Interrupt a save and verify its persisted retry sends the same visit exactly once. Confirm Debug exposes DevFlow and Release does not. Screenshots should contain synthetic data only and never show recovery or invite codes; a local in-memory test backend does not validate Azure Table Storage or the live TMDB service.
 
@@ -204,7 +204,25 @@ xcodebuild test -project ios/TheaterLog.xcodeproj -scheme TheaterLog \
 
 Choose an installed simulator name from `xcrun simctl list devices available`. CI selects an available iOS 26 iPhone automatically. Linux can validate the portable Swift core but cannot compile SwiftUI, SwiftData, Keychain Services, or simulator UI tests.
 
-The iOS CI job starts that simulator before project generation and portable tests, then waits for it to finish booting before running the full native test scheme (including every UI test and coverage). XcodeGen installation skips unrelated Homebrew auto-updates and cleanup. Build caching is deferred: trial runs verified compilation reuse but did not demonstrate net job savings sufficient to justify native cache compatibility and timestamp-restoration machinery. Tests always execute, and no overall runtime or cost reduction is claimed from these setup changes.
+### Selective CI and on-demand validation
+
+**All iOS tests are manual-only**, including portable Swift tests. Automatic pushes and pull requests never allocate a macOS runner, even for iOS source or workflow changes. This intentionally trades automatic iOS regression detection for lower macOS usage; run the full suite on the relevant branch before merging iOS changes and before an iOS release.
+
+In **Actions → Validate → Run workflow**, select the branch/ref to test and explicitly enable the desired workloads. All manual inputs default to off/Skip and ignore automatic path routing:
+
+| Input | Work performed |
+| --- | --- |
+| `run_maui_client` | Portable .NET client unit and lifecycle smoke tests |
+| `android_configuration` | `Skip` (default), `Release` (without DevFlow), or `Debug` (with DevFlow); exactly one build |
+| `run_backend` | Backend tests, Azurite/Table Storage integration and publish validation |
+| `run_infra` | Bicep validation, without backend SDK setup, tests or publish |
+| `run_ios` | Full portable Swift, native unit and simulator UI suite on macOS |
+
+For example, `gh workflow run ci.yml --ref <branch> -f run_ios=true` runs only iOS tests plus the inexpensive routing job; `gh workflow run ci.yml --ref <branch> -f android_configuration=Debug` validates DevFlow without running Release or unrelated suites. Neither command signs, releases or deploys anything.
+
+Automatic backend tests/publish run only for `backend/`, shared .NET contracts or relevant .NET/CI configuration changes. Infrastructure validation runs only for `infra/` or CI configuration changes, within the existing `backend` job. MAUI and shared .NET build configuration is routed to its consumers; root `global.json`, MSBuild/NuGet configuration, `.github/workflows/ci.yml` and `.github/scripts/` changes rerun the relevant Linux checks. Unrelated iOS, marketing, store assets and documentation changes do not trigger Linux builds (except the app icon used by Android).
+
+The manual iOS job retains every test: it starts the simulator before project generation and portable tests, then waits for boot before running the full native test scheme (including every UI test and coverage). XcodeGen installation skips unrelated Homebrew auto-updates and cleanup. Build caching remains deferred because trials did not demonstrate net job savings. Savings here come from fewer automatic builds/runs, not faster or reduced test suites; actual billed savings depend on the change mix and manual-run frequency.
 
 ## API contract
 

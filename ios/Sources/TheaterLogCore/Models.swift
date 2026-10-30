@@ -228,6 +228,39 @@ public struct DeleteWrite: Codable, Sendable {
     }
 }
 
+public enum DiarySort: String, CaseIterable, Sendable {
+    case newestSeen, oldestSeen, highestRating, lowestRating
+
+    public var title: String {
+        switch self {
+        case .newestSeen: "Date seen: newest first"
+        case .oldestSeen: "Date seen: oldest first"
+        case .highestRating: "Rating: highest first"
+        case .lowestRating: "Rating: lowest first"
+        }
+    }
+
+    public var groupsByYear: Bool { self == .newestSeen || self == .oldestSeen }
+
+    public func sorted(_ entries: [Viewing]) -> [Viewing] {
+        entries.filter { !$0.deleted }.sorted { left, right in
+            if !groupsByYear {
+                let leftRating = DiaryMath.stars(left.ratingHalfStars)
+                let rightRating = DiaryMath.stars(right.ratingHalfStars)
+                if leftRating != rightRating {
+                    guard let leftRating else { return false }
+                    guard let rightRating else { return true }
+                    return self == .highestRating ? leftRating > rightRating : leftRating < rightRating
+                }
+            }
+            if left.seenDate != right.seenDate {
+                return self == .oldestSeen ? left.seenDate < right.seenDate : left.seenDate > right.seenDate
+            }
+            return left.id < right.id
+        }
+    }
+}
+
 public enum DiaryMath {
     public static func stars(_ halfStars: Int?) -> Double? {
         guard let halfStars, (1...10).contains(halfStars) else { return nil }

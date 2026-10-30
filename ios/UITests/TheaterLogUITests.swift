@@ -218,4 +218,33 @@ import XCTest
         XCTAssertEqual(XCTWaiter.wait(for: [oneEntry], timeout: 15), .completed)
         XCTAssertFalse(original.exists)
     }
+
+    func testDiarySortMenuChangesOrderAndSurvivesTabSwitch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        let sort = app.buttons["sortDiary"]
+        XCTAssertTrue(sort.waitForExistence(timeout: 10))
+        let entries = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-"))
+        let newest = entries.firstMatch.identifier
+        XCTAssertFalse(newest.isEmpty)
+
+        sort.tap()
+        app.buttons["Date seen: oldest first"].tap()
+        XCTAssertEqual(sort.value as? String, "Date seen: oldest first")
+        XCTAssertNotEqual(entries.firstMatch.identifier, newest)
+        sort.tap()
+        app.buttons["Rating: lowest first"].tap()
+        XCTAssertEqual(sort.value as? String, "Rating: lowest first")
+        app.tabBars.buttons["Discover"].tap()
+        app.tabBars.buttons["Diary"].tap()
+        XCTAssertEqual(sort.value as? String, "Rating: lowest first")
+        sort.tap()
+        app.buttons["Rating: highest first"].tap()
+        XCTAssertEqual(sort.value as? String, "Rating: highest first")
+        sort.tap()
+        app.buttons["Date seen: newest first"].tap()
+        XCTAssertEqual(entries.firstMatch.identifier, newest)
+    }
 }

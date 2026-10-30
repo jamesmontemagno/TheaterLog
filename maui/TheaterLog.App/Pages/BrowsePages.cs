@@ -22,6 +22,7 @@ public abstract class BrowsePage : DestinationPage
     private readonly ImageButton clear;
     private readonly SegmentedControl sections = new("Upcoming", "Recent Searches");
     private readonly VerticalStackLayout intro;
+    private readonly Button? refreshCrew;
     private readonly Label heading = Ui.Overline("");
     private readonly HorizontalStackLayout messageRow;
     private readonly Label message = Ui.Secondary(null, TextRole.BodySmall);
@@ -32,6 +33,11 @@ public abstract class BrowsePage : DestinationPage
     private readonly CollectionView grid;
     private readonly GridItemsLayout layout = new(2, ItemsLayoutOrientation.Vertical) { HorizontalItemSpacing = 16, VerticalItemSpacing = 4 };
     private readonly ObservableCollection<Movie> results = [];
+    private readonly WishlistCrewViewings crewViewings;
+    private readonly HashSet<PosterCard> visibleCards = [];
+    private bool pageVisible;
+    private bool refreshingCrew;
+    private bool refreshingCircle;
     private CancellationTokenSource? request;
     private int page = 1;
     private bool hasMore;
@@ -41,6 +47,8 @@ public abstract class BrowsePage : DestinationPage
     protected BrowsePage(SessionHost host, bool logging) : base(host, logging ? "Log" : "Discover")
     {
         this.logging = logging;
+        crewViewings = new WishlistCrewViewings(Session);
+        crewViewings.Changed += (_, _) => Dispatcher.Dispatch(() => UpdateCrewViewings(State));
         query = new Entry
         {
             Placeholder = logging ? "Search for a title" : "Search movies",
@@ -61,7 +69,15 @@ public abstract class BrowsePage : DestinationPage
         var title = Ui.Text(logging ? "What did you see?" : "Find your next\nbig-screen memory.", TextRole.HeadlineLarge);
         SemanticProperties.SetHeadingLevel(title, SemanticHeadingLevel.Level1);
         intro = new VerticalStackLayout { Spacing = 12, Children = { title } };
-        if (logging) intro.Add(Ui.Secondary("Choose a saved film or search for a title. Every log creates a separate cinema visit.", TextRole.BodyLarge));
+        if (logging)
+        {
+            intro.Add(Ui.Secondary("Choose a saved film or search for a title. Every log creates a separate cinema visit.", TextRole.BodyLarge));
+            refreshCrew = Ui.Button("Refresh crew viewings", ButtonKind.Text, Icons.Refresh, async (_, _) => await RefreshCrewViewings());
+            refreshCrew.AutomationId = "RefreshCrewViewings";
+            refreshCrew.HorizontalOptions = LayoutOptions.Start;
+            SemanticProperties.SetHint(refreshCrew, "Refreshes circle membership and checks visible wishlist films.");
+            intro.Add(refreshCrew);
+        }
         else intro.Add(sections);
 
         messageRow = new HorizontalStackLayout { Spacing = 8, Children = { Icons.Glyph(Icons.Info, Palette.OnSurfaceVariant, 18), message } };
@@ -86,6 +102,12 @@ public abstract class BrowsePage : DestinationPage
             {
                 var card = new PosterCard();
                 card.Clicked += async (_, _) => { if (card.BindingContext is Movie movie) await Nav.OpenMovie(movie); };
+                if (logging)
+                {
+                    card.Loaded += (_, _) => { visibleCards.Add(card); UpdateCrewViewings(State); };
+                    card.Unloaded += (_, _) => { visibleCards.Remove(card); UpdateCrewViewings(State); };
+                    card.MovieChanged += (_, _) => UpdateCrewViewings(State);
+                }
                 return card;
             }),
             Footer = more
@@ -129,14 +151,61 @@ public abstract class BrowsePage : DestinationPage
 
     protected override void OnAppearing()
     {
+        pageVisible = true;
+        _ = crewViewings.UpdateAsync(State, [], refresh: true);
         base.OnAppearing();
         if (results.Count == 0 && !loading) Search();
+    }
+
+    protected override void OnDisappearing()
+    {
+        pageVisible = false;
+        UpdateCrewViewings(State);
+        base.OnDisappearing();
     }
 
     protected override void Render(SessionState state)
     {
         if (Term.Length == 0 && (logging || ShowingRecent)) Replace(Saved(state));
+        UpdateCrewViewings(state);
         UpdateChrome();
+    }
+
+    private void UpdateCrewViewings(SessionState state) => _ = UpdateCrewViewingsAsync(state);
+
+    private Task UpdateCrewViewingsAsync(SessionState state, bool refresh = false)
+    {
+        if (!logging) return Task.CompletedTask;
+        var showingWishlist = pageVisible && Term.Length == 0;
+        var cards = visibleCards.ToList();
+        var pending = crewViewings.UpdateAsync(state, showingWishlist && !refreshingCircle
+            ? cards.Select(c => c.BindingContext).OfType<Movie>().Select(m => m.Id).ToList() : [], refresh);
+        foreach (var card in cards)
+            card.SetCrewViewings(showingWishlist && card.BindingContext is Movie movie ? crewViewings.For(movie.Id) : null);
+        return pending;
+    }
+
+    private async Task RefreshCrewViewings()
+    {
+        if (refreshingCrew || State.Sync.IsSyncing || !State.CanEdit || State.Group is null) return;
+        refreshingCrew = refreshingCircle = true;
+        try
+        {
+            await Run(async () =>
+            {
+                try { await Session.SyncAsync(); }
+                finally
+                {
+                    refreshingCircle = false;
+                    await UpdateCrewViewingsAsync(State, refresh: true);
+                }
+            }, refreshCrew, "Refreshing…");
+        }
+        finally
+        {
+            refreshingCrew = refreshingCircle = false;
+            UpdateChrome();
+        }
     }
 
     private IReadOnlyList<Movie> Saved(SessionState state) =>
@@ -147,6 +216,7 @@ public abstract class BrowsePage : DestinationPage
         request?.Cancel();
         var cancel = request = new CancellationTokenSource();
         var term = Term;
+        UpdateCrewViewings(State);
         page = 1;
         hasMore = false;
         savedFallback = false;
@@ -244,6 +314,11 @@ public abstract class BrowsePage : DestinationPage
     {
         var term = Term;
         intro.IsVisible = term.Length == 0;
+        if (refreshCrew is not null)
+        {
+            refreshCrew.IsVisible = State.Group is not null;
+            refreshCrew.IsEnabled = State.CanEdit && !State.Sync.IsSyncing && !refreshingCrew;
+        }
         heading.Text = logging ? "ON YOUR RADAR"
             : ShowingRecent ? "RECENT SEARCH RESULTS"
             : Host.IsDemo ? "SAMPLE FILMS"

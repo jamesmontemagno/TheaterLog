@@ -243,22 +243,44 @@ public sealed class PosterCard : PressableView
     private readonly Artwork poster = new(16, 40) { AspectRatio = 1.5 };
     private readonly Label title = Ui.Text(null, TextRole.TitleSmall).Lines(2);
     private readonly Label year = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant);
+    private readonly Label crew = Ui.Text(null, TextRole.BodySmall, Palette.Gold);
+    public event EventHandler? MovieChanged;
 
     public PosterCard() : base(16)
     {
-        Body = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(0, 0, 0, 12), Children = { poster, title, year } };
+        crew.IsVisible = false;
+        Body = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(0, 0, 0, 12), Children = { poster, title, year, crew } };
         Hint = "Opens movie details";
     }
 
     protected override void OnBindingContextChanged()
     {
         base.OnBindingContextChanged();
+        SetCrewViewings(null);
+        if (BindingContext is Movie movie)
+        {
+            poster.Url = movie.PosterUrl("w342");
+            title.Text = movie.Title;
+            year.Text = movie.Year();
+            year.IsVisible = year.Text.Length > 0;
+            Description = string.IsNullOrEmpty(year.Text) ? movie.Title : $"{movie.Title}, {year.Text}";
+        }
+        else
+        {
+            poster.Url = title.Text = year.Text = null;
+            year.IsVisible = false;
+            Description = null;
+        }
+        MovieChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetCrewViewings(CrewViewingStatus? status)
+    {
+        crew.Text = status?.Text;
+        crew.IsVisible = status is not null;
+        crew.TextColor = status?.Viewers is { Count: > 0 } ? Palette.Gold : Palette.OnSurfaceVariant;
         if (BindingContext is not Movie movie) return;
-        poster.Url = movie.PosterUrl("w342");
-        title.Text = movie.Title;
-        year.Text = movie.Year();
-        year.IsVisible = year.Text.Length > 0;
-        Description = string.IsNullOrEmpty(year.Text) ? movie.Title : $"{movie.Title}, {year.Text}";
+        Description = $"{movie.Title}, {movie.Year()}" + (status is null ? "" : $". {status.AccessibilityText}");
     }
 }
 

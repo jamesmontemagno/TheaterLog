@@ -64,6 +64,10 @@ public sealed class ApiClient
         using var response = await SendCoreAsync(HttpMethod.Delete, path, null, true, cancellation);
     }
 
+    /// <summary>A bodiless delete that returns a JSON result.</summary>
+    public Task<T> DeleteAsync<T>(string path, JsonTypeInfo<T> type, CancellationToken cancellation = default) =>
+        SendAsync(HttpMethod.Delete, path, null, type, true, cancellation);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string path, HttpContent? body,
         JsonTypeInfo<T> type, bool authenticated, CancellationToken cancellation, int budgetReserve = 0)
     {

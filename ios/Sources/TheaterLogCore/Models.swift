@@ -147,6 +147,113 @@ public struct FeedItem: Codable, Sendable, Identifiable {
     public var review: String?
     public var location: String?
     public var updatedAt: Date
+    /// Circle members' emoji on this visit (not the author's own verdict in `reaction`).
+    public var reactions: [FeedReaction] = []
+}
+
+extension FeedItem {
+    private enum CodingKeys: String, CodingKey {
+        case id, identityId, displayName, movie, seenDate, ratingHalfStars, reaction, review, location, updatedAt, reactions
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        identityId = try values.decode(String.self, forKey: .identityId)
+        displayName = try values.decode(String.self, forKey: .displayName)
+        movie = try values.decode(Movie.self, forKey: .movie)
+        seenDate = try values.decode(Date.self, forKey: .seenDate)
+        ratingHalfStars = try values.decodeIfPresent(Int.self, forKey: .ratingHalfStars)
+        reaction = try values.decodeIfPresent(Reaction.self, forKey: .reaction)
+        review = try values.decodeIfPresent(String.self, forKey: .review)
+        location = try values.decodeIfPresent(String.self, forKey: .location)
+        updatedAt = try values.decode(Date.self, forKey: .updatedAt)
+        // Older cached rows and servers predating reactions omit the field.
+        reactions = try values.decodeIfPresent([FeedReaction].self, forKey: .reactions) ?? []
+    }
+}
+
+/// The fixed emoji a circle member can leave on a friend's visit. Wire keys match the backend `ReactionKinds`.
+public enum ReactionKind: String, Codable, Sendable, CaseIterable, Identifiable {
+    case popcorn, heart, laugh, wow, sad, clap
+    public var id: String { rawValue }
+    public var emoji: String {
+        switch self {
+        case .popcorn: "🍿"
+        case .heart: "❤️"
+        case .laugh: "😂"
+        case .wow: "😮"
+        case .sad: "😢"
+        case .clap: "👏"
+        }
+    }
+    public var title: String {
+        switch self {
+        case .popcorn: "Popcorn"
+        case .heart: "Love"
+        case .laugh: "Laugh"
+        case .wow: "Wow"
+        case .sad: "Sad"
+        case .clap: "Applause"
+        }
+    }
+}
+
+/// One member's emoji. `kind` stays a raw string so emoji added later don't break decoding.
+public struct FeedReaction: Codable, Sendable, Equatable, Hashable {
+    public var identityId: String
+    public var displayName: String
+    public var kind: String
+    public init(identityId: String, displayName: String, kind: String) {
+        self.identityId = identityId; self.displayName = displayName; self.kind = kind
+    }
+}
+
+public struct ReactionBody: Encodable, Sendable {
+    public let kind: String
+    public init(kind: ReactionKind) { self.kind = kind.rawValue }
+}
+
+public struct ReactionsResult: Codable, Sendable {
+    public var reactions: [FeedReaction]
+}
+
+/// One emoji with everyone who left it, in display order.
+public struct ReactionGroup: Sendable, Equatable, Identifiable {
+    public var kind: ReactionKind
+    public var names: [String]
+    public var isMine: Bool
+    public var id: String { kind.rawValue }
+    public var count: Int { names.count }
+    public var accessibilityLabel: String { "\(kind.title), \(count): \(names.joined(separator: ", "))" }
+}
+
+public enum FeedReactions {
+    /// Groups reactions in the fixed emoji order, ignoring kinds this build doesn't know. Your name reads "You".
+    public static func groups(_ reactions: [FeedReaction], me: String?) -> [ReactionGroup] {
+        ReactionKind.allCases.compactMap { kind in
+            let matching = reactions.filter { $0.kind == kind.rawValue }
+            guard !matching.isEmpty else { return nil }
+            return ReactionGroup(kind: kind, names: matching.map { $0.identityId == me ? "You" : $0.displayName },
+                                 isMine: matching.contains { $0.identityId == me })
+        }
+    }
+
+    public static func mine(_ reactions: [FeedReaction], me: String?) -> ReactionKind? {
+        reactions.first { $0.identityId == me }.flatMap { ReactionKind(rawValue: $0.kind) }
+    }
+
+    /// Tapping your current emoji clears it (nil); any other swaps to it.
+    public static func toggle(_ reactions: [FeedReaction], me: String?, kind: ReactionKind) -> ReactionKind? {
+        mine(reactions, me: me) == kind ? nil : kind
+    }
+
+    /// The optimistic list after you set (or clear, when `kind` is nil) your reaction.
+    public static func applying(_ kind: ReactionKind?, to reactions: [FeedReaction], me: String, displayName: String) -> [FeedReaction] {
+        var others = reactions.filter { $0.identityId != me }
+        if let kind { others.append(FeedReaction(identityId: me, displayName: displayName, kind: kind.rawValue)) }
+        return others
+    }
 }
 
 public struct MovieStats: Codable, Sendable {

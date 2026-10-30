@@ -182,6 +182,17 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
         }
         if (method == HttpMethod.Get && route is ["groups", _, "movies", _, "stats"])
             return TestData.Json(new MovieStats(4, [], [], []), ClientJson.Default.MovieStats);
+        if ((method == HttpMethod.Put || method == HttpMethod.Delete) && route is ["groups", _, "viewings", var owner, var logId, "reaction"])
+        {
+            if (owner == Identity.IdentityId) return TestData.Error(HttpStatusCode.Forbidden, "forbidden");
+            var index = Feed.FindIndex(f => f.Id == logId && f.IdentityId == owner);
+            if (index < 0) return TestData.Error(HttpStatusCode.NotFound, "not_found");
+            var reactions = Feed[index].Reactions.Where(r => r.IdentityId != Identity.IdentityId).ToList();
+            if (method == HttpMethod.Put)
+                reactions.Add(new FeedReaction(Identity.IdentityId, "Me", JsonSerializer.Deserialize(request.Body, ClientJson.Default.ReactionInput)!.Kind));
+            Feed[index] = Feed[index] with { Reactions = reactions };
+            return TestData.Json(new ReactionsResult(reactions), ClientJson.Default.ReactionsResult);
+        }
         return TestData.Error(HttpStatusCode.NotFound, "not_found");
     }
 

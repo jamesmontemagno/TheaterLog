@@ -549,6 +549,17 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
             PruneMovies(db, identityId);
         });
 
+    /// <summary>Replaces the cached reactions of one feed item, if it is still cached.</summary>
+    public Task UpdateFeedReactionsAsync(string identityId, string ownerId, string itemId, IReadOnlyList<FeedReaction> reactions) =>
+        WriteAsync("feed-reactions", db =>
+        {
+            if (db.Find<FeedRow>(Key(identityId, itemId)) is not { } row) return;
+            var item = Read(row.Json, ClientJson.Default.FeedItem);
+            if (item.IdentityId != ownerId) return;
+            row.Json = Json(item with { Reactions = reactions }, ClientJson.Default.FeedItem);
+            db.Update(row);
+        });
+
     // ----- Editor drafts -----
 
     public Task SaveEditorDraftAsync(string identityId, string draftKey, EditorDraft draft) => WriteAsync("editor-draft", db =>

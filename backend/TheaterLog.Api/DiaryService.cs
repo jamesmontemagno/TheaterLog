@@ -94,7 +94,14 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         for (var batch = 0; batch < batches; batch++)
         {
             var references = await store.Query(job.IdentityId, prefix, prefix + "~", 30);
-            if (references.Count == 0) { await RemoveDeletionJob(jobRow); return; }
+            if (references.Count == 0)
+            {
+                var reactions = await store.Query(job.IdentityId, ReactionPrefix(job.ViewingId), ReactionPrefix(job.ViewingId) + "~", 100);
+                if (reactions.Count == 0) { await RemoveDeletionJob(jobRow); return; }
+                try { await store.Commit(job.IdentityId, reactions.Select(Write.Delete).ToList()); }
+                catch (ApiException e) when (e.Status == 409) { }
+                continue;
+            }
             var writes = new List<Write>();
             foreach (var row in references)
             {
@@ -152,6 +159,10 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
             var diaryRow = await store.Get(identityId, "d_" + id);
             if (updated.Deleted) { if (diaryRow is not null) writes.Add(Write.Delete(diaryRow)); }
             else writes.Add(Write.Put("d_" + id, updated, diaryRow?.ETag));
+
+            // Reactions belong to one share incarnation; drop them when the log is deleted or its share target changes.
+            if (old?.GroupId is not null && (updated.Deleted || updated.GroupId != old.GroupId || updated.MembershipId != old.MembershipId))
+                writes.AddRange((await store.Query(identityId, ReactionPrefix(id), ReactionPrefix(id) + "~", 50)).Select(Write.Delete));
 
             var oldKeys = IndexKeys(identityId, old);
             var newKeys = IndexKeys(identityId, updated);
@@ -222,6 +233,7 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
     public static void Limit(int limit) { if (limit is < 1 or > 100) throw ApiException.Bad("limit must be between 1 and 100."); }
     public static string EventKey(long sequence) => "e_" + sequence.ToString("D20", CultureInfo.InvariantCulture);
     public static string SharePrefix(string groupId, string membershipId) => "s_" + groupId + "_" + membershipId + "_";
+    public static string ReactionPrefix(string viewingId) => "k_" + viewingId + "_";
     public static string ActivityKey(string identityId, Viewing viewing) =>
         (DateTimeOffset.MaxValue.Ticks - viewing.UpdatedAt.UtcTicks).ToString("D19", CultureInfo.InvariantCulture) + "_" + viewing.Id + "_" + identityId;
     private static string ShareKey(string identityId, Viewing viewing) => SharePrefix(viewing.GroupId!, viewing.MembershipId!) + ActivityKey(identityId, viewing);

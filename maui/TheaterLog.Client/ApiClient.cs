@@ -34,7 +34,7 @@ public sealed class ApiClient
 
     public string? Credential { private get; set; }
 
-    /// <summary>Shared pacing for the backend's 60-per-minute feed/statistics/movie bucket.</summary>
+    /// <summary>Shared pacing for the backend's 60-per-minute feed/statistics/movie/wishlist bucket.</summary>
     public RequestBudget MovieBudget { get; }
 
     /// <param name="budgetReserve">Background work passes a reserve so interactive requests keep headroom.</param>
@@ -127,8 +127,10 @@ public sealed class ApiClient
 
     private static bool UsesMovieBucket(HttpMethod method, string path)
     {
-        if (method != HttpMethod.Get) return false;
         var route = path.Split('?')[0].Split('/');
+        if (route is ["groups", _, "wishlist"] or ["groups", _, "wishlist", _])
+            return method == HttpMethod.Get || method == HttpMethod.Put;
+        if (method != HttpMethod.Get) return false;
         return route[0] == "movies" || route is ["groups", _, "feed"] || route is ["groups", _, "movies", _, "stats"];
     }
 }

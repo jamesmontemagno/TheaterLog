@@ -15,7 +15,7 @@ public sealed class HttpTests
     public async Task HttpContractIsCamelCaseAndRequiresAuthentication()
     {
         var f = new Fixture();
-        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle);
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
         var identity = await api.Run(new Request("POST", "{}"), "identity");
         Assert.Equal(HttpStatusCode.OK, identity.StatusCode);
         using var json = JsonDocument.Parse(Read(identity));
@@ -35,7 +35,7 @@ public sealed class HttpTests
     public async Task InvalidInputsHaveSafeErrorsAndMissingFieldsAreRejected()
     {
         var f = new Fixture();
-        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle);
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
         var user = await f.Directory.CreateIdentity();
         foreach (var body in new[] { "{}", "null", "[]", "{\"movieId\":42,\"seenDate\":\"2026-01-01T00:00:00Z\",\"mutationId\":null}" })
         {
@@ -53,7 +53,7 @@ public sealed class HttpTests
     public async Task UpcomingRequiresAuthenticationAndReturnsMoviePage()
     {
         var f = new Fixture();
-        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle);
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
         Assert.Equal(HttpStatusCode.Unauthorized, (await api.Run(new Request("GET"), "movies/upcoming")).StatusCode);
         var user = await f.Directory.CreateIdentity();
         var request = new Request("GET");
@@ -64,10 +64,53 @@ public sealed class HttpTests
     }
 
     [Fact]
+    public async Task Wishlist_contract_validates_requests_and_maps_storage_failures()
+    {
+        var store = new MemoryStore();
+        var f = new Fixture(store);
+        var service = new WishlistService(store, f.Directory, new FakeMovies());
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, wishlist: service);
+        var user = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(user.IdentityId, "Circle", "Alice");
+        var path = $"groups/{group.Id}/wishlist/42";
+        var payload = new PutWishlist(group.MembershipId, true, null, Security.Id());
+        var request = new Request("PUT", JsonSerializer.Serialize(payload, Json.Options));
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+        var response = await api.Run(request, path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"shared\":true", Read(response));
+        Assert.Contains("\"membershipId\":", Read(response));
+        var read = new Request("GET", query: "?membershipId=" + group.MembershipId);
+        read.Headers.Add("Authorization", "Bearer " + user.Credential);
+        var page = await api.Run(read, $"groups/{group.Id}/wishlist");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("\"members\":[{\"identityId\":", Read(page));
+        Assert.Contains("\"nextCursor\":null", Read(page));
+        var state = await api.Run(read, $"groups/{group.Id}/wishlist/43");
+        Assert.Contains("\"shared\":false,\"version\":null", Read(state));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.Run(new Request("PUT", "{}"), path)).StatusCode);
+        var invalid = new Request("PUT", "{}");
+        invalid.Headers.Add("Authorization", "Bearer " + user.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(invalid, path)).StatusCode);
+        var malformed = new Request("PUT", JsonSerializer.Serialize(payload, Json.Options));
+        malformed.Headers.Add("Authorization", "Bearer " + user.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(malformed, $"groups/{group.Id}/wishlist/0")).StatusCode);
+        store.BeforeCommit = (partition, _) => partition == user.IdentityId
+            ? throw new Azure.RequestFailedException(503, "internal storage details")
+            : Task.CompletedTask;
+        var failing = new Request("PUT", JsonSerializer.Serialize(payload with { MutationId = Security.Id() }, Json.Options));
+        failing.Headers.Add("Authorization", "Bearer " + user.Credential);
+        var failed = await api.Run(failing, $"groups/{group.Id}/wishlist/43");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Contains("storage_unavailable", Read(failed));
+        Assert.DoesNotContain("internal storage details", Read(failed));
+    }
+
+    [Fact]
     public async Task ReactionRoutesUseCamelCaseContract()
     {
         var f = new Fixture();
-        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle);
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
         var owner = await f.Directory.CreateIdentity();
         var friend = await f.Directory.CreateIdentity();
         var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
@@ -99,12 +142,12 @@ public sealed class HttpTests
         response.Body.Position = 0;
         return new StreamReader(response.Body).ReadToEnd();
     }
-    private sealed class Request(string method, string body = "") : HttpRequestData(new Context())
+    private sealed class Request(string method, string body = "", string query = "") : HttpRequestData(new Context())
     {
         public override Stream Body { get; } = new MemoryStream(Encoding.UTF8.GetBytes(body));
         public override HttpHeadersCollection Headers { get; } = new(new Dictionary<string, string> { ["Content-Type"] = "application/json" });
         public override IReadOnlyCollection<IHttpCookie> Cookies => [];
-        public override Uri Url => new("https://localhost/api/v1/");
+        public override Uri Url => new("https://localhost/api/v1/" + query);
         public override IEnumerable<ClaimsIdentity> Identities => [];
         public override string Method => method;
         public override HttpResponseData CreateResponse() => new Response();

@@ -57,6 +57,7 @@ struct MovieArtwork: View {
 }
 
 struct PosterCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let movie: Movie
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -64,7 +65,8 @@ struct PosterCard: View {
                 .aspectRatio(2.0 / 3.0, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.08)))
-            Text(movie.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+            Text(movie.title).font(.subheadline.weight(.semibold))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             Text(movie.year).font(.caption).foregroundStyle(.secondary)
         }
         .foregroundStyle(.primary)

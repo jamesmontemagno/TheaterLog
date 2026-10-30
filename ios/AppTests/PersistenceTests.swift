@@ -83,6 +83,12 @@ struct PersistenceTests {
         let item = try Wire.decoder().decode(FeedItem.self, from: Data(#"{"id":"f","identityId":"old","displayName":"Friend","movie":{"id":1,"title":"Film","overview":"","releaseDate":null,"posterPath":null,"backdropPath":null},"seenDate":"2026-01-01T00:00:00Z","ratingHalfStars":null,"reaction":null,"review":null,"location":null,"updatedAt":"2026-01-01T00:00:00Z"}"#.utf8))
         store.context.insert(try CachedFeed(item: item, group: group))
         try store.setWishlistMovies([item.movie])
+        let scope = WishlistScope(identityId: "old", group: group)
+        var shared = SharedWishlist(scope: scope)
+        shared.apply(WishlistPage(items: [WishlistItem(movie: item.movie, members: [])]), replacing: true)
+        shared.remember(WishlistState(movieId: item.movie.id, membershipId: group.membershipId, shared: true))
+        shared.outbox.append(WishlistIntent(movieId: item.movie.id, shared: false))
+        try store.saveSharedWishlist(shared)
         try store.setFavoriteMovieIDs([1])
         try store.saveDraft(Viewing(movieId: 1), movie: item.movie)
         store.rememberSearch([item.movie])
@@ -97,6 +103,8 @@ struct PersistenceTests {
         #expect(try store.group() == nil)
         #expect(store.recentSearchIDs().isEmpty)
         #expect(try store.wishlistMovies().isEmpty)
+        let cleared = try store.sharedWishlist(scope: scope)
+        #expect(cleared.items.isEmpty && cleared.states.isEmpty && cleared.outbox.isEmpty)
         #expect(try store.favoriteMovieIDs().isEmpty)
     }
 
@@ -225,6 +233,10 @@ struct PersistenceTests {
         store.state.identityId = "owner"
         try store.setGroup(group)
         store.context.insert(try CachedFeed(item: item, group: group))
+        var shared = SharedWishlist(scope: WishlistScope(identityId: "owner", group: group))
+        shared.apply(WishlistPage(items: [WishlistItem(movie: item.movie, members: [group.members[1]])]),
+                     replacing: true)
+        try store.saveSharedWishlist(shared)
         try store.context.save()
         let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: RemovalTransport())
         let model = AppModel(store: store, isolated: true, apiClient: api)
@@ -236,6 +248,7 @@ struct PersistenceTests {
         #expect(try store.feed().isEmpty)
         #expect(model.group?.members.map(\.identityId) == ["owner"])
         #expect(model.errorMessage != nil)
+        #expect(model.sharedWishlist?.items.isEmpty == true)
     }
 }
 
@@ -261,5 +274,380 @@ private actor WithdrawalTransport: HTTPTransport {
         }
         let data = Data(#"{"identityId":"viewer","group":{"id":"circle","name":"Friends","ownerId":"owner","joinCode":null,"membershipId":"new-membership","members":[]}}"#.utf8)
         return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+@Suite("Circle wishlist privacy and persistence") @MainActor
+struct SharedWishlistAppTests {
+    private func makeModel(transport: WishlistTestTransport = WishlistTestTransport(),
+                           wishlistURL: URL? = nil) throws -> AppModel {
+        let store = try LocalStore(inMemory: true, wishlistURL: wishlistURL)
+        store.state.identityId = "viewer"
+        try store.setGroup(WishlistTestTransport.group())
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isAuthenticated = true
+        try model.reload()
+        return model
+    }
+    private let movie = Movie(id: 42, title: "Film")
+
+    @Test func personalWishlistNeverPublishesAndWorksOffline() async throws {
+        let transport = WishlistTestTransport()
+        let model = try makeModel(transport: transport)
+        model.isOnline = false
+        model.toggleWishlist(movie)
+        #expect(model.wishlist == [movie])
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(await transport.bodies().isEmpty)
+        #expect(await transport.requests().isEmpty)
+        model.toggleWishlist(movie)
+        #expect(model.wishlist.isEmpty)
+    }
+
+    @Test func identityResetKeepsPrivateWishlistsIsolatedAndDiscardsSharing() throws {
+        let model = try makeModel()
+        model.toggleWishlist(movie)
+        let scope = try #require(model.wishlistScope)
+        var snapshot = SharedWishlist(scope: scope)
+        snapshot.outbox.append(WishlistIntent(movieId: movie.id, shared: true))
+        try model.store.saveSharedWishlist(snapshot)
+        try model.store.clearPrivateData(preservingWishlist: true)
+        model.store.state.identityId = "other-viewer"
+        try model.store.setGroup(WishlistTestTransport.group())
+        try model.reload()
+        #expect(model.wishlist.isEmpty)
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        try model.store.setWishlistMovies([Movie(id: 7, title: "Other identity's movie")])
+        try model.store.clearPrivateData(preservingWishlist: true)
+        model.store.state.identityId = "viewer"
+        try model.store.setGroup(WishlistTestTransport.group("rejoined"))
+        try model.reload()
+        #expect(model.wishlist == [movie])
+        #expect(model.sharedWishlist?.items.isEmpty == true)
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+    }
+
+    @Test func offlineAddThenRemoveSerializesAndKeepsPersonalWishlist() async throws {
+        let transport = WishlistTestTransport()
+        let model = try makeModel(transport: transport)
+        model.isOnline = false
+        model.toggleWishlist(movie)
+        await model.setWishlistShare(movie, shared: true)
+        await model.setWishlistShare(movie, shared: false)
+        #expect(model.sharedWishlist?.outbox.count == 2)
+        #expect(model.sharedWishlist?.outbox.allSatisfy { $0.write == nil } == true)
+        #expect(model.sharedWishlist?.intent(for: 42)?.label == "Waiting to share")
+        try model.reload()
+        #expect(model.sharedWishlist?.outbox.count == 2)
+        model.isOnline = true
+        await model.syncWishlist()
+        let bodies = await transport.bodies()
+        #expect(bodies.count == 2)
+        let writes = try bodies.map { try Wire.decoder().decode(WishlistWrite.self, from: $0) }
+        #expect(writes.map(\.shared) == [true, false])
+        #expect(writes[0].expectedVersion == nil)
+        #expect(writes[1].expectedVersion == "v1")
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == false)
+        #expect(model.wishlist == [movie])
+        #expect(try model.store.pending().isEmpty)
+    }
+
+    @Test func lostResponseRetriesExactDurableBodyWithoutFalseSuccess() async throws {
+        let transport = WishlistTestTransport(loseResponse: true)
+        let model = try makeModel(transport: transport)
+        await model.setWishlistShare(movie, shared: true)
+        let failed = try #require(model.sharedWishlist?.intent(for: 42))
+        #expect(failed.status == .failed)
+        #expect(failed.write != nil)
+        try model.reload()
+        #expect(model.sharedWishlist?.intent(for: 42)?.id == failed.id)
+        await model.retryWishlistShare(42)
+        let bodies = await transport.bodies()
+        #expect(bodies.count == 2)
+        #expect(bodies.first == bodies.last)
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == true)
+    }
+
+    @Test func conflictRequiresExplicitRetryWithRefreshedVersion() async throws {
+        let transport = WishlistTestTransport(conflict: true)
+        let model = try makeModel(transport: transport)
+        await model.setWishlistShare(movie, shared: true)
+        let conflict = try #require(model.sharedWishlist?.intent(for: 42))
+        #expect(conflict.status == .conflict)
+        #expect(await transport.bodies().count == 1)
+        await model.syncWishlist()
+        #expect(await transport.bodies().count == 1)
+        await model.retryWishlistShare(42)
+        let bodies = await transport.bodies()
+        let writes = try bodies.map { try Wire.decoder().decode(WishlistWrite.self, from: $0) }
+        #expect(writes.count == 2)
+        #expect(writes[0].mutationId != writes[1].mutationId)
+        #expect(writes[1].expectedVersion == "other-device")
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+    }
+
+    @Test func historicalReplayCannotFalselyConfirmCurrentSharing() async throws {
+        let transport = WishlistTestTransport(superseded: true)
+        let model = try makeModel(transport: transport)
+        await model.setWishlistShare(movie, shared: true)
+        #expect(model.sharedWishlist?.intent(for: 42)?.status == .conflict)
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == false)
+        #expect(model.sharedWishlist?.outbox.count == 1)
+    }
+
+    @Test func unrelatedMovieConfirmationDoesNotDiscardHeldStateLookup() async throws {
+        let transport = WishlistTestTransport(holdStateMovieId: 7)
+        let model = try makeModel(transport: transport)
+        let lookup = Task { await model.loadWishlistState(7) }
+        await transport.waitForHeldRequest()
+        await model.setWishlistShare(movie, shared: true)
+        await transport.releaseRequest()
+        await lookup.value
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == true)
+        #expect(model.sharedWishlist?.state(for: 7)?.shared == true)
+    }
+
+    @Test func sameMovieConfirmationRejectsOlderHeldLookup() async throws {
+        let transport = WishlistTestTransport(holdStateMovieId: 42)
+        let model = try makeModel(transport: transport)
+        let lookup = Task { await model.loadWishlistState(42) }
+        await transport.waitForHeldRequest()
+        await model.setWishlistShare(movie, shared: true)
+        await transport.releaseRequest()
+        await lookup.value
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == true)
+    }
+
+    @Test func confirmedRemovalPrunesCachedCallerEvenWhenPageRefreshFails() async throws {
+        let transport = WishlistTestTransport()
+        let model = try makeModel(transport: transport)
+        await model.setWishlistShare(movie, shared: true)
+        #expect(model.sharedWishlist?.items.first?.members.count == 2)
+        await transport.failPages()
+        await model.setWishlistShare(movie, shared: false)
+        try model.reload()
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == false)
+        #expect(model.sharedWishlist?.items.first?.members.map(\.identityId) == ["friend"])
+        #expect(model.wishlistError != nil)
+    }
+
+    @Test func atomicFileSurvivesStoreRecreationAndRejectsOtherScopes() throws {
+        let directory = try FileManager.default.url(for: .applicationSupportDirectory,
+            in: .userDomainMask, appropriateFor: nil, create: true)
+        let url = directory.appendingPathComponent("wishlist-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = try makeModel(wishlistURL: url)
+        let scope = try #require(first.wishlistScope)
+        var snapshot = SharedWishlist(scope: scope)
+        snapshot.apply(WishlistPage(items: [WishlistItem(movie: movie, members: [])], nextCursor: "page-two"),
+                       replacing: true)
+        snapshot.remember(WishlistState(movieId: 42, membershipId: scope.membershipId, shared: true, version: "known"))
+        var intent = WishlistIntent(movieId: 42, shared: true)
+        intent.prepare(state: WishlistState(movieId: 42, membershipId: scope.membershipId, shared: false))
+        snapshot.outbox.append(intent)
+        try first.store.saveSharedWishlist(snapshot)
+        let reopened = try makeModel(wishlistURL: url)
+        #expect(try Wire.encoder().encode(reopened.sharedWishlist) == Wire.encoder().encode(snapshot))
+        reopened.store.state.identityId = "other-viewer"
+        try reopened.reload()
+        #expect(reopened.sharedWishlist?.items.isEmpty == true)
+        #expect(reopened.sharedWishlist?.states.isEmpty == true)
+        #expect(reopened.sharedWishlist?.outbox.isEmpty == true)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func pagesAndCompleteAttributionSurviveReload() async throws {
+        let transport = WishlistTestTransport(paged: true)
+        let model = try makeModel(transport: transport)
+        await model.syncWishlist()
+        #expect(model.sharedWishlist?.items.map(\.id) == [42])
+        #expect(model.sharedWishlist?.items.first?.members.map(\.displayName) == ["Me", "Friend"])
+        try model.reload()
+        #expect(model.sharedWishlist?.nextCursor == "page-two")
+        await model.syncWishlist(loadMore: true)
+        #expect(model.sharedWishlist?.items.map(\.id) == [7, 42])
+        #expect(model.sharedWishlist?.items.last?.members.count == 2)
+        #expect(model.sharedWishlist?.nextCursor == nil)
+        #expect(await transport.queries().last?.contains("cursor=page-two") == true)
+        #expect(await transport.queries().allSatisfy { $0.contains("membershipId=membership") })
+    }
+
+    @Test func withdrawalClearsPendingAndCacheButRetainsPrivateWishlist() async throws {
+        let model = try makeModel()
+        model.isOnline = false
+        model.toggleWishlist(movie)
+        await model.setWishlistShare(movie, shared: true)
+        await model.withdrawShares()
+        #expect(model.group?.membershipId == "new-membership")
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(model.sharedWishlist?.items.isEmpty == true)
+        #expect(model.wishlist == [movie])
+    }
+
+    @Test(arguments: [false, true])
+    func leavingOrDeletingCircleDropsOldSharingButKeepsPrivateWishlist(delete: Bool) async throws {
+        let model = try makeModel()
+        model.isOnline = false
+        model.toggleWishlist(movie)
+        await model.setWishlistShare(movie, shared: true)
+        await model.leaveGroup(delete: delete)
+        #expect(model.group == nil)
+        #expect(model.sharedWishlist == nil)
+        #expect(model.wishlist == [movie])
+    }
+
+    @Test(arguments: [false, true])
+    func stalePageOrWriteCannotRestoreWithdrawnMembershipData(holdWrite: Bool) async throws {
+        let transport = WishlistTestTransport(holdPage: !holdWrite, holdWrite: holdWrite)
+        let model = try makeModel(transport: transport)
+        model.toggleWishlist(movie)
+        let request = Task {
+            if holdWrite { await model.setWishlistShare(movie, shared: true) }
+            else { await model.syncWishlist() }
+        }
+        await transport.waitForHeldRequest()
+        await model.withdrawShares()
+        await transport.releaseRequest()
+        await request.value
+        #expect(model.group?.membershipId == "new-membership")
+        #expect(model.sharedWishlist?.items.isEmpty == true)
+        #expect(model.sharedWishlist?.states.isEmpty == true)
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(model.wishlist == [movie])
+    }
+
+    @Test func stalePageCannotCrossIdentityBoundary() async throws {
+        let transport = WishlistTestTransport(holdPage: true)
+        let model = try makeModel(transport: transport)
+        let request = Task { await model.syncWishlist() }
+        await transport.waitForHeldRequest()
+        model.store.state.identityId = "other-viewer"
+        try model.reload()
+        await transport.releaseRequest()
+        await request.value
+        #expect(model.sharedWishlist?.scope.identityId == "other-viewer")
+        #expect(model.sharedWishlist?.items.isEmpty == true)
+    }
+
+    @Test func membershipErrorRefreshesMeAndInvalidatesOutbox() async throws {
+        let transport = WishlistTestTransport(denied: true)
+        let model = try makeModel(transport: transport)
+        model.toggleWishlist(movie)
+        await model.setWishlistShare(movie, shared: true)
+        #expect(model.group == nil)
+        #expect(model.sharedWishlist == nil)
+        #expect(model.wishlist == [movie])
+        #expect(await transport.requests().contains("/api/v1/me"))
+    }
+}
+
+private actor WishlistTestTransport: HTTPTransport {
+    private var writes: [Data] = []
+    private var paths: [String] = []
+    private var requestedQueries: [String] = []
+    private var current = WishlistState(movieId: 42, membershipId: "membership", shared: false)
+    private var results: [String: WishlistState] = [:]
+    private var loseResponse: Bool
+    private var conflict: Bool
+    private let superseded: Bool
+    private let denied: Bool
+    private let paged: Bool
+    private var holdPage: Bool
+    private var holdWrite: Bool
+    private var holdStateMovieId: Int?
+    private var failPage = false
+    private var withdrawn = false
+    private var gate: CheckedContinuation<Void, Never>?
+    private var observer: CheckedContinuation<Void, Never>?
+    init(loseResponse: Bool = false, conflict: Bool = false, superseded: Bool = false,
+         holdPage: Bool = false, holdWrite: Bool = false, denied: Bool = false, paged: Bool = false,
+         holdStateMovieId: Int? = nil) {
+        self.loseResponse = loseResponse; self.conflict = conflict; self.superseded = superseded
+        self.holdPage = holdPage; self.holdWrite = holdWrite; self.denied = denied; self.paged = paged
+        self.holdStateMovieId = holdStateMovieId
+    }
+    nonisolated static func group(_ membership: String = "membership") throws -> Group {
+        try Wire.decoder().decode(Group.self, from: Data("""
+        {"id":"circle","name":"Friends","ownerId":"viewer","membershipId":"\(membership)","members":[{"identityId":"viewer","displayName":"Me"},{"identityId":"friend","displayName":"Friend"}]}
+        """.utf8))
+    }
+    func bodies() -> [Data] { writes }
+    func requests() -> [String] { paths }
+    func queries() -> [String] { requestedQueries }
+    func failPages() { failPage = true }
+    func waitForHeldRequest() async {
+        if gate != nil { return }
+        await withCheckedContinuation { observer = $0 }
+    }
+    func releaseRequest() { gate?.resume(); gate = nil }
+    private func hold() async {
+        await withCheckedContinuation { continuation in
+            gate = continuation
+            observer?.resume(); observer = nil
+        }
+    }
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        paths.append(url.path)
+        func response(_ data: Data, _ status: Int = 200) -> (Data, HTTPURLResponse) {
+            (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        if request.httpMethod == "DELETE" {
+            withdrawn = true
+            return response(Data(), 204)
+        }
+        if url.lastPathComponent == "me" {
+            let groupJSON: String
+            if denied { groupJSON = "null" }
+            else {
+                groupJSON = String(decoding: try Wire.encoder().encode(Self.group(withdrawn ? "new-membership" : "membership")),
+                                   as: UTF8.self)
+            }
+            return response(Data("{\"identityId\":\"viewer\",\"group\":\(groupJSON)}".utf8))
+        }
+        if denied { return response(Data(#"{"code":"forbidden","message":"No active membership"}"#.utf8), 403) }
+        if url.lastPathComponent == "wishlist" {
+            if failPage { throw URLError(.notConnectedToInternet) }
+            requestedQueries.append(url.query ?? "")
+            if holdPage { holdPage = false; await hold() }
+            let secondPage = url.query?.contains("cursor=page-two") == true
+            let item = WishlistItem(movie: Movie(id: secondPage ? 7 : 42, title: "Film"),
+                                    members: try Self.group().members)
+            let page = WishlistPage(items: withdrawn ? [] : [item],
+                                    nextCursor: paged && !secondPage ? "page-two" : nil)
+            return response(try Wire.encoder().encode(page))
+        }
+        if request.httpMethod == "PUT" {
+            let data = try #require(request.httpBody)
+            writes.append(data)
+            if holdWrite { holdWrite = false; await hold() }
+            let write = try Wire.decoder().decode(WishlistWrite.self, from: data)
+            if conflict {
+                conflict = false; current.version = "other-device"
+                return response(Data(#"{"code":"conflict","message":"Changed on another device"}"#.utf8), 409)
+            }
+            if let replay = results[write.mutationId] {
+                return response(try Wire.encoder().encode(replay))
+            }
+            current.shared = write.shared; current.version = "v\(results.count + 1)"
+            results[write.mutationId] = current
+            let result = current
+            if superseded { current.shared = false; current.version = "later-remove" }
+            if loseResponse { loseResponse = false; throw URLError(.networkConnectionLost) }
+            return response(try Wire.encoder().encode(result))
+        }
+        var state = current
+        state.movieId = Int(url.lastPathComponent) ?? 42
+        if state.movieId == 7 { state.shared = true }
+        if holdStateMovieId == state.movieId {
+            holdStateMovieId = nil
+            await hold()
+        }
+        return response(try Wire.encoder().encode(state))
     }
 }

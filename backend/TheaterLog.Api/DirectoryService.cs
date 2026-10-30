@@ -112,8 +112,10 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         if (target == group.OwnerId) throw ApiException.Conflict("Transfer ownership or delete the group first.");
         if (!group.Members.Any(m => m.IdentityId == target)) throw ApiException.Missing();
         var identity = await IdentityRow(target);
+        var retired = group.Members.Single(m => m.IdentityId == target);
         group.Members.RemoveAll(m => m.IdentityId == target);
         await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag),
+            WishlistService.Retire(retired, groupId),
             Write.Put(identity.Key, identity.As<IdentityState>() with { GroupId = null }, identity.ETag)]);
     }
 
@@ -161,8 +163,9 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         var row = await GroupRow(id, groupId);
         var group = row.As<GroupState>();
         var index = group.Members.FindIndex(m => m.IdentityId == id);
+        var retired = group.Members[index];
         group.Members[index] = group.Members[index] with { MembershipId = Security.Id() };
-        await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag)]);
+        await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag), WishlistService.Retire(retired, groupId)]);
     }
 
     public async Task DeleteGroup(string id, string groupId)
@@ -178,6 +181,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         }
         foreach (var member in group.Members)
         {
+            writes.Add(WishlistService.Retire(member, groupId));
             var identity = await IdentityRow(member.IdentityId);
             writes.Add(Write.Put(identity.Key, identity.As<IdentityState>() with { GroupId = null }, identity.ETag));
         }
@@ -194,6 +198,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
             var row = await GroupRow(id, groupId);
             var group = row.As<GroupState>();
             if (group.OwnerId == id) throw ApiException.Conflict("Transfer ownership or delete the group first.");
+            writes.Add(WishlistService.Retire(group.Members.Single(m => m.IdentityId == id), groupId));
             group.Members.RemoveAll(m => m.IdentityId == id);
             writes.Add(Write.Put(row.Key, group, row.ETag));
         }

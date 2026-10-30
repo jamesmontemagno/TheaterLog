@@ -16,6 +16,12 @@ public sealed class CirclePage : DestinationPage
     private readonly View noGroup;
     private readonly Button setup;
     private IReadOnlyList<FeedItem>? shown;
+    private readonly CircleSections sections = new() { AutomationId = "CircleSections" };
+    private readonly CollectionView wishlist;
+    private readonly Label wishlistStatus = Ui.Secondary(null, TextRole.BodyMedium);
+    private readonly Button wishlistMore;
+    private readonly Button wishlistRetry;
+    private readonly VerticalStackLayout pendingWishlist = new() { Spacing = 8 };
 
     public CirclePage(SessionHost host) : base(host, "Your circle")
     {
@@ -27,12 +33,6 @@ public sealed class CirclePage : DestinationPage
         {
             SelectionMode = SelectionMode.None,
             ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 },
-            Header = new VerticalStackLayout
-            {
-                Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8),
-                Spacing = 6,
-                Children = { Ui.Overline("The good stuff, together"), groupName, members, feedError }
-            },
             ItemTemplate = new DataTemplate(() =>
             {
                 var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)))
@@ -43,6 +43,33 @@ public sealed class CirclePage : DestinationPage
             Footer = loadMore,
             EmptyView = Ui.EmptyState(Icons.Ticket, "The first ticket is yours",
                 "Search for a film and log a visit. Shared visits from your circle appear here.")
+        };
+        wishlistMore = Ui.Button("Load more wishlist movies", ButtonKind.Tonal, Icons.AddCircle,
+            async (_, _) => await Run(() => Session.RefreshWishlistAsync(more: true), wishlistMore, "Loading…"));
+        wishlistMore.AutomationId = "LoadMoreWishlist";
+        wishlistRetry = Ui.Button("Retry wishlist", ButtonKind.Tonal, Icons.Refresh,
+            async (_, _) => await Run(() => Session.RefreshWishlistAsync(), wishlistRetry, "Loading…"));
+        wishlistRetry.AutomationId = "RetryCircleWishlist";
+        wishlist = new CollectionView
+        {
+            AutomationId = "CircleWishlist",
+            SelectionMode = SelectionMode.None,
+            ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 },
+            ItemTemplate = new DataTemplate(() =>
+            {
+                var card = new WishlistCard { Margin = new Thickness(Theme.PagePadding, 0) };
+                card.Clicked += async (_, _) => { if (card.Item is { } item) await Nav.OpenMovie(item.Movie); };
+                return card;
+            }),
+            Footer = new VerticalStackLayout { Padding = Theme.PagePadding, Spacing = 8, Children = { pendingWishlist, wishlistMore, wishlistRetry } },
+            EmptyView = Ui.EmptyState(Icons.Lock, "Nothing shared yet",
+                SharedWishlistData.EmptyText)
+        };
+        sections.SelectionChanged += async (_, _) =>
+        {
+            refresh.Content = sections.SelectedIndex == 0 ? feed : wishlist;
+            Render(State);
+            if (sections.SelectedIndex == 1) await Run(() => Session.RefreshWishlistAsync());
         };
         refresh.Content = feed;
         refresh.Command = new Command(async () =>
@@ -76,8 +103,17 @@ public sealed class CirclePage : DestinationPage
         settings.AutomationId = "OpenSettings";
         Body = new Grid
         {
-            RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
-            Children = { Header("Your circle", sync, settings), Row(refresh, 1), Row(noGroup, 1) }
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)],
+            Children =
+            {
+                Header("Your circle", sync, settings),
+                Row(new VerticalStackLayout
+                {
+                    Padding = new Thickness(Theme.PagePadding, 8), Spacing = 8,
+                    Children = { groupName, members, sections, wishlistStatus, feedError }
+                }, 1),
+                Row(refresh, 2), Row(noGroup, 2)
+            }
         };
     }
 
@@ -87,11 +123,48 @@ public sealed class CirclePage : DestinationPage
         refresh.IsVisible = hasGroup;
         noGroup.IsVisible = !hasGroup;
         setup.IsEnabled = state.CanEdit;
-        if (state.Group is not { } group) return;
+        sections.IsVisible = hasGroup;
+        groupName.IsVisible = members.IsVisible = hasGroup;
+        if (state.Group is not { } group)
+        {
+            wishlistStatus.IsVisible = feedError.IsVisible = false;
+            return;
+        }
         groupName.Text = group.Name;
         members.Text = $"{Formats.Plural(group.Members.Count, "person", "people")} · a shared love of the big screen";
-        feedError.Text = state.Sync.FeedError;
-        feedError.IsVisible = state.Sync.FeedError is not null;
+        var showingWishlist = sections.SelectedIndex == 1;
+        feedError.Text = showingWishlist ? Session.WishlistError : state.Sync.FeedError;
+        feedError.IsVisible = hasGroup && feedError.Text is not null;
+        wishlistStatus.IsVisible = showingWishlist;
+        wishlistStatus.Text = Session.WishlistLoading ? "Loading wishlist…" :
+            !state.Sync.IsOnline ? "Cached wishlist · Offline" :
+            Session.WishlistError is not null ? "Cached wishlist · Couldn't refresh" :
+            state.SharedWishlist.Pending.Count > 0 ? "Changes saved on this device · Waiting for confirmation" : "Explicitly shared by your circle";
+        wishlist.EmptyView = !state.SharedWishlist.Loaded && (Session.WishlistLoading || Session.WishlistError is not null || !state.Sync.IsOnline)
+            ? Ui.EmptyState(Icons.CloudOff, Session.WishlistLoading ? "Loading wishlist…" : "Wishlist unavailable",
+                "Your wishlist stays private. Connect or retry to see what your circle shared.")
+            : Ui.EmptyState(Icons.Lock, "Your circle's wishlist", SharedWishlistData.EmptyText);
+        wishlistMore.IsVisible = state.SharedWishlist.Cursor is not null;
+        wishlistRetry.IsVisible = Session.WishlistError is not null;
+        wishlist.ItemsSource = state.SharedWishlist.Items;
+        pendingWishlist.Clear();
+        foreach (var movieId in state.SharedWishlist.Pending.Select(p => p.MovieId).Distinct())
+        {
+            var movie = state.MovieOrPlaceholder(movieId);
+            var pending = Ui.Button($"{movie.Title} · {state.SharedWishlist.Status(movieId)}", ButtonKind.Tonal,
+                Icons.Schedule, async (_, _) => await Nav.OpenMovie(movie));
+            pending.AutomationId = $"PendingWishlistMovie{movieId}";
+            pending.LineBreakMode = LineBreakMode.WordWrap;
+            pendingWishlist.Add(pending);
+            if (state.SharedWishlist.Pending.Any(p => p.MovieId == movieId && p.Error is not null))
+            {
+                var retry = Ui.Button($"Retry wishlist action for {movie.Title}", ButtonKind.Tonal, Icons.Refresh,
+                    async (_, _) => await Run(() => Session.RetryWishlistAsync(movieId)));
+                retry.AutomationId = $"RetryWishlistMovie{movieId}";
+                retry.LineBreakMode = LineBreakMode.WordWrap;
+                pendingWishlist.Add(retry);
+            }
+        }
         loadMore.IsVisible = state.FeedHasMore;
         if (!ReferenceEquals(shown, state.Feed)) feed.ItemsSource = shown = state.Feed;
     }

@@ -4,13 +4,19 @@ import Observation
 import TheaterLogCore
 
 @MainActor @Observable final class AppModel {
-    static let revokedCredentialMessage = "Your credential was revoked. Your private diary and unsynced visits remain on this device. Open Settings to export any unsynced work before recovering; recovery replaces all local data."
+    static let revokedCredentialMessage = "Your credential was revoked. Your private diary and unsynced visits remain on this device. Open Settings to export any unsynced work before recovering; recovery replaces the local diary. Personal wishlists are kept separately for each identity."
     let store: LocalStore
     let api: APIClient
     private(set) var isDemo = false
     var entries: [Viewing] = []
     var movies: [Int: Movie] = [:]
     var wishlist: [Movie] = []
+    private(set) var sharedWishlist: SharedWishlist?
+    private(set) var isWishlistSyncing = false
+    private(set) var wishlistError: String?
+    @ObservationIgnored private var wishlistEpoch = UUID()
+    @ObservationIgnored private var wishlistStateEpochs: [Int: UUID] = [:]
+    @ObservationIgnored private var wishlistRetryTask: Task<Void, Never>?
     var favorites: Set<Int> = []
     var feed: [FeedItem] = []
     var group: Group?
@@ -65,6 +71,13 @@ import TheaterLogCore
         let api = APIClient(baseURL: URL(string: "https://localhost.invalid/api/v1")!, transport: DemoTransport())
         let model = AppModel(store: store, isolated: true, apiClient: api)
         model.isDemo = true
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-ui-testing-wishlist-empty") { try DemoStore.seedWishlist(store, fixture: "empty") }
+        if arguments.contains("-ui-testing-wishlist-pending") { try DemoStore.seedWishlist(store, fixture: "pending") }
+        if arguments.contains("-ui-testing-wishlist-failed") { try DemoStore.seedWishlist(store, fixture: "failed") }
+        if arguments.contains("-ui-testing-wishlist-offline") { model.isOnline = false }
+        #endif
         return model
     }
 
@@ -88,7 +101,7 @@ import TheaterLogCore
                    let data = saved.data(using: .utf8) {
                     let credential = try JSONDecoder().decode(Credential.self, from: data)
                     if credential.requiresReset || (store.state.identityId != nil && store.state.identityId != credential.identityId) {
-                        try store.clearPrivateData()
+                        try store.clearPrivateData(preservingWishlist: true)
                         ArtworkLoader.clear()
                     }
                     store.state.identityId = credential.identityId
@@ -126,6 +139,9 @@ import TheaterLogCore
         wishlist = try store.wishlistMovies()
         favorites = Set(try store.favoriteMovieIDs())
         group = try store.group()
+        if let scope = wishlistScope {
+            sharedWishlist = try store.sharedWishlist(scope: scope)
+        } else { sharedWishlist = nil }
         feed = try store.feed().filter {
             $0.groupId == group?.id && $0.membershipId == group?.membershipId
         }.map { try $0.value() }
@@ -142,6 +158,8 @@ import TheaterLogCore
         isBusy = true
         let epoch = UUID()
         generation = epoch
+        wishlistEpoch = UUID()
+        wishlistRetryTask?.cancel()
         hydrationTask?.cancel()
         retryTask?.cancel()
         defer { isBusy = false; Task { await sync() } }
@@ -157,7 +175,7 @@ import TheaterLogCore
             try saveCredential(record)
             isAuthenticated = false
             await api.setCredential(nil)
-            try store.clearPrivateData()
+            try store.clearPrivateData(preservingWishlist: true)
             ArtworkLoader.clear()
             store.state.identityId = result.identityId
             try store.context.save()
@@ -194,6 +212,16 @@ import TheaterLogCore
         if GroupAccessSignature(group) != GroupAccessSignature(newGroup) {
             try store.clearFeed()
             feedCursor = nil
+            wishlistEpoch = UUID()
+            wishlistRetryTask?.cancel()
+            wishlistError = nil
+            if group?.id != newGroup?.id || group?.membershipId != newGroup?.membershipId {
+                try store.clearSharedWishlist()
+                sharedWishlist = nil
+            } else if var snapshot = sharedWishlist {
+                snapshot.items = []; snapshot.nextCursor = nil; snapshot.fetchedAt = nil
+                try store.saveSharedWishlist(snapshot)
+            }
         }
         if group?.membershipId != newGroup?.membershipId || group?.id != newGroup?.id {
             try invalidateOldShares(keeping: newGroup)
@@ -260,6 +288,10 @@ import TheaterLogCore
             try await self.api.delete("groups/\(group.id)/shares")
             try self.invalidateOldShares(keeping: nil)
             try self.store.clearFeed()
+            self.wishlistEpoch = UUID()
+            self.wishlistRetryTask?.cancel()
+            try self.store.clearSharedWishlist()
+            self.sharedWishlist = nil
             try self.store.setGroup(nil)
             try self.store.context.save()
             try self.reload()
@@ -274,6 +306,8 @@ import TheaterLogCore
         await groupAction {
             try await self.api.delete("me")
             self.generation = UUID()
+            self.wishlistEpoch = UUID()
+            self.wishlistRetryTask?.cancel()
             self.hydrationTask?.cancel()
             self.retryTask?.cancel()
             try KeychainVault.remove("credential")
@@ -352,6 +386,8 @@ import TheaterLogCore
                 throw APIError(status: 401, code: "identity_changed", message: "The active identity changed. Recover to continue.")
             }
             try adopt(me.group)
+            await syncWishlist()
+            guard epoch == generation else { return }
             try await pull(epoch: epoch)
             guard epoch == generation else { return }
             try await drain(epoch: epoch)
@@ -762,6 +798,8 @@ import TheaterLogCore
             do {
                 if apiError.status == 401 {
                     generation = UUID()
+                    wishlistEpoch = UUID()
+                    wishlistRetryTask?.cancel()
                     hydrationTask?.cancel()
                     retryTask?.cancel()
                     await api.setCredential(nil)
@@ -781,5 +819,246 @@ import TheaterLogCore
     func show(_ error: any Error) { errorMessage = error.localizedDescription }
     var diaryExport: String {
         String(decoding: (try? Wire.encoder().encode(entries)) ?? Data(), as: UTF8.self)
+    }
+
+    var wishlistScope: WishlistScope? {
+        guard let identityId, let group else { return nil }
+        return WishlistScope(identityId: identityId, group: group)
+    }
+
+    private func wishlistIsCurrent(_ scope: WishlistScope, epoch: UUID, accountEpoch: UUID) -> Bool {
+        wishlistScope == scope && wishlistEpoch == epoch && generation == accountEpoch
+    }
+
+    private func persistWishlist(_ snapshot: SharedWishlist) throws {
+        guard snapshot.scope == wishlistScope else { return }
+        try store.saveSharedWishlist(snapshot)
+        let movieIds = Set((sharedWishlist?.states.map(\.movieId) ?? []) + snapshot.states.map(\.movieId)
+            + (sharedWishlist?.outbox.map(\.movieId) ?? []) + snapshot.outbox.map(\.movieId))
+        for movieId in movieIds {
+            if sharedWishlist?.state(for: movieId) != snapshot.state(for: movieId) ||
+                sharedWishlist?.outbox.filter({ $0.movieId == movieId }) != snapshot.outbox.filter({ $0.movieId == movieId }) {
+                wishlistStateEpochs[movieId] = UUID()
+            }
+        }
+        sharedWishlist = snapshot
+    }
+
+    func setWishlistShare(_ movie: Movie, shared: Bool) async {
+        guard !isBusy, isAuthenticated, let scope = wishlistScope else { return }
+        do {
+            var snapshot = sharedWishlist ?? SharedWishlist(scope: scope)
+            // Never replace a prepared request, including an add followed by an offline remove.
+            if snapshot.outbox.last(where: { $0.movieId == movie.id })?.shared == shared { return }
+            if isDemo && isOnline {
+                snapshot.outbox.removeAll { $0.movieId == movie.id }
+                let state = WishlistState(movieId: movie.id, membershipId: scope.membershipId,
+                    shared: shared, version: UUID().uuidString)
+                snapshot.remember(state)
+                if let index = snapshot.items.firstIndex(where: { $0.id == movie.id }) {
+                    snapshot.items[index].members.removeAll { $0.identityId == scope.identityId }
+                    if shared, let member = group?.members.first(where: { $0.identityId == scope.identityId }) {
+                        snapshot.items[index].members.append(member)
+                    }
+                    if snapshot.items[index].members.isEmpty { snapshot.items.remove(at: index) }
+                } else if shared, let member = group?.members.first(where: { $0.identityId == scope.identityId }) {
+                    snapshot.items.append(WishlistItem(movie: movie, members: [member]))
+                }
+                snapshot.items.sort { $0.id < $1.id }
+                try persistWishlist(snapshot)
+                return
+            }
+            snapshot.outbox.append(WishlistIntent(movieId: movie.id, shared: shared))
+            try persistWishlist(snapshot)
+            try store.cache(movie)
+            try store.context.save()
+            await syncWishlist()
+        } catch { wishlistError = error.localizedDescription }
+    }
+
+    func retryWishlistShare(_ movieId: Int) async {
+        guard !isBusy, !isWishlistSyncing, var snapshot = sharedWishlist,
+              let index = snapshot.outbox.firstIndex(where: { $0.movieId == movieId }) else { return }
+        snapshot.outbox[index].retry()
+        do {
+            try persistWishlist(snapshot)
+            if isDemo, isOnline, let movie = movies[movieId],
+               let intent = snapshot.intent(for: movieId) {
+                snapshot.outbox.removeAll { $0.movieId == movieId }
+                try persistWishlist(snapshot)
+                await setWishlistShare(movie, shared: intent.shared)
+                return
+            }
+            await syncWishlist()
+        } catch { wishlistError = error.localizedDescription }
+    }
+
+    func loadWishlistState(_ movieId: Int) async {
+        guard !isDemo, !isBusy, isOnline, isAuthenticated, let scope = wishlistScope else { return }
+        let epoch = wishlistEpoch, accountEpoch = generation
+        let stateEpoch = UUID()
+        wishlistStateEpochs[movieId] = stateEpoch
+        do {
+            let state = try await fetchWishlistState(movieId, scope: scope)
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
+                  wishlistStateEpochs[movieId] == stateEpoch,
+                  var snapshot = sharedWishlist else { return }
+            snapshot.remember(state)
+            try persistWishlist(snapshot)
+        } catch {
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
+                  wishlistStateEpochs[movieId] == stateEpoch else { return }
+            if let apiError = error as? APIError, [401, 403, 409].contains(apiError.status) {
+                await reconcileWishlistMembership(scope: scope, epoch: epoch, accountEpoch: accountEpoch)
+            }
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+            wishlistError = error.localizedDescription
+        }
+    }
+
+    private func fetchWishlistState(_ movieId: Int, scope: WishlistScope) async throws -> WishlistState {
+        let state: WishlistState = try await api.get("groups/\(scope.groupId)/wishlist/\(movieId)",
+            query: [URLQueryItem(name: "membershipId", value: scope.membershipId)])
+        guard state.movieId == movieId, state.membershipId == scope.membershipId else {
+            throw APIError(status: 409, code: "membership_changed", message: "Refresh your circle before sharing.")
+        }
+        return state
+    }
+
+    // Both 403 and 409 can be stale membership responses. Recheck /me before retaining any work.
+    private func reconcileWishlistMembership(scope: WishlistScope, epoch: UUID, accountEpoch: UUID) async {
+        do {
+            let me: MeResponse = try await api.get("me")
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+            guard me.identityId == scope.identityId else {
+                await handle(APIError(status: 401, code: "identity_changed", message: "Recover your identity to continue."))
+                return
+            }
+            try adopt(me.group)
+        } catch {
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+            if let apiError = error as? APIError, apiError.status == 401 { await handle(error) }
+            else { wishlistError = error.localizedDescription }
+        }
+    }
+
+    func syncWishlist(loadMore: Bool = false) async {
+        guard !isDemo, !isBusy, isOnline, isAuthenticated, !isWishlistSyncing,
+              let scope = wishlistScope else { return }
+        isWishlistSyncing = true
+        wishlistError = nil
+        let epoch = wishlistEpoch, accountEpoch = generation
+        defer {
+            isWishlistSyncing = false
+            if wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) { scheduleWishlistRetry() }
+            else if !isolated, wishlistScope?.identityId == scope.identityId {
+                Task { [weak self] in await self?.syncWishlist() }
+            }
+        }
+        do {
+            if !loadMore { try await drainWishlist(scope: scope, epoch: epoch, accountEpoch: accountEpoch) }
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+            var query = [URLQueryItem(name: "membershipId", value: scope.membershipId),
+                         URLQueryItem(name: "limit", value: "30")]
+            if loadMore {
+                guard let cursor = sharedWishlist?.nextCursor else { return }
+                query.append(URLQueryItem(name: "cursor", value: cursor))
+            }
+            let page: WishlistPage = try await api.get("groups/\(scope.groupId)/wishlist", query: query)
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
+                  var snapshot = sharedWishlist else { return }
+            snapshot.apply(page, replacing: !loadMore)
+            try persistWishlist(snapshot)
+        } catch {
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+            if let apiError = error as? APIError, [403, 409].contains(apiError.status) {
+                await reconcileWishlistMembership(scope: scope, epoch: epoch, accountEpoch: accountEpoch)
+            } else if let apiError = error as? APIError, apiError.status == 401 {
+                await handle(error)
+            }
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+            wishlistError = error.localizedDescription
+        }
+    }
+
+    private func drainWishlist(scope: WishlistScope, epoch: UUID, accountEpoch: UUID) async throws {
+        var blocked = Set<Int>()
+        let ids = sharedWishlist?.outbox.map(\.id) ?? []
+        for id in ids {
+            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
+                  let initial = sharedWishlist?.outbox.first(where: { $0.id == id }) else { return }
+            guard !blocked.contains(initial.movieId) else { continue }
+            blocked.insert(initial.movieId)
+            guard initial.status != .conflict, initial.nextAttempt <= .now else { continue }
+            var intent = initial
+            do {
+                if intent.write == nil {
+                    let state = try await fetchWishlistState(intent.movieId, scope: scope)
+                    guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
+                          var snapshot = sharedWishlist else { return }
+                    intent.prepare(state: state)
+                    snapshot.remember(state)
+                    guard let index = snapshot.outbox.firstIndex(where: { $0.id == id }) else { continue }
+                    snapshot.outbox[index] = intent
+                    try persistWishlist(snapshot)
+                }
+                guard let write = intent.write else { continue }
+                let _: WishlistState = try await api.send("PUT",
+                    "groups/\(scope.groupId)/wishlist/\(intent.movieId)", body: write)
+                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+                // Idempotent replay may return an old success superseded on another device.
+                // Confirm current state before declaring success or preparing a successor.
+                let current = try await fetchWishlistState(intent.movieId, scope: scope)
+                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
+                      var snapshot = sharedWishlist else { return }
+                snapshot.remember(current)
+                if current.shared == intent.shared {
+                    snapshot.outbox.removeAll { $0.id == id }
+                    blocked.remove(intent.movieId)
+                } else if let index = snapshot.outbox.firstIndex(where: { $0.id == id }) {
+                    intent.status = .conflict
+                    intent.error = "Changed on another device. Retry explicitly to apply your choice."
+                    snapshot.outbox[index] = intent
+                }
+                try persistWishlist(snapshot)
+            } catch {
+                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+                let apiError = error as? APIError
+                if let apiError, [403, 409].contains(apiError.status) {
+                    await reconcileWishlistMembership(scope: scope, epoch: epoch, accountEpoch: accountEpoch)
+                } else if apiError?.status == 401 { await handle(error); return }
+                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
+                      var snapshot = sharedWishlist,
+                      let index = snapshot.outbox.firstIndex(where: { $0.id == id }) else { return }
+                if apiError?.status == 409 {
+                    intent.status = .conflict
+                    intent.error = "Changed on another device. Refresh, then retry explicitly to apply your choice."
+                    snapshot.states.removeAll { $0.movieId == intent.movieId }
+                } else {
+                    intent.failed(error.localizedDescription, retryable: apiError?.retryable ?? true)
+                }
+                snapshot.outbox[index] = intent
+                try persistWishlist(snapshot)
+                wishlistError = error.localizedDescription
+                if apiError?.status == 409 {
+                    await loadWishlistState(intent.movieId)
+                }
+            }
+        }
+    }
+
+    private func scheduleWishlistRetry() {
+        wishlistRetryTask?.cancel()
+        guard !isolated, isOnline, isAuthenticated, !isBusy else { return }
+        var seen = Set<Int>()
+        let heads = (sharedWishlist?.outbox ?? []).filter { seen.insert($0.movieId).inserted }
+        let dates = heads.filter { $0.status != .conflict && $0.nextAttempt != .distantFuture }.map(\.nextAttempt)
+        guard let next = dates.min() else { return }
+        wishlistRetryTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(max(1, next.timeIntervalSinceNow)))
+                await self?.syncWishlist()
+            } catch {}
+        }
     }
 }

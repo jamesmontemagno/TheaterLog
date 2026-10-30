@@ -23,6 +23,8 @@ public sealed class DemoBackend : HttpMessageHandler
     private readonly List<Viewing> events = [];
     private readonly Dictionary<string, List<FeedReaction>> reactions = new(StringComparer.Ordinal);
     private IReadOnlyList<FeedItem> friends = [];
+    private readonly Dictionary<int, WishlistState> wishlist = [];
+    private readonly Dictionary<string, WishlistState> wishlistMutations = [];
 
     public DemoBackend(TimeProvider? clock = null)
     {
@@ -41,6 +43,8 @@ public sealed class DemoBackend : HttpMessageHandler
             viewings.Clear();
             mutations.Clear();
             events.Clear();
+            wishlist.Clear();
+            wishlistMutations.Clear();
             foreach (var viewing in DemoCatalog.Viewings(now))
             {
                 viewings[viewing.Id] = viewing;
@@ -106,6 +110,46 @@ public sealed class DemoBackend : HttpMessageHandler
             RequireGroup(statsGroup);
             var id = int.TryParse(statsMovie, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
             return Ok(DemoCatalog.Stats(id, AllFeed()), ClientJson.Default.MovieStats);
+        }
+        if (path is ["groups", var wishlistGroup, "wishlist", ..])
+        {
+            RequireGroup(wishlistGroup);
+            if (query.GetValueOrDefault("membershipId") is { } membership && membership != DemoCatalog.Group.MembershipId)
+                throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed.");
+            if (get && path.Length == 3)
+            {
+                var all = DemoCatalog.Movies.Take(3).Select(movie => new WishlistItem(movie,
+                    DemoCatalog.Group.Members.Where(m => m.IdentityId != DemoCatalog.IdentityId).ToList()))
+                    .Concat(wishlist.Values.Where(s => s.Shared).Select(s => new WishlistItem(
+                        DemoCatalog.Movies.FirstOrDefault(m => m.Id == s.MovieId) ?? MoviePresentation.Placeholder(s.MovieId),
+                        DemoCatalog.Group.Members.Where(m => m.IdentityId == DemoCatalog.IdentityId).ToList())))
+                    .GroupBy(i => i.Movie.Id).OrderBy(g => g.Key)
+                    .Select(g => new WishlistItem(g.First().Movie, g.SelectMany(i => i.Members).ToList())).ToList();
+                var offset = Number(query, "cursor", 0);
+                var limit = Math.Clamp(Number(query, "limit", 30), 1, 100);
+                var items = all.Skip(offset).Take(limit).ToList();
+                var next = offset + items.Count;
+                return Ok(new Page<WishlistItem>(items, next < all.Count ? next.ToString(CultureInfo.InvariantCulture) : null),
+                    ClientJson.Default.WishlistPage);
+            }
+            if (path.Length == 4 && int.TryParse(path[3], out var id))
+            {
+                var own = wishlist.GetValueOrDefault(id) ?? new WishlistState(id, DemoCatalog.Group.MembershipId, false, null);
+                if (get) return Ok(own, ClientJson.Default.WishlistState);
+                if (method == HttpMethod.Put)
+                {
+                    var write = JsonSerializer.Deserialize(body, ClientJson.Default.PutWishlist)!;
+                    if (write.MembershipId != DemoCatalog.Group.MembershipId)
+                        throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed.");
+                    if (wishlistMutations.TryGetValue(write.MutationId, out var replay)) return Ok(replay, ClientJson.Default.WishlistState);
+                    if (write.ExpectedVersion != own.Version)
+                        throw new DemoError(HttpStatusCode.Conflict, "conflict", "This share changed elsewhere.");
+                    var result = own with { Shared = write.Shared, Version = NewVersion() };
+                    wishlist[id] = result;
+                    wishlistMutations[write.MutationId] = result;
+                    return Ok(result, ClientJson.Default.WishlistState);
+                }
+            }
         }
         if (method == HttpMethod.Put && path is ["viewings", var putId])
             return Ok(Put(putId, JsonSerializer.Deserialize(body, ClientJson.Default.PutViewing)!), ClientJson.Default.Viewing);

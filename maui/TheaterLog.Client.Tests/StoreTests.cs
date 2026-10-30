@@ -17,7 +17,7 @@ public sealed class StoreTests
     [Fact]
     public async Task DatabaseFromANewerAppIsRejectedWithoutChanges()
     {
-        var path = Path.Combine(Path.GetTempPath(), "theaterlog-newer-" + Guid.NewGuid().ToString("N") + ".db3");
+        var path = Path.Combine(Directory.GetCurrentDirectory(), "theaterlog-newer-" + Guid.NewGuid().ToString("N") + ".db3");
         try
         {
             using (var db = new SQLiteConnection(path))

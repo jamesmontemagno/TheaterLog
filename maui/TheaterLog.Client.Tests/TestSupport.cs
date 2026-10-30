@@ -62,18 +62,22 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
     private readonly Lock gate = new();
     private readonly Dictionary<string, (string Body, Viewing Result)> replays = new(StringComparer.Ordinal);
     private int versions;
+    private readonly Dictionary<string, (string Body, WishlistState Result)> wishlistReplays = [];
 
     public IdentityResult Identity { get; set; } = TestData.User;
     public bool ValidCredential { get; set; } = true;
     public Group? Group { get; set; }
     public Dictionary<int, Movie> Movies { get; } = new() { [TestData.Film.Id] = TestData.Film, [TestData.SecondFilm.Id] = TestData.SecondFilm };
     public List<FeedItem> Feed { get; } = [];
+    public List<WishlistItem> Wishlist { get; } = [];
+    public Dictionary<int, WishlistState> OwnWishlist { get; } = [];
     public List<Viewing> Events { get; } = [];
     public Dictionary<string, Viewing> Viewings { get; } = new(StringComparer.Ordinal);
     public bool Offline { get; set; }
     /// <summary>Requests matching this are processed by the server but the response never arrives.</summary>
     public Func<LoggedRequest, bool>? LoseResponse { get; set; }
     public Func<LoggedRequest, HttpResponseMessage?>? Intercept { get; set; }
+    public Func<LoggedRequest, Task>? AfterResponse { get; set; }
     public List<LoggedRequest> Log { get; } = [];
 
     public IEnumerable<LoggedRequest> Requests(HttpMethod method, string pathPrefix) =>
@@ -105,6 +109,7 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
             if (Offline) throw new HttpRequestException("Offline.");
             response = Intercept?.Invoke(logged) ?? Dispatch(logged);
         }
+        if (AfterResponse is { } afterResponse) await afterResponse(logged);
         if (LoseResponse?.Invoke(logged) == true)
         {
             response.Dispose();
@@ -169,6 +174,18 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
                 [new Member(Identity.IdentityId, input.DisplayName)]);
             return TestData.Json(Group, ClientJson.Default.Group);
         }
+        if (method == HttpMethod.Delete && route is ["groups", _, "shares"])
+        {
+            OwnWishlist.Clear();
+            Wishlist.Clear();
+            Group = Group! with { MembershipId = "withdrawn-" + Guid.NewGuid().ToString() };
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+        if (method == HttpMethod.Delete && route is ["groups", _] or ["groups", _, "membership"])
+        {
+            Group = null;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
         if (route is ["groups", var groupId, ..] && (Group is null || Group.Id != groupId))
             return TestData.Error(HttpStatusCode.Forbidden, "forbidden");
         if (method == HttpMethod.Get && route is ["groups", _, "feed"])
@@ -179,6 +196,44 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
             var next = offset + items.Count;
             return TestData.Json(new Page<FeedItem>(items, next < Feed.Count ? next.ToString(CultureInfo.InvariantCulture) : null),
                 ClientJson.Default.FeedPage);
+        }
+        if (route is ["groups", _, "wishlist", ..])
+        {
+            if (method == HttpMethod.Get && query.GetValueOrDefault("membershipId") != Group!.MembershipId)
+                return TestData.Error(HttpStatusCode.Conflict, "conflict", "Membership changed.");
+            if (method == HttpMethod.Get && route.Length == 3)
+            {
+                var after = query.TryGetValue("cursor", out var cursor) ? int.Parse(cursor, CultureInfo.InvariantCulture) : 0;
+                var limit = int.Parse(query.GetValueOrDefault("limit", "30"), CultureInfo.InvariantCulture);
+                var all = Wishlist.OrderBy(i => i.Movie.Id).ToList();
+                var page = all.Where(i => i.Movie.Id > after).Take(limit).ToList();
+                var next = page.Count > 0 && all.Any(i => i.Movie.Id > page[^1].Movie.Id) ? page[^1].Movie.Id.ToString(CultureInfo.InvariantCulture) : null;
+                return TestData.Json(new Page<WishlistItem>(page, next), ClientJson.Default.WishlistPage);
+            }
+            if (route.Length == 4 && int.TryParse(route[3], out var wishlistMovieId))
+            {
+                var own = OwnWishlist.GetValueOrDefault(wishlistMovieId) ?? new WishlistState(wishlistMovieId, Group!.MembershipId, false, null);
+                if (method == HttpMethod.Get) return TestData.Json(own, ClientJson.Default.WishlistState);
+                if (method == HttpMethod.Put)
+                {
+                    var write = JsonSerializer.Deserialize(request.Body, ClientJson.Default.PutWishlist)!;
+                    if (write.MembershipId != Group!.MembershipId)
+                        return TestData.Error(HttpStatusCode.Conflict, "conflict", "Membership changed.");
+                    if (wishlistReplays.TryGetValue(write.MutationId, out var replay))
+                        return replay.Body == request.Body ? TestData.Json(replay.Result, ClientJson.Default.WishlistState)
+                            : TestData.Error(HttpStatusCode.Conflict, "conflict", "Mutation reused.");
+                    if (write.ExpectedVersion != own.Version) return TestData.Error(HttpStatusCode.Conflict, "conflict", "Version changed.");
+                    var saved = own with { Shared = write.Shared, Version = NextVersion() };
+                    OwnWishlist[wishlistMovieId] = saved;
+                    wishlistReplays[write.MutationId] = (request.Body, saved);
+                    var old = Wishlist.FirstOrDefault(i => i.Movie.Id == wishlistMovieId);
+                    Wishlist.RemoveAll(i => i.Movie.Id == wishlistMovieId);
+                    var members = (old?.Members ?? []).Where(m => m.IdentityId != Identity.IdentityId).ToList();
+                    if (saved.Shared) members.Add(Group.Members.First(m => m.IdentityId == Identity.IdentityId));
+                    if (members.Count > 0) Wishlist.Add(new WishlistItem(Movies.GetValueOrDefault(wishlistMovieId) ?? MoviePresentation.Placeholder(wishlistMovieId), members));
+                    return TestData.Json(saved, ClientJson.Default.WishlistState);
+                }
+            }
         }
         if (method == HttpMethod.Get && route is ["groups", _, "movies", _, "stats"])
             return TestData.Json(new MovieStats(4, [], [], []), ClientJson.Default.MovieStats);
@@ -251,7 +306,7 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
 /// <summary>A file-backed session with manual sync, restartable against the same database.</summary>
 internal sealed class Harness : IAsyncDisposable
 {
-    private readonly string directory = Path.Combine(Path.GetTempPath(), "theaterlog-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string directory = Path.Combine(Directory.GetCurrentDirectory(), "theaterlog-tests-" + Guid.NewGuid().ToString("N"));
 
     private Harness(bool signedIn, int movieBudget)
     {

@@ -26,7 +26,7 @@ public sealed record StoreSnapshot(IdentityScope Scope, IReadOnlyList<StoredEntr
 /// Versioned, row-oriented sqlite-net store. Every row is scoped by identity; data that belongs to another
 /// identity is never adopted and never erased implicitly. Each public mutation is one SQLite transaction.
 /// </summary>
-public sealed class LocalStore : IAsyncDisposable, IDisposable
+public sealed partial class LocalStore : IAsyncDisposable, IDisposable
 {
     public const int CurrentSchemaVersion = 2;
     public const int MetadataCacheLimit = 200;
@@ -87,6 +87,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
     public Task CompleteAdoptionAsync(string identityId) => WriteAsync("complete-adoption", db =>
     {
         var row = Account(db);
+        if (row.ActiveIdentityId != identityId) db.DeleteAll<SharedWishlistRow>();
         row.ActiveIdentityId = identityId;
         row.PendingAdoptionId = null;
         row.Revoked = false;
@@ -105,6 +106,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
     {
         var row = Account(db);
         row.Revoked = revoked;
+        if (revoked) db.DeleteAll<SharedWishlistRow>();
         db.InsertOrReplace(row);
     });
 
@@ -143,7 +145,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
     /// <summary>Permanently removes one identity's local rows. Only called for explicit user deletion.</summary>
     public Task DeleteIdentityDataAsync(string identityId) => WriteAsync("delete-identity", db =>
     {
-        foreach (var table in new[] { "viewings", "outbox", "movies", "feed", "wishlist", "favorites", "recent_results", "drafts" })
+        foreach (var table in new[] { "viewings", "outbox", "movies", "feed", "wishlist", "favorites", "recent_results", "drafts", "shared_wishlist" })
             db.Execute($"DELETE FROM {table} WHERE IdentityId = ?", identityId);
         db.Delete<ScopeRow>(identityId);
         var account = Account(db);
@@ -205,9 +207,16 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         {
             db.Execute("DELETE FROM feed WHERE IdentityId = ? AND Signature <> ?", identityId, signature);
             scope.FeedCursor = null;
+            if (db.Find<SharedWishlistRow>(identityId) is { } shared)
+            {
+                var data = Read(shared.Json, ClientJson.Default.SharedWishlistData);
+                shared.Json = Json(data with { Items = [], Cursor = null, Loaded = false }, ClientJson.Default.SharedWishlistData);
+                db.Update(shared);
+            }
         }
         if (previous?.Id != group?.Id || previous?.MembershipId != group?.MembershipId)
         {
+            db.Delete<SharedWishlistRow>(identityId);
             foreach (var row in db.Table<OutboxRow>().Where(r => r.IdentityId == identityId && r.Status == "queued").ToList())
             {
                 var item = ToItem(row);
@@ -674,6 +683,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         db.CreateTable<FavoriteRow>();
         db.CreateTable<RecentRow>();
         db.CreateTable<DraftRow>();
+        db.CreateTable<SharedWishlistRow>();
     }
 
     private static IdentityScope Scope(SQLiteConnection db, string identityId)

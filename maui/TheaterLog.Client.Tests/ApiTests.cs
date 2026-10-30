@@ -141,6 +141,26 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public async Task WishlistReadsAndWritesShareTheMovieRequestBudget()
+    {
+        var clock = new ManualClock(TestData.Start);
+        var server = new FakeServer(clock) { Group = TestData.Circle };
+        var api = new ApiClient(new HttpClient(server), TestData.Endpoint, clock, movieBucketLimit: 2)
+            { Credential = TestData.User.Credential };
+        await api.GetAsync("groups/group-a/wishlist?membershipId=membership-a", ClientJson.Default.WishlistPage);
+        await api.GetAsync("groups/group-a/wishlist/123?membershipId=membership-a", ClientJson.Default.WishlistState);
+        var error = await Assert.ThrowsAsync<ApiException>(() => api.PutAsync("groups/group-a/wishlist/123",
+            new PutWishlist("membership-a", true, null, Guid.NewGuid().ToString()),
+            ClientJson.Default.PutWishlist, ClientJson.Default.WishlistState));
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.Status);
+        Assert.Empty(server.Requests(HttpMethod.Put, "groups/"));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await api.PutAsync("groups/group-a/wishlist/123", new PutWishlist("membership-a", true, null, Guid.NewGuid().ToString()),
+            ClientJson.Default.PutWishlist, ClientJson.Default.WishlistState);
+        Assert.Equal(1, api.MovieBudget.Available);
+    }
+
+    [Fact]
     public async Task MovieBucketIsPacedLocallyButOtherRoutesAreNot()
     {
         var clock = new ManualClock(TestData.Start);

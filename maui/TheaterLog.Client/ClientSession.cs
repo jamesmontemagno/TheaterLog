@@ -377,6 +377,7 @@ public sealed partial class ClientSession : IAsyncDisposable
             Feed = snapshot.Feed,
             FeedHasMore = snapshot.Scope.FeedCursor is not null,
             Wishlist = snapshot.Wishlist,
+            SharedWishlist = status == AccountStatus.Active ? await store.SharedWishlistAsync(id) : new(),
             Favorites = snapshot.Favorites,
             RecentResults = snapshot.RecentResults,
             OrphanedDiaries = orphans,

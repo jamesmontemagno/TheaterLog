@@ -4,6 +4,180 @@ import Testing
 import TheaterLogCore
 @testable import TheaterLog
 
+@Suite("Background sync error presentation") @MainActor
+struct BackgroundSyncErrorTests {
+    private func makeModel() throws -> AppModel {
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "viewer"
+        try store.saveDraft(Viewing(movieId: 42, review: "Unsynced work"), movie: Movie(id: 42, title: "Film"))
+        let model = AppModel(store: store, isolated: true)
+        model.isAuthenticated = true
+        try model.reload()
+        return model
+    }
+
+    @Test(arguments: [URLError.Code.networkConnectionLost, .notConnectedToInternet, .timedOut])
+    func transientSyncFailureKeepsCredentialAndExactPendingWorkWithoutPopup(_ code: URLError.Code) async throws {
+        let model = try makeModel()
+        let before = try Wire.encoder().encode(model.pending)
+
+        await model.handle(URLError(code), backgroundSync: true)
+
+        #expect(model.errorMessage == nil)
+        #expect(model.syncError?.contains("saved on this device") == true)
+        #expect(model.isAuthenticated)
+        #expect(model.identityId == "viewer")
+        #expect(try Wire.encoder().encode(model.pending) == before)
+        #expect(model.liveEntries.first?.review == "Unsynced work")
+    }
+
+    @Test func retryableServerFailureIsVisibleWithoutModalAlert() async throws {
+        let model = try makeModel()
+        await model.handle(APIError(status: 503, code: "unavailable", message: "Try again later."), backgroundSync: true)
+        #expect(model.syncError?.contains("Try again later.") == true)
+        #expect(model.errorMessage == nil)
+        #expect(model.isAuthenticated)
+    }
+
+    @Test func actualRevocationStillRequiresRecoveryAndKeepsLocalDiary() async throws {
+        let model = try makeModel()
+        await model.handle(URLError(.networkConnectionLost), backgroundSync: true)
+        await model.handle(APIError(status: 401, code: "revoked", message: "Revoked."), backgroundSync: true)
+        #expect(!model.isAuthenticated)
+        #expect(model.syncError == nil)
+        #expect(model.errorMessage == AppModel.revokedCredentialMessage)
+        #expect(model.identityId == "viewer")
+        #expect(model.pending.count == 1)
+        #expect(model.liveEntries.first?.review == "Unsynced work")
+    }
+
+    @Test func cancellationDoesNotPresentAnError() async throws {
+        let model = try makeModel()
+        await model.handle(CancellationError(), backgroundSync: true)
+        await model.handle(URLError(.cancelled), backgroundSync: true)
+        #expect(model.syncError == nil)
+        #expect(model.errorMessage == nil)
+        #expect(model.isAuthenticated)
+    }
+
+    @Test func interactiveAndSecurityFailuresRemainActionable() async throws {
+        let model = try makeModel()
+        await model.handle(URLError(.networkConnectionLost))
+        #expect(model.errorMessage != nil)
+        #expect(model.syncError == nil)
+        model.errorMessage = nil
+        await model.handle(URLError(.serverCertificateUntrusted), backgroundSync: true)
+        #expect(model.errorMessage != nil)
+        #expect(model.syncError == nil)
+    }
+}
+
+@Suite("Wishlist crew statistics isolation") @MainActor
+struct CrewStatisticsTests {
+    private let movie = Movie(id: 42, title: "Wishlist movie")
+
+    private func makeModel(_ transport: CrewStatsTransport) throws -> AppModel {
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "viewer"
+        try store.setGroup(WishlistTestTransport.group())
+        try store.setWishlistMovies([movie])
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isAuthenticated = true
+        try model.reload()
+        return model
+    }
+
+    @Test func authorizedStatsWorkWithoutFeedPagesAndDoNotPublishPrivateWishlist() async throws {
+        let transport = CrewStatsTransport()
+        let model = try makeModel(transport)
+        let stats = try #require(try await model.stats(for: movie))
+        let group = try #require(model.group)
+        let summary = CrewViewingSummary(stats: stats, identityId: "viewer", group: group)
+        #expect(summary.viewers.map(\.identityId) == ["friend"])
+        #expect(model.feed.isEmpty)
+        #expect(model.wishlist == [movie])
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(model.pending.isEmpty)
+        #expect(await transport.paths() == ["/api/v1/groups/circle/movies/42/stats"])
+    }
+
+    @Test(arguments: ["identity", "membership", "circle", "roster"], [200, 401, 403])
+    func staleSuccessOrFailureCannotAffectNewScope(_ boundary: String, _ status: Int) async throws {
+        let transport = CrewStatsTransport(status: status, held: true)
+        let model = try makeModel(transport)
+        let request = Task { try await model.stats(for: movie) }
+        await transport.waitForHeldRequest()
+        var group = try #require(model.group)
+        switch boundary {
+        case "identity": model.store.state.identityId = "another-viewer"
+        case "membership": group.membershipId = "rejoined"
+        case "circle": group.id = "another-circle"
+        default: group.members.removeAll { $0.identityId == "friend" }
+        }
+        try model.store.setGroup(group)
+        try model.reload()
+        await transport.releaseRequest()
+        let stats = try await request.value
+        #expect(stats == nil)
+        #expect(model.group == group)
+        #expect(model.isAuthenticated)
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func unavailableOfflineDoesNotBecomeAnEmptySeenList() async throws {
+        let transport = CrewStatsTransport()
+        let model = try makeModel(transport)
+        model.isOnline = false
+        let stats = try await model.stats(for: movie)
+        #expect(stats == nil)
+        #expect(await transport.paths().isEmpty)
+    }
+
+    @Test func failedLookupIsInlineAndDoesNotRaiseDisconnectedPopup() async throws {
+        let transport = CrewStatsTransport(status: 503)
+        let model = try makeModel(transport)
+        do {
+            _ = try await model.stats(for: movie)
+            Issue.record("Expected a failed crew lookup")
+        } catch { #expect(error is APIError) }
+        #expect(model.errorMessage == nil)
+        #expect(model.isAuthenticated)
+        #expect(model.wishlist == [movie])
+    }
+}
+
+private actor CrewStatsTransport: HTTPTransport {
+    private let status: Int
+    private let held: Bool
+    private var requestedPaths: [String] = []
+    private var gate: CheckedContinuation<Void, Never>?
+    private var observer: CheckedContinuation<Void, Never>?
+
+    init(status: Int = 200, held: Bool = false) { self.status = status; self.held = held }
+    func paths() -> [String] { requestedPaths }
+    func waitForHeldRequest() async {
+        if gate != nil { return }
+        await withCheckedContinuation { observer = $0 }
+    }
+    func releaseRequest() { gate?.resume(); gate = nil }
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        requestedPaths.append(url.path)
+        if held {
+            await withCheckedContinuation { continuation in
+                gate = continuation
+                observer?.resume(); observer = nil
+            }
+        }
+        let json = status == 200 ?
+            #"{"averageRating":null,"seen":[{"identityId":"viewer","displayName":"Me"},{"identityId":"friend","displayName":"Friend"}],"notSeen":[],"reviews":[]}"# :
+            #"{"code":"lookup_failed","message":"Crew lookup failed."}"#
+        return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 @Suite("Local-first persistence") @MainActor
 struct PersistenceTests {
     @Test func diarySortIsTransientForIsolatedAndDemoStores() throws {

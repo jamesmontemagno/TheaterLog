@@ -44,6 +44,21 @@ public struct APIError: Error, Sendable, LocalizedError {
     public var retryable: Bool { status == 429 || status >= 500 }
 }
 
+public enum SyncFailurePolicy {
+    public static func isTransient(_ error: any Error) -> Bool {
+        if let error = error as? APIError { return error.retryable }
+        guard let error = error as? URLError else { return false }
+        switch error.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+             .dnsLookupFailed, .notConnectedToInternet, .internationalRoamingOff,
+             .callIsActive, .dataNotAllowed:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 public enum ConfigurationError: Error, Sendable, LocalizedError {
     case missingAPI
     public var errorDescription: String? {

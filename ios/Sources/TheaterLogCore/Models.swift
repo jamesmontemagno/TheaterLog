@@ -263,6 +263,32 @@ public struct MovieStats: Codable, Sendable {
     public var reviews: [FeedItem]
 }
 
+public struct CrewViewingSummary: Sendable {
+    public let identityId: String
+    public let group: GroupAccessSignature
+    public let viewers: [Member]
+
+    public init(stats: MovieStats, identityId: String, group: Group) {
+        self.identityId = identityId
+        self.group = GroupAccessSignature(group)
+        var seen = Set(stats.seen.map(\.identityId))
+        seen.remove(identityId)
+        viewers = group.members.filter { seen.remove($0.identityId) != nil }
+    }
+
+    public func isCurrent(identityId: String?, group: Group?) -> Bool {
+        self.identityId == identityId && self.group == GroupAccessSignature(group)
+    }
+
+    public var label: String? {
+        viewers.isEmpty ? nil : "Seen by \(viewers.count) crew \(viewers.count == 1 ? "member" : "members")"
+    }
+
+    public var accessibilityLabel: String? {
+        label.map { "\($0): \(viewers.map(\.displayName).joined(separator: ", "))" }
+    }
+}
+
 public struct SearchPage: Codable, Sendable {
     public var items: [Movie]
     public var page: Int

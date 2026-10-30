@@ -26,6 +26,7 @@ import TheaterLogCore
     var isSyncing = false
     var isBusy = false
     var errorMessage: String?
+    private(set) var syncError: String?
     var recoveryCode: String?
     var feedCursor: String?
     var revision = 0
@@ -158,6 +159,7 @@ import TheaterLogCore
         isBusy = true
         let epoch = UUID()
         generation = epoch
+        syncError = nil
         wishlistEpoch = UUID()
         wishlistRetryTask?.cancel()
         hydrationTask?.cancel()
@@ -316,6 +318,7 @@ import TheaterLogCore
             ArtworkLoader.clear()
             self.recoveryCode = nil
             self.isAuthenticated = false
+            self.syncError = nil
             try self.reload()
         }
     }
@@ -398,11 +401,12 @@ import TheaterLogCore
             try await refreshFeed(epoch: epoch)
             try reload()
             syncFailures = 0
+            syncError = nil
         } catch {
             guard epoch == generation else { return }
             syncFailures += 1
             store.context.rollback()
-            await handle(error)
+            await handle(error, backgroundSync: true)
         }
     }
 
@@ -727,21 +731,28 @@ import TheaterLogCore
             } catch {
                 guard epoch == generation, !Task.isCancelled else { return }
                 store.context.rollback()
-                await handle(error)
+                await handle(error, backgroundSync: true)
             }
         }
     }
     func stats(for movie: Movie) async throws -> MovieStats? {
+        guard let group, let requester = identityId, isAuthenticated else { return nil }
         if isDemo { return DemoCatalog.stats(movieId: movie.id, feed: feed) }
-        guard let group, isAuthenticated, isOnline else { return nil }
+        guard isOnline else { return nil }
         let signature = GroupAccessSignature(group)
         let epoch = generation
         do {
             let stats: MovieStats = try await api.get("groups/\(group.id)/movies/\(movie.id)/stats")
-            guard epoch == generation, GroupAccessSignature(self.group) == signature else { return nil }
+            try Task.checkCancellation()
+            guard epoch == generation, identityId == requester,
+                  GroupAccessSignature(self.group) == signature else { return nil }
             return stats
         } catch {
-            await handle(error)
+            guard epoch == generation, identityId == requester,
+                  GroupAccessSignature(self.group) == signature else { return nil }
+            if let error = error as? APIError, error.status == 401 || error.status == 403 {
+                await handle(error)
+            }
             throw error
         }
     }
@@ -797,8 +808,12 @@ import TheaterLogCore
         try reload()
     }
 
-    func handle(_ error: any Error) async {
+    func handle(_ error: any Error, backgroundSync: Bool = false) async {
         if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        if backgroundSync && SyncFailurePolicy.isTransient(error) {
+            syncError = "Sync paused. Your changes are saved on this device. \(error.localizedDescription)"
+            return
+        }
         if let apiError = error as? APIError {
             do {
                 if apiError.status == 401 {
@@ -809,7 +824,8 @@ import TheaterLogCore
                     retryTask?.cancel()
                     await api.setCredential(nil)
                     isAuthenticated = false
-                    try KeychainVault.remove("credential")
+                    syncError = nil
+                    if !isolated { try KeychainVault.remove("credential") }
                     try adopt(nil)
                     errorMessage = Self.revokedCredentialMessage
                     return

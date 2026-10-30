@@ -272,33 +272,7 @@ public sealed class DiaryRow : PressableView
     private readonly Label date = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant);
     private readonly Label location = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant).Lines(1);
     private readonly Label sharing = Icons.Glyph(Icons.Lock, Palette.OnSurfaceVariant, 14);
-    private readonly Microsoft.Maui.Controls.Shapes.Path favorite = new()
-    {
-        Data = new PathGeometry
-        {
-            Figures =
-            {
-                new PathFigure
-                {
-                    StartPoint = new Point(5, 2),
-                    IsClosed = true,
-                    Segments =
-                    {
-                        new LineSegment { Point = new Point(19, 2) },
-                        new LineSegment { Point = new Point(19, 22) },
-                        new LineSegment { Point = new Point(12, 17) },
-                        new LineSegment { Point = new Point(5, 22) }
-                    }
-                }
-            }
-        },
-        Fill = Palette.Gold,
-        Stroke = Palette.Gold,
-        StrokeThickness = 1,
-        WidthRequest = 14,
-        HeightRequest = 18,
-        VerticalOptions = LayoutOptions.Center
-    };
+    private readonly Label favorite = Icons.Glyph(Icons.Favorite, Palette.Gold, 14, filled: true);
     private readonly Label sync = Icons.Glyph(Icons.Sync, Palette.Gold, 16);
     private readonly Label status = Ui.Text(null, TextRole.LabelSmall, Palette.Gold);
     private readonly ImageButton more;

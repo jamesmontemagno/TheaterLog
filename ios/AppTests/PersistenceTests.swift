@@ -306,6 +306,20 @@ struct SharedWishlistAppTests {
         #expect(model.wishlist.isEmpty)
     }
 
+    @Test func favoritingUnloggedMovieCachesMetadataForFavoritesList() throws {
+        let model = try makeModel()
+        let unlogged = Movie(id: 314, title: "Never logged")
+        model.toggleFavorite(unlogged)
+        #expect(model.favorites == [314])
+        #expect(model.favoriteMovies == [unlogged])
+        #expect(model.wishlist.isEmpty)
+        try model.store.pruneMetadata(limit: 0)
+        try model.reload()
+        #expect(model.favoriteMovies == [unlogged])
+        model.toggleFavorite(unlogged)
+        #expect(model.favoriteMovies.isEmpty)
+    }
+
     @Test func identityResetKeepsPrivateWishlistsIsolatedAndDiscardsSharing() throws {
         let model = try makeModel()
         model.toggleWishlist(movie)

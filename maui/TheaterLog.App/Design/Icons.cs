@@ -14,6 +14,7 @@ public static class Icons
     public const string Star = "\uf09a";
     public const string StarHalf = "\ue839";
     public const string Favorite = "\ue87e";
+    public const string Gift = "\ue8f6";
     public const string Lock = "\ue899";
     public const string Group = "\uea21";
     public const string Share = "\ue80d";

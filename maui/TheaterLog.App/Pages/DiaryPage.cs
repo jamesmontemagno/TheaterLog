@@ -16,6 +16,8 @@ public sealed class DiaryPage : DestinationPage
     private readonly Label visits = Count();
     private readonly Label films = Count();
     private readonly View attention;
+    private readonly PressableView favoritesLink;
+    private readonly Label favoritesText = Ui.Text(null, TextRole.LabelLarge);
     private readonly Label attentionText = Ui.Text(null, TextRole.LabelLarge, Palette.OnGoldContainer);
     private IReadOnlyList<DiaryEntry>? shownDiary;
     private IReadOnlyDictionary<int, Movie>? shownMovies;
@@ -40,6 +42,23 @@ public sealed class DiaryPage : DestinationPage
         attentionRow.Add(Icons.Glyph(Icons.ChevronRight, Palette.OnGoldContainer), 2);
         attention = Ui.Card(Ui.Pressable(attentionRow, "", async (_, _) => await Nav.Go(Routes.Conflicts)), new Thickness(0), Palette.GoldContainer, 16);
 
+        var favoritesRow = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnSpacing = 12,
+            Padding = new Thickness(16, 12)
+        };
+        favoritesRow.Add(Icons.Glyph(Icons.Favorite, Palette.Gold, 20, filled: true), 0);
+        favoritesRow.Add(new VerticalStackLayout
+        {
+            Spacing = 2,
+            Children = { favoritesText, Ui.Secondary("Every movie you've favorited, logged or not", TextRole.BodySmall) }
+        }, 1);
+        favoritesRow.Add(Icons.Glyph(Icons.ChevronRight, Palette.OnSurfaceVariant), 2);
+        favoritesLink = (PressableView)Ui.Pressable(favoritesRow, "Favorites", async (_, _) => await Nav.Go(Routes.Favorites), hint: "Opens your Favorites");
+        favoritesLink.AutomationId = "OpenFavorites";
+        var favorites = Ui.Card(favoritesLink, new Thickness(0), radius: 16);
+
         var stats = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 12 };
         stats.Add(Stat(visits, "cinema visits"), 0);
         stats.Add(Stat(films, "unique films"), 1);
@@ -48,7 +67,7 @@ public sealed class DiaryPage : DestinationPage
         {
             IsGrouped = true,
             SelectionMode = SelectionMode.None,
-            Header = new VerticalStackLayout { Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8), Spacing = 16, Children = { stats, attention } },
+            Header = new VerticalStackLayout { Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8), Spacing = 16, Children = { stats, favorites, attention } },
             GroupHeaderTemplate = new DataTemplate(() => new SectionHeader()),
             ItemTemplate = new DataTemplate(() => new DiaryRow(() => Host.State, Edit, entry => _ = Menu(entry),
                 () => sort is DiarySort.HighestRating or DiarySort.LowestRating)),
@@ -81,6 +100,8 @@ public sealed class DiaryPage : DestinationPage
         var counts = DiaryPresentation.Counts(state.Diary.Select(e => e.Value));
         visits.Text = counts.Visits.ToString(System.Globalization.CultureInfo.CurrentCulture);
         films.Text = counts.Films.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        favoritesText.Text = $"Favorites · {Formats.Plural(state.Favorites.Count, "film", "films")}";
+        favoritesLink.Description = favoritesText.Text;
         attention.IsVisible = state.AttentionCount > 0;
         attentionText.Text = state.AttentionCount == 1 ? "1 change needs your decision" : $"{state.AttentionCount} changes need your decision";
         if (attention is Border { Content: PressableView pressable }) pressable.Description = attentionText.Text;

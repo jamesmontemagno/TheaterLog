@@ -27,7 +27,7 @@ Type follows the Material 3 scale (`TextRole`). Display and headline roles use *
 
 Both licenses are packaged with the app and listed on **Settings → Licenses**.
 
-Icon constants live in `Design/Icons.cs`. The symbol fonts contain only these 62 glyphs:
+Icon constants live in `Design/Icons.cs`. The symbol fonts contain only these 63 glyphs:
 
 ```text
 groups search add_circle confirmation_number settings star star_half favorite lock group sync schedule warning
@@ -35,8 +35,10 @@ share edit delete refresh visibility visibility_off key key_off movie wifi_off s
 theaters calendar_today check_circle info content_copy autorenew link_off logout person_remove swap_horiz
 workspace_premium more_vert expand_more expand_less chevron_right close person_add group_add history upcoming
 delete_forever person_off restart_alt description open_in_new check rate_review error download arrow_forward
-person cloud_done cloud_off arrow_back add
+person cloud_done cloud_off arrow_back add redeem
 ```
+
+`favorite` (heart) is reserved for Favorites and `redeem` (gift) for the wishlist; neither is reused for the other.
 
 To add an icon, append its name to the list (`names.txt`), rebuild both subsets, add the constant to `Icons.cs`, and confirm every constant is in the font's cmap. Download `MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf` and its `.codepoints` file from `google/material-design-icons/variablefont`, then run with `fonttools` installed:
 

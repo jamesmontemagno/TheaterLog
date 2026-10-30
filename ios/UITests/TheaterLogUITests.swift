@@ -202,6 +202,22 @@ import XCTest
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
+    func testFavoritesListShowsFavoritedMoviesAndOpensDetails() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        let open = app.buttons["openFavorites"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let arrival = app.buttons["favorite-movie-329865"]
+        XCTAssertTrue(arrival.waitForExistence(timeout: 5))
+        arrival.tap()
+        let favorite = app.buttons["toggleFavorite"]
+        XCTAssertTrue(favorite.waitForExistence(timeout: 5))
+        XCTAssertEqual(favorite.label, "Remove from Favorites")
+    }
+
     func testCrewReviewCanExpandOnMovieDetails() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]

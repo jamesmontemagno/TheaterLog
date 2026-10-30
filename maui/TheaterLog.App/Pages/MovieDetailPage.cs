@@ -44,7 +44,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
 
         log = Ui.Button("Log a movie viewing", ButtonKind.Filled, Icons.Ticket, async (_, _) => await Nav.OpenEditor(movie));
         log.AutomationId = "LogViewing";
-        favorite = Ui.Button("Add to Favorites", ButtonKind.Outlined, clicked: async (_, _) => await ToggleFavorite());
+        favorite = Ui.Button("Add to Favorites", ButtonKind.Outlined, Icons.Favorite, async (_, _) => await ToggleFavorite());
         favorite.AutomationId = "ToggleFavorite";
         seen = new HorizontalStackLayout { Spacing = 8, Children = { Icons.Glyph(Icons.CheckCircle, Palette.Gold, 20, filled: true), seenText } };
 
@@ -82,7 +82,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         };
 
         var back = Ui.IconButton(Icons.ArrowBack, "Back", async (_, _) => await Nav.Back(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
-        wishlist = Ui.IconButton(Icons.AddCircle, "Save to private wishlist", async (_, _) => await ToggleWishlist(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
+        wishlist = Ui.IconButton(Icons.Gift, "Save to private wishlist", async (_, _) => await ToggleWishlist(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
         wishlist.AutomationId = "ToggleWishlist";
         barTitle.LineBreakMode = LineBreakMode.TailTruncation;
         barTitle.VerticalOptions = LayoutOptions.Center;
@@ -156,11 +156,15 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         }
         log.IsEnabled = state.CanEdit;
         favorite.IsEnabled = state.CanEdit;
-        favorite.Text = state.Favorites.Contains(movie.Id) ? "Remove from Favorites" : "Add to Favorites";
+        var isFavorite = state.Favorites.Contains(movie.Id);
+        favorite.Text = isFavorite ? "Remove from Favorites" : "Add to Favorites";
+        // Filled heart marks the selected state; set after IsEnabled, whose handler resets the image.
+        favorite.ImageSource = Icons.Source(Icons.Favorite,
+            !state.CanEdit ? Palette.DisabledContent : isFavorite ? Palette.Gold : ButtonStyles.ContentColor(ButtonKind.Outlined), 18, isFavorite);
         var saved = state.Wishlist.Contains(movie.Id);
-        wishlist.Source = Icons.Source(saved ? Icons.CheckCircle : Icons.AddCircle, saved ? Palette.Gold : Palette.OnSurface, 24, saved);
+        wishlist.Source = Icons.Source(Icons.Gift, saved ? Palette.Gold : Palette.OnSurface, 24, saved);
         SemanticProperties.SetDescription(wishlist, saved ? "Remove from private wishlist" : "Save to private wishlist");
-        ToolTipProperties.SetText(wishlist, saved ? "Saved" : "Wishlist");
+        ToolTipProperties.SetText(wishlist, saved ? "On your wishlist" : "Wishlist");
         wishlist.IsEnabled = state.CanEdit;
         RenderWishlistSharing(state);
 
@@ -369,7 +373,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private async Task ToggleFavorite()
     {
         var saved = State.Favorites.Contains(movie.Id);
-        if (await Run(() => Session.ToggleFavoriteAsync(movie.Id)))
+        if (await Run(() => Session.ToggleFavoriteAsync(movie)))
             Toast(saved ? "Removed from Favorites" : "Added to Favorites");
     }
 

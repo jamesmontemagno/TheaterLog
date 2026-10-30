@@ -257,7 +257,7 @@ public abstract class BrowsePage : DestinationPage
 
         View? state = null;
         if (logging && term.Length == 0 && results.Count == 0)
-            state = Ui.EmptyState(Icons.AddCircle, "Nothing on your radar yet", "Search for a movie, open its details, and tap Wishlist to save it privately here.");
+            state = Ui.EmptyState(Icons.Gift, "Nothing on your radar yet", "Search for a movie, open its details, and tap the gift to save it privately to your wishlist.");
         else if (!loading && term.Length > 0 && results.Count == 0 && message.Text is null)
             state = Ui.EmptyState(Icons.Search, $"No results for \u201C{term}\u201D", "Check the spelling or try a new search.");
         else if (ShowingRecent && term.Length == 0 && results.Count == 0)

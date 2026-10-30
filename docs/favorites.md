@@ -26,21 +26,27 @@ Provide a dedicated, reversible “Add to Favorites” / “Remove from Favorite
 
 - Movie details: the primary place to add or remove a Favorite, whether or not the person has logged a viewing.
 - Diary movie card/row: show a small, non-interactive Favorite marker when that movie is favorited. Do not make the entire row's existing edit action ambiguous.
+- Favorites list: a **Favorites · N films** entry on the Diary screen opens a poster grid of every favorited movie exactly once, including movies that were never logged. Movies are ordered by title; tapping one opens the existing movie details. It has a private-to-you note and a "No Favorites yet" empty state. No new tab is added.
 - Diary sorting: provide Date, Rating, and Favorites modes requested in [#11](https://github.com/jamesmontemagno/TheaterLog/issues/11).
 - Wishlist / On Your Radar: keep its current watch-intent action and list semantics; do not mix Favorite state into the wishlist list.
 - Circle screens and shared-viewing cards: do not show private Favorites.
 
-The diary visit row shows a small bookmark marker for Favorites, separate from rating, reaction, and sharing status.
+The diary visit row shows a small filled heart marker for Favorites, separate from rating, reaction, and sharing status.
+
+Favoriting a movie caches its metadata locally (like saving to the wishlist), and favorited movies are protected from metadata pruning, so the Favorites list keeps titles and posters offline and after relaunch. A movie favorited before its metadata was cached shows a placeholder after the titled movies and is refreshed when online.
 
 ## Terminology and iconography
 
-Use **Favorite** / **Favorites** consistently for the enduring preference and keep **Wishlist** / **On Your Radar** for watch intent. The current wishlist action uses a heart on iOS and Android. Reuse of that heart for Favorites would make the two actions easy to confuse and is not proposed.
+Use **Favorite** / **Favorites** consistently for the enduring preference and keep **Wishlist** / **On Your Radar** for watch intent.
 
-Use a bookmark instead of the Wishlist's heart or the rating's star. iOS uses the native bookmark symbol on movie details and diary rows; Android uses an explicit text action on movie details and a small vector bookmark marker in diary rows. Accessible action labels identify adding/removing Favorites; the UI does not rely on color alone.
+- **Favorites use a heart.** iOS uses `heart` / `heart.fill` on the movie-details toggle, diary-row marker, and Favorites list; Android uses the Material Symbols `favorite` glyph (outlined/filled) on the movie-details action, diary-row marker, and Favorites list.
+- **The wishlist uses a gift.** iOS uses `gift` / `gift.fill` on the movie-details wishlist toggle, the On Your Radar empty state, wishlist sharing, and the circle Wishlist empty state; Android uses the Material Symbols `redeem` glyph in the same places.
+- Neither glyph is reused for the other, and the star stays reserved for ratings. The ❤️ feed reaction is an emoji reaction, not a Favorite.
+- Accessible labels name the action ("Add to Favorites" / "Remove from Favorites", "Save to wishlist" / "Remove from wishlist"); selected state is shown by fill and label, not color alone.
 
 ## Diary sorting (#11)
 
-The diary currently presents individual visits newest first, grouped by year. The Favorites sort should remain a sort of diary visits, not silently convert the diary into a unique-movie list.
+The **Favorites first** sort and the **Favorites list** are different: the sort only reorders logged visits (unfavorited and repeat visits still appear), while the list browses unique favorited movies, including unlogged ones. The sort does not convert the diary into a unique-movie list.
 
 The diary remains a list of individual visits. Date seen supports newest-first and oldest-first ordering with year sections. Rating supports highest-first and lowest-first ordering across all years; unrated visits follow, with newest-seen and stable visit ID tie-breaks. Favorites keeps newest-first year sections and puts visits for favorited movies first within each year, then orders by visit date descending, last update, and stable visit ID. Sorting does not group repeat visits or change visit counts. Newest seen is the default. Sort selection is saved on the device per identity; demo mode keeps it in memory only.
 
@@ -53,11 +59,12 @@ Implemented contract:
 - Favorite state is independent of diary-entry creation, editing, deletion, ratings, wishlist operations, and circle membership.
 - A dedicated add/remove interaction, terminology, initial surfaces, and distinct accessible icon treatment are present.
 - The #11 sort modes and tie-breakers are as described above; sort selection is persisted per identity on the device.
-- The main diary visit row shows a bookmark marker for favorited movies.
+- The main diary visit row shows a heart marker for favorited movies; the wishlist uses a gift.
+- A Favorites list reachable from the Diary shows every favorited movie once, including unlogged movies, opens movie details, and works offline after relaunch.
 
 ## Implementation notes
 
-Favorites are persisted locally per identity in both clients. No backend endpoint or sync behavior is added. Android's SQLite schema upgrades from version 1 by creating the new `favorites` table; iOS uses the identity-keyed local preferences store. Both apps expose the control on movie details and five options in the diary sort menu, with tests for independent favorite state and ordering. The demo seeds sample Favorites.
+Favorites are persisted locally per identity in both clients. No backend endpoint or sync behavior is added. Android's SQLite schema upgrades from version 1 by creating the new `favorites` table; iOS uses the identity-keyed local preferences store. Both apps expose the control on movie details, a Favorites list from the Diary, and five options in the diary sort menu, with tests for independent favorite state, sort ordering, and Favorites list contents (`FavoriteMovies` on iOS, `FavoritesPresentation` on Android). The demo seeds sample Favorites.
 
 ## Existing behavior and references
 

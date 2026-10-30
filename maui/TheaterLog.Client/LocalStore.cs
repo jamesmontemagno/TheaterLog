@@ -534,13 +534,20 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         }
     });
 
-    public Task SetFavoriteAsync(string identityId, int movieId, bool favorite) => WriteAsync("favorite", db =>
+    public Task SetFavoriteAsync(string identityId, int movieId, bool favorite, Movie? metadata = null) => WriteAsync("favorite", db =>
     {
         var key = Key(identityId, movieId.ToString());
         if (favorite)
+        {
+            // Favorites can be browsed without a diary entry, so keep the movie's metadata like the wishlist does.
+            if (metadata?.Id == movieId) CacheMovie(db, identityId, metadata, Now());
             db.InsertOrReplace(new FavoriteRow { Key = key, IdentityId = identityId, MovieId = movieId });
+        }
         else
+        {
             db.Delete<FavoriteRow>(key);
+            PruneMovies(db, identityId);
+        }
     });
 
     // ----- Circle feed -----

@@ -15,6 +15,7 @@ public static class Routes
     public const string Recover = "recover";
     public const string RecoveryCode = "recoverycode";
     public const string Licenses = "licenses";
+    public const string Favorites = "favorites";
 }
 
 /// <summary>Shell navigation helpers. Repeated taps while a push is in flight are ignored.</summary>

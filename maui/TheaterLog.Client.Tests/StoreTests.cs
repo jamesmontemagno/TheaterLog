@@ -114,8 +114,8 @@ public sealed class StoreTests
     {
         await using var harness = await Harness.CreateAsync();
         await harness.Session.ToggleWishlistAsync(TestData.Film);
-        await harness.Session.ToggleFavoriteAsync(TestData.Film.Id);
-        await harness.Session.ToggleFavoriteAsync(TestData.SecondFilm.Id);
+        await harness.Session.ToggleFavoriteAsync(TestData.Film);
+        await harness.Session.ToggleFavoriteAsync(TestData.SecondFilm);
 
         await harness.Session.SaveViewingAsync(TestData.Visit());
         await harness.RestartAsync();
@@ -123,8 +123,26 @@ public sealed class StoreTests
 
         Assert.Empty(harness.State.Wishlist);
         Assert.Equal([TestData.Film.Id, TestData.SecondFilm.Id], harness.State.Favorites);
-        await harness.Session.ToggleFavoriteAsync(TestData.Film.Id);
+        await harness.Session.ToggleFavoriteAsync(TestData.Film);
         Assert.Equal([TestData.SecondFilm.Id], harness.State.Favorites);
+    }
+
+    [Fact]
+    public async Task FavoritingUnloggedMovieKeepsMetadataForFavoritesListAcrossRestart()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.ToggleFavoriteAsync(TestData.SecondFilm);
+        await harness.Session.ToggleFavoriteAsync(TestData.Film);
+
+        await harness.RestartAsync();
+        harness.Server.Offline = true;
+
+        Assert.Empty(harness.State.Diary);
+        Assert.Equal(new[] { TestData.Film, TestData.SecondFilm }.OrderBy(m => m.Title, StringComparer.CurrentCultureIgnoreCase),
+            FavoritesPresentation.Movies(harness.State));
+
+        await harness.Session.ToggleFavoriteAsync(TestData.SecondFilm);
+        Assert.Equal([TestData.Film], FavoritesPresentation.Movies(harness.State));
     }
 
     [Fact]

@@ -111,7 +111,7 @@ struct CircleWishlistView: View {
                     .frame(minHeight: 44).accessibilityIdentifier("retryCircleWishlist")
             }
             if items.isEmpty && !model.isWishlistSyncing && model.sharedWishlist?.fetchedAt != nil {
-                Text("Nothing shared yet. Your wishlist stays private until you share a movie.")
+                Label("Nothing shared yet. Your wishlist stays private until you share a movie.", systemImage: "gift")
                     .font(.title3).accessibilityIdentifier("circleWishlistEmpty")
             } else if items.isEmpty && !model.isWishlistSyncing && model.wishlistError == nil {
                 Text(model.isOnline ? "Refresh to see your circle's wishlist." : "No cached wishlist. Connect to load your circle.")
@@ -199,7 +199,7 @@ struct WishlistSharingView: View {
     var body: some View {
         if let group = model.group {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Wishlist sharing").font(.title2.bold())
+                Label("Wishlist sharing", systemImage: "gift").font(.title2.bold())
                 Text("Saving a movie to your personal wishlist never shares it.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 if pending != nil {
@@ -221,7 +221,7 @@ struct WishlistSharingView: View {
                     Task { await model.setWishlistShare(movie, shared: !desiredShared) }
                 } label: {
                     Label(desiredShared ? "Remove from \(group.name)'s wishlist" : "Share with \(group.name)",
-                          systemImage: desiredShared ? "bookmark.slash" : "person.badge.plus")
+                          systemImage: desiredShared ? "person.badge.minus" : "person.badge.plus")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.glass).disabled(model.isBusy || !model.isAuthenticated)
@@ -303,7 +303,7 @@ struct SearchView: View {
                     }
                     if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
                     if loggingMode && query.trimmed.isEmpty && displayedMovies.isEmpty {
-                        ContentUnavailableView("Nothing on your radar yet", systemImage: "bookmark",
+                        ContentUnavailableView("Nothing on your radar yet", systemImage: "gift",
                             description: Text("Search for a movie, open its details, and tap Wishlist to save it here."))
                     }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
@@ -489,9 +489,9 @@ struct MovieDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    model.toggleFavorite(displayed.id)
+                    model.toggleFavorite(displayed)
                 } label: {
-                    Image(systemName: isFavorite ? "bookmark.fill" : "bookmark")
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
                 }
                 .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
                 .accessibilityIdentifier("toggleFavorite")
@@ -500,7 +500,7 @@ struct MovieDetailView: View {
                 Button {
                     model.toggleWishlist(displayed)
                 } label: {
-                    Label(isWishlisted ? "Saved" : "Wishlist", systemImage: isWishlisted ? "bookmark.fill" : "bookmark")
+                    Label(isWishlisted ? "On wishlist" : "Wishlist", systemImage: isWishlisted ? "gift.fill" : "gift")
                 }
                 .accessibilityLabel(isWishlisted ? "Remove from wishlist" : "Save to wishlist")
                 .accessibilityIdentifier("toggleWishlist")

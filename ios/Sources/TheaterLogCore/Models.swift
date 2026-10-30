@@ -375,6 +375,18 @@ public enum DiarySort: String, CaseIterable, Sendable {
     }
 }
 
+/// Favorites browse unique movies, independent of diary visits; this is not the diary's Favorites sort.
+public enum FavoriteMovies {
+    public static func movies(ids: Set<Int>, cache: [Int: Movie]) -> [Movie] {
+        let known = ids.compactMap { cache[$0] }.sorted { left, right in
+            let order = left.title.localizedStandardCompare(right.title)
+            return order == .orderedSame ? left.id < right.id : order == .orderedAscending
+        }
+        let missing = ids.filter { cache[$0] == nil }.sorted().map { Movie(id: $0, title: "Movie #\($0)") }
+        return known + missing
+    }
+}
+
 public enum DiaryMath {
     public static func stars(_ halfStars: Int?) -> Double? {
         guard let halfStars, (1...10).contains(halfStars) else { return nil }

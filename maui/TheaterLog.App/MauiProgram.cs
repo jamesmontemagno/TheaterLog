@@ -40,6 +40,7 @@ public static class MauiProgram
         Route<RecoverPage>(builder, Routes.Recover);
         Route<RecoveryCodePage>(builder, Routes.RecoveryCode);
         Route<LicensesPage>(builder, Routes.Licenses);
+        Route<FavoritesPage>(builder, Routes.Favorites);
 
 #if DEBUG
         builder.Logging.AddDebug();

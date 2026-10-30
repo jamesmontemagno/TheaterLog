@@ -97,4 +97,23 @@ struct WishlistTests {
         #expect(restored.items[0].members.map(\.identityId) == ["friend"])
         #expect(restored.state(for: 42)?.shared == false)
     }
+
+    @Test func confirmedRemovalPreservesOrderAndOtherMoviesAttribution() throws {
+        var snapshot = SharedWishlist(scope: WishlistScope(identityId: "me", group: try group()))
+        let members = try Wire.decoder().decode([Member].self, from: Data(#"""
+        [{"identityId":"me","displayName":"Me"},{"identityId":"friend","displayName":"Friend"}]
+        """#.utf8))
+        snapshot.apply(WishlistPage(items: [
+            WishlistItem(movie: Movie(id: 3, title: "First"), members: members),
+            WishlistItem(movie: Movie(id: 5, title: "Second"), members: members),
+            WishlistItem(movie: Movie(id: 9, title: "Third"), members: members)
+        ]), replacing: true)
+        snapshot.remember(WishlistState(movieId: 5, membershipId: "membership", shared: false))
+        #expect(snapshot.items.map(\.id) == [3, 5, 9])
+        #expect(snapshot.items[0].members.map(\.identityId) == ["me", "friend"])
+        #expect(snapshot.items[1].members.map(\.identityId) == ["friend"])
+        #expect(snapshot.items[2].members.map(\.identityId) == ["me", "friend"])
+        snapshot.remember(WishlistState(movieId: 9, membershipId: "other-membership", shared: false))
+        #expect(snapshot.items[2].members.count == 2)
+    }
 }

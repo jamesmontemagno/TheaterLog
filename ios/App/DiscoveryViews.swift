@@ -258,6 +258,7 @@ struct SearchView: View {
     @State private var message: String?
     @State private var showingSavedUpcomingFallback = false
     @State private var crewRefresh = UUID()
+    @State private var loadedRequest: SearchRequest?
     private var columns: [GridItem] {
         dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 18)]
     }
@@ -340,7 +341,11 @@ struct SearchView: View {
             .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
-            .task(id: SearchRequest(query: query, section: section)) { await search() }
+            .task(id: SearchRequest(query: query, section: section)) {
+                // Returning from a detail view restarts this task; keep loaded results and scroll position.
+                if loadedRequest == SearchRequest(query: query, section: section) { return }
+                await search()
+            }
             .refreshable {
                 if loggingMode && query.trimmed.isEmpty {
                     await model.sync()
@@ -351,9 +356,11 @@ struct SearchView: View {
     }
     private func search() async {
         let term = query.trimmed
+        let request = SearchRequest(query: query, section: section)
+        loadedRequest = nil
         more = false; page = 1; message = nil; showingSavedUpcomingFallback = false
         results = term.isEmpty && !loggingMode ? [] : model.cachedSearch(term)
-        if term.isEmpty && (loggingMode || section == .recent) { loading = false; return }
+        if term.isEmpty && (loggingMode || section == .recent) { loading = false; loadedRequest = request; return }
         loading = true
         do {
             if !term.isEmpty { try await Task.sleep(for: .milliseconds(350)) }
@@ -365,9 +372,11 @@ struct SearchView: View {
             results = term.isEmpty ? upcomingMovies(response.items) : response.items
             more = response.hasMore; page = response.page
             loading = false
+            loadedRequest = request
         } catch {
             guard !Task.isCancelled, query.trimmed == term else { return }
             loading = false
+            loadedRequest = request
             if term.isEmpty {
                 results = upcomingMovies(model.cachedSearch(""))
                 showingSavedUpcomingFallback = true

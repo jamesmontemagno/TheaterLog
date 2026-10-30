@@ -11,6 +11,7 @@ enum AppConfiguration {
         try store.clearPrivateData()
         store.state.identityId = DemoCatalog.identityId
         try store.setGroup(DemoCatalog.group)
+        try store.setFavoriteMovieIDs([329865, 129])
         for movie in DemoCatalog.movies { try store.cache(movie) }
         for viewing in DemoCatalog.viewings() {
             let row = try LocalEntry(viewing: viewing)

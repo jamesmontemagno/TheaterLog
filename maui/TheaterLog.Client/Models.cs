@@ -75,6 +75,7 @@ public static class DiaryMath
 
     public static bool IsShared(this Viewing viewing, Group? group) =>
         group is not null && viewing.GroupId == group.Id && viewing.MembershipId == group.MembershipId;
+
 }
 
 public enum AccountStatus
@@ -148,6 +149,7 @@ public sealed record SessionState
     public bool FeedHasMore { get; init; }
     public IReadOnlyList<int> Wishlist { get; init; } = [];
     public SharedWishlistData SharedWishlist { get; init; } = new();
+    public IReadOnlyList<int> Favorites { get; init; } = [];
     public IReadOnlyList<int> RecentResults { get; init; } = [];
     public IReadOnlyList<OrphanedDiary> OrphanedDiaries { get; init; } = [];
     public SyncStatus Sync { get; init; } = SyncStatus.Initial;

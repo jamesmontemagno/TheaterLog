@@ -14,6 +14,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private readonly Label title = Ui.Text(null, TextRole.HeadlineMedium);
     private readonly Label year = Ui.Secondary(null, TextRole.BodyLarge);
     private readonly Button log;
+    private readonly Button favorite;
     private readonly Label overview = Ui.Text(null, TextRole.BodyLarge, Palette.OnSurfaceVariant);
     private readonly HorizontalStackLayout seen;
     private readonly Label seenText = Ui.Text(null, TextRole.LabelLarge, Palette.Gold);
@@ -43,6 +44,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
 
         log = Ui.Button("Log a movie viewing", ButtonKind.Filled, Icons.Ticket, async (_, _) => await Nav.OpenEditor(movie));
         log.AutomationId = "LogViewing";
+        favorite = Ui.Button("Add to Favorites", ButtonKind.Outlined, clicked: async (_, _) => await ToggleFavorite());
+        favorite.AutomationId = "ToggleFavorite";
         seen = new HorizontalStackLayout { Spacing = 8, Children = { Icons.Glyph(Icons.CheckCircle, Palette.Gold, 20, filled: true), seenText } };
 
         var detailHeader = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], Padding = new Thickness(16, 14), MinimumHeightRequest = 56 };
@@ -70,7 +73,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         {
             Spacing = 20,
             Padding = new Thickness(Theme.PagePadding, 0, Theme.PagePadding, 32),
-            Children = { heading, log, wishlistSharing, overview, seen, details, circle, Ui.Attribution() }
+            Children = { heading, log, favorite, wishlistSharing, overview, seen, details, circle, Ui.Attribution() }
         };
         var scroll = new ScrollView
         {
@@ -152,6 +155,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
             ShowMovie();
         }
         log.IsEnabled = state.CanEdit;
+        favorite.IsEnabled = state.CanEdit;
+        favorite.Text = state.Favorites.Contains(movie.Id) ? "Remove from Favorites" : "Add to Favorites";
         var saved = state.Wishlist.Contains(movie.Id);
         wishlist.Source = Icons.Source(saved ? Icons.CheckCircle : Icons.AddCircle, saved ? Palette.Gold : Palette.OnSurface, 24, saved);
         SemanticProperties.SetDescription(wishlist, saved ? "Remove from private wishlist" : "Save to private wishlist");
@@ -339,6 +344,13 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
             wishlistStateError = ClientSession.Describe(error);
             RenderWishlistSharing(State);
         }
+    }
+
+    private async Task ToggleFavorite()
+    {
+        var saved = State.Favorites.Contains(movie.Id);
+        if (await Run(() => Session.ToggleFavoriteAsync(movie.Id)))
+            Toast(saved ? "Removed from Favorites" : "Added to Favorites");
     }
 
     private void SetDetails(bool open)

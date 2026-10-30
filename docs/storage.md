@@ -94,7 +94,7 @@ Every wishlist read/write reauthorizes the active incarnation, including receipt
 
 `LocalStore` in `ios/App/Persistence.swift` uses SwiftData for viewing drafts, cached movie metadata, cached feed items, pending writes, and account state. The pending write is saved with the local draft, allowing changes to survive offline periods and app restarts. Prepared mutations retain the exact payload, `mutationId`, and expected version when retried.
 
-The device credential is kept separately in Keychain. The wishlist and recent search IDs are stored in identity-scoped `UserDefaults` entries. Resetting private identity data clears local diary, pending writes, movie/feed caches, wishlist, recent searches, group state, and sync cursor. Demo mode uses an in-memory store and does not use real credentials or the network.
+The device credential is kept separately in Keychain. The wishlist, Favorites, and recent search IDs are stored in identity-scoped `UserDefaults` entries. Favorites are private and device-local, matching the wishlist's current persistence model; they are independent of viewings and are not uploaded or shared. Resetting private identity data clears local diary, pending writes, movie/feed caches, wishlist, Favorites, recent searches, group state, and sync cursor. Demo mode uses an in-memory store and does not use real credentials or the network.
 
 Circle wishlist data is separate from the viewing outbox. `LocalStore` atomically persists a protected JSON snapshot containing the identity/circle/membership scope, paged movie/member cache, caller states and pending share intents. An unprepared offline intent obtains the current server version before preparing its mutation; prepared requests retain the exact payload and mutation ID until confirmed. Conflicts require an explicit retry. Membership changes and withdrawal invalidate shared snapshots and intents without removing the private wishlist. Identity and membership guards prevent stale requests from adopting another scope's results; demo snapshots remain in memory.
 
@@ -111,7 +111,7 @@ Circle wishlist data is separate from the viewing outbox. `LocalStore` atomicall
 | `outbox` | Ordered pending saves/deletes with their exact payload, `mutationId`, expected version, attempts, backoff time, and last error. |
 | `movies` | TMDB metadata cache (one-day lifetime, 200-entry limit, unavailable markers). |
 | `feed` | Cached circle feed pages for the current sharing signature. |
-| `wishlist`, `recent_results` | Wishlist and recently opened search results. |
+| `wishlist`, `favorites`, `recent_results` | Private wishlist, movie Favorites, and recently opened search results. Favorites are local-only and do not enter the viewing outbox or circle feed. |
 | `drafts` | Unsaved editor drafts, restored after the app is killed. |
 
 Schema 2 also persists the circle wishlist in its own scoped state, page cache and outbox, independent of viewing mutations. Explicit share/remove intents commit locally before networking. Prepared payloads and mutation IDs survive relaunch and lost responses; pending state is not confirmation. Membership-incarnation changes invalidate the shared cache and outbox, preserve private saves and guard delayed responses. Native Circle pages consume grouped movie/member results instead of interpreting them as watched activity.

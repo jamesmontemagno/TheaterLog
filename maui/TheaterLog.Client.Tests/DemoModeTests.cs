@@ -17,6 +17,7 @@ public sealed class DemoModeTests
         Assert.Equal("Movie Night Crew", state.Group!.Name);
         Assert.True(state.IsOwner);
         Assert.Equal(DemoCatalog.Viewings(TestData.Start).Count, state.Diary.Count);
+        Assert.Equal([129, 329865], state.Favorites);
         Assert.Equal(0, state.PendingCount);
         Assert.Empty(state.Attention);
         Assert.Contains(state.Feed, f => f.DisplayName == "Sam");
@@ -91,6 +92,7 @@ public sealed class DemoModeTests
         await session.ResetDemoAsync();
 
         Assert.Equal(original, session.State.Diary.Select(e => e.Id).Order().ToList());
+        Assert.Equal([129, 329865], session.State.Favorites);
         Assert.Empty(session.State.Outbox);
         Assert.Equal(AccountStatus.Active, session.State.Status);
     }

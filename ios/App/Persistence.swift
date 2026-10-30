@@ -95,6 +95,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
     private var transientWishlists: [String: [Movie]] = [:]
     private var transientSharedWishlist: Data?
     private let sharedWishlistURL: URL?
+    private var transientFavoriteMovieIDs: [Int] = []
     private var transientDiarySort = DiarySort.newestSeen
 
     init(inMemory: Bool = false, wishlistURL: URL? = nil) throws {
@@ -134,6 +135,9 @@ typealias AccountState = TheaterSchemaV1.AccountState
     }
     private var wishlistKey: String? {
         state.identityId.map { "theaterlog.wishlistMovies.\($0)" }
+    }
+    private var favoritesKey: String? {
+        state.identityId.map { "theaterlog.favoriteMovieIDs.\($0)" }
     }
     private var diarySortKey: String? {
         state.identityId.map { "theaterlog.diarySort.\($0)" }
@@ -211,6 +215,20 @@ typealias AccountState = TheaterSchemaV1.AccountState
         }
         transientSharedWishlist = nil
     }
+    func favoriteMovieIDs() throws -> [Int] {
+        guard let defaults else { return transientFavoriteMovieIDs }
+        guard let favoritesKey, let data = defaults.data(forKey: favoritesKey) else { return [] }
+        return try Wire.decoder().decode([Int].self, from: data)
+    }
+    func setFavoriteMovieIDs(_ ids: [Int]) throws {
+        let unique = Array(Set(ids)).sorted()
+        guard let defaults else {
+            transientFavoriteMovieIDs = unique
+            return
+        }
+        guard let favoritesKey else { return }
+        defaults.set(try Wire.encoder().encode(unique), forKey: favoritesKey)
+    }
     func feed() throws -> [CachedFeed] {
         try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
             SortDescriptor(\.updatedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)
@@ -240,6 +258,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
             let snapshot = try sharedWishlist(scope: WishlistScope(identityId: identityId, group: group))
             protected.formUnion(snapshot.outbox.map(\.movieId))
         }
+        protected.formUnion(try favoriteMovieIDs())
         let cached = try movies()
         let records = cached.map { MetadataCacheRecord(movieId: $0.id, expiresAt: $0.expiresAt) }
         let evictions = MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: protected, limit: limit)
@@ -274,6 +293,8 @@ typealias AccountState = TheaterSchemaV1.AccountState
             }
             if let diarySortKey { defaults?.removeObject(forKey: diarySortKey) }
             transientSearchIDs = []
+            if let favoritesKey { defaults?.removeObject(forKey: favoritesKey) }
+            transientFavoriteMovieIDs = []
             transientDiarySort = .newestSeen
             state.identityId = nil; state.groupData = nil; state.cursor = nil
             try context.save()

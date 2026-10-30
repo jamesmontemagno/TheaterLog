@@ -9,7 +9,7 @@ public sealed class DiaryDisplayGroup(string heading, IReadOnlyList<DiaryEntry> 
     public string Heading { get; } = heading;
 }
 
-/// <summary>Every cinema visit, sorted by date or rating, with visit and film counts.</summary>
+/// <summary>Every cinema visit, sorted by date, rating or Favorites, with visit and film counts.</summary>
 public sealed class DiaryPage : DestinationPage
 {
     private readonly CollectionView list;
@@ -19,6 +19,7 @@ public sealed class DiaryPage : DestinationPage
     private readonly Label attentionText = Ui.Text(null, TextRole.LabelLarge, Palette.OnGoldContainer);
     private IReadOnlyList<DiaryEntry>? shownDiary;
     private IReadOnlyDictionary<int, Movie>? shownMovies;
+    private IReadOnlyList<int>? shownFavorites;
     private Group? shownGroup;
     private readonly ImageButton sortButton;
     private DiarySort sort = DiarySort.NewestSeen;
@@ -83,14 +84,16 @@ public sealed class DiaryPage : DestinationPage
         attention.IsVisible = state.AttentionCount > 0;
         attentionText.Text = state.AttentionCount == 1 ? "1 change needs your decision" : $"{state.AttentionCount} changes need your decision";
         if (attention is Border { Content: PressableView pressable }) pressable.Description = attentionText.Text;
-        if (ReferenceEquals(shownDiary, state.Diary) && ReferenceEquals(shownMovies, state.Movies) && shownGroup == state.Group && shownSort == sort) return;
+        if (ReferenceEquals(shownDiary, state.Diary) && ReferenceEquals(shownMovies, state.Movies) &&
+            shownGroup == state.Group && shownSort == sort && shownFavorites?.SequenceEqual(state.Favorites) == true) return;
         shownDiary = state.Diary;
         shownMovies = state.Movies;
+        shownFavorites = state.Favorites.ToList();
         shownGroup = state.Group;
         shownSort = sort;
-        if (sort is DiarySort.NewestSeen or DiarySort.OldestSeen)
+        if (sort is DiarySort.NewestSeen or DiarySort.OldestSeen or DiarySort.Favorites)
         {
-            list.ItemsSource = DiaryPresentation.Years(state.Diary, TimeZoneInfo.Local, sort)
+            list.ItemsSource = DiaryPresentation.Years(state.Diary, TimeZoneInfo.Local, sort, state.Favorites.ToHashSet())
                 .Select(y => new DiaryDisplayGroup(
                     $"{y.Year} · {Formats.Plural(y.Counts.Visits, "visit", "visits")} · {Formats.Plural(y.Counts.Films, "film", "films")}", y.Entries)).ToList();
         }
@@ -113,6 +116,7 @@ public sealed class DiaryPage : DestinationPage
         if (!State.IsDemo && State.IdentityId is { } identity)
             Preferences.Default.Set($"theaterlog.diarySort.{identity}", next.ToString());
         sort = next;
+        Render(State);
     }
 
     private void Edit(DiaryEntry entry) => _ = Nav.OpenEditor(State.MovieOrPlaceholder(entry.Value.MovieId), entry.Id);

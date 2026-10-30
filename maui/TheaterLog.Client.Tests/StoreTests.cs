@@ -38,6 +38,34 @@ public sealed class StoreTests
     }
 
     [Fact]
+    public async Task VersionOneDatabaseGainsFavoritesTableWithoutLosingExistingRows()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "theaterlog-v1-" + Guid.NewGuid().ToString("N") + ".db3");
+        try
+        {
+            using (var db = new SQLiteConnection(path))
+            {
+                db.CreateTable<MetaRow>();
+                db.Insert(new MetaRow { Key = "schema", Value = "1" });
+                db.CreateTable<WishlistRow>();
+                db.Insert(new WishlistRow { Key = "viewer/42", IdentityId = "viewer", MovieId = 42, AddedAt = 1 });
+            }
+            await using var store = new LocalStore(path);
+
+            await store.SetFavoriteAsync("viewer", 42, true);
+
+            var snapshot = await store.SnapshotAsync("viewer", "");
+            Assert.Equal([42], snapshot.Wishlist);
+            Assert.Equal([42], snapshot.Favorites);
+            Assert.Equal(2, store.SchemaVersion);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task EditorDraftSurvivesRestartAndIsScopedToIdentity()
     {
         await using var harness = await Harness.CreateAsync();
@@ -79,6 +107,35 @@ public sealed class StoreTests
         await harness.Session.SaveViewingAsync(TestData.Visit());
 
         Assert.Equal([TestData.SecondFilm.Id], harness.State.Wishlist);
+    }
+
+    [Fact]
+    public async Task FavoritesPersistIndependentlyFromWishlistAndViewings()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.ToggleWishlistAsync(TestData.Film);
+        await harness.Session.ToggleFavoriteAsync(TestData.Film.Id);
+        await harness.Session.ToggleFavoriteAsync(TestData.SecondFilm.Id);
+
+        await harness.Session.SaveViewingAsync(TestData.Visit());
+        await harness.RestartAsync();
+        harness.Server.Offline = true;
+
+        Assert.Empty(harness.State.Wishlist);
+        Assert.Equal([TestData.Film.Id, TestData.SecondFilm.Id], harness.State.Favorites);
+        await harness.Session.ToggleFavoriteAsync(TestData.Film.Id);
+        Assert.Equal([TestData.SecondFilm.Id], harness.State.Favorites);
+    }
+
+    [Fact]
+    public async Task FavoritesAreScopedToTheirIdentity()
+    {
+        await using var store = new LocalStore(":memory:");
+        await store.SetFavoriteAsync("first", TestData.Film.Id, true);
+        await store.SetFavoriteAsync("second", TestData.SecondFilm.Id, true);
+
+        Assert.Equal([TestData.Film.Id], (await store.SnapshotAsync("first", "")).Favorites);
+        Assert.Equal([TestData.SecondFilm.Id], (await store.SnapshotAsync("second", "")).Favorites);
     }
 
     [Fact]

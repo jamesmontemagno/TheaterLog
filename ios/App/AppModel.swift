@@ -17,6 +17,7 @@ import TheaterLogCore
     @ObservationIgnored private var wishlistEpoch = UUID()
     @ObservationIgnored private var wishlistStateEpoch = UUID()
     @ObservationIgnored private var wishlistRetryTask: Task<Void, Never>?
+    var favorites: Set<Int> = []
     var feed: [FeedItem] = []
     var group: Group?
     var pending: [Mutation] = []
@@ -136,6 +137,7 @@ import TheaterLogCore
         entries = try store.entries().map { try $0.value() }
         movies = try Dictionary(uniqueKeysWithValues: store.movies().map { ($0.id, try $0.value()) })
         wishlist = try store.wishlistMovies()
+        favorites = Set(try store.favoriteMovieIDs())
         group = try store.group()
         if let scope = wishlistScope {
             sharedWishlist = try store.sharedWishlist(scope: scope)
@@ -646,6 +648,22 @@ import TheaterLogCore
         }
         do {
             try store.setWishlistMovies(updated)
+            try reload()
+        } catch { show(error) }
+    }
+    func toggleFavorite(_ movieId: Int) {
+        guard identityId != nil else {
+            errorMessage = "Create or recover your identity before adding Favorites."
+            return
+        }
+        guard !isBusy else {
+            errorMessage = "Please wait for the account change to finish before updating Favorites."
+            return
+        }
+        var updated = favorites
+        if !updated.insert(movieId).inserted { updated.remove(movieId) }
+        do {
+            try store.setFavoriteMovieIDs(Array(updated))
             try reload()
         } catch { show(error) }
     }

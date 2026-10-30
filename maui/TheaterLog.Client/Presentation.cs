@@ -36,7 +36,7 @@ public sealed record DiaryCounts(int Visits, int Films);
 
 public sealed record DiaryYear(int Year, DiaryCounts Counts, IReadOnlyList<DiaryEntry> Entries);
 
-public enum DiarySort { NewestSeen, OldestSeen, HighestRating, LowestRating }
+public enum DiarySort { NewestSeen, OldestSeen, HighestRating, LowestRating, Favorites }
 
 public static class DiaryPresentation
 {
@@ -46,10 +46,12 @@ public static class DiaryPresentation
         DiarySort.OldestSeen => "Date seen: oldest first",
         DiarySort.HighestRating => "Rating: highest first",
         DiarySort.LowestRating => "Rating: lowest first",
+        DiarySort.Favorites => "Favorites first",
         _ => throw new ArgumentOutOfRangeException(nameof(sort))
     };
 
-    public static IReadOnlyList<DiaryEntry> Sort(IEnumerable<DiaryEntry> diary, DiarySort sort)
+    public static IReadOnlyList<DiaryEntry> Sort(IEnumerable<DiaryEntry> diary, DiarySort sort,
+        IReadOnlySet<int>? favorites = null)
     {
         var live = diary.Where(e => !e.Value.Deleted);
         IOrderedEnumerable<DiaryEntry> ordered = sort switch
@@ -60,6 +62,8 @@ public static class DiaryPresentation
                 .ThenByDescending(e => DiaryMath.Stars(e.Value.RatingHalfStars)).ThenByDescending(e => e.Value.SeenDate),
             DiarySort.LowestRating => live.OrderBy(e => DiaryMath.Stars(e.Value.RatingHalfStars) is null)
                 .ThenBy(e => DiaryMath.Stars(e.Value.RatingHalfStars)).ThenByDescending(e => e.Value.SeenDate),
+            DiarySort.Favorites => live.OrderByDescending(e => favorites?.Contains(e.Value.MovieId) == true)
+                .ThenByDescending(e => e.Value.SeenDate).ThenByDescending(e => e.Value.UpdatedAt),
             _ => throw new ArgumentOutOfRangeException(nameof(sort))
         };
         return ordered.ThenBy(e => e.Id, StringComparer.Ordinal).ToList();
@@ -71,11 +75,14 @@ public static class DiaryPresentation
         return new(live.Count, live.Select(v => v.MovieId).Distinct().Count());
     }
 
-    /// <summary>Groups a date-sorted diary into calendar years in <paramref name="zone"/>.</summary>
+    /// <summary>Groups diary visits into calendar years and applies the selected order within each year.</summary>
     public static IReadOnlyList<DiaryYear> Years(IReadOnlyList<DiaryEntry> diary, TimeZoneInfo zone,
-        DiarySort sort = DiarySort.NewestSeen) => Sort(diary, sort)
+        DiarySort sort = DiarySort.NewestSeen, IReadOnlySet<int>? favorites = null) => diary
+        .Where(e => !e.Value.Deleted)
         .GroupBy(e => TimeZoneInfo.ConvertTime(e.Value.SeenDate, zone).Year)
-        .Select(g => new DiaryYear(g.Key, Counts(g.Select(e => e.Value)), g.ToList()))
+        .OrderBy(g => sort == DiarySort.OldestSeen ? g.Key : -g.Key)
+        .Select(g => new DiaryYear(g.Key, Counts(g.Select(e => e.Value)),
+            Sort(g, sort, favorites)))
         .ToList();
 
     /// <summary>

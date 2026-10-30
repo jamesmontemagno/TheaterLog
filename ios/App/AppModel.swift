@@ -705,6 +705,57 @@ import TheaterLogCore
         }
     }
 
+    /// Sets, swaps, or clears your emoji on a friend's visit. The cached feed changes immediately and reverts if the
+    /// server refuses or can't be reached. Returns the reactions now shown, or nil after a failure (already reported).
+    func react(to item: FeedItem, with kind: ReactionKind) async -> [FeedReaction]? {
+        guard let me = identityId, let group, isAuthenticated else {
+            errorMessage = "Join a circle to react to friends' visits."
+            return nil
+        }
+        guard item.identityId != me else {
+            errorMessage = "You can react to friends' visits, not your own."
+            return nil
+        }
+        let name = group.members.first { $0.identityId == me }?.displayName ?? "You"
+        let next = FeedReactions.toggle(item.reactions, me: me, kind: kind)
+        let optimistic = FeedReactions.applying(next, to: item.reactions, me: me, displayName: name)
+        let epoch = generation
+        do { try cacheReactions(optimistic, for: item.id) } catch { show(error); return nil }
+        if isDemo { return optimistic }
+        let path = "groups/\(group.id)/viewings/\(item.identityId)/\(item.id)/reaction"
+        do {
+            let result: ReactionsResult
+            if let next {
+                result = try await api.send("PUT", path, body: ReactionBody(kind: next))
+            } else {
+                result = try await api.remove(path)
+            }
+            guard epoch == generation else { return nil }
+            try cacheReactions(result.reactions, for: item.id)
+            return result.reactions
+        } catch {
+            guard epoch == generation else { return nil }
+            try? cacheReactions(item.reactions, for: item.id)
+            if let apiError = error as? APIError, apiError.status == 404 {
+                errorMessage = "This visit is no longer shared with your circle. Pull to refresh the feed."
+            } else if error is URLError {
+                errorMessage = "Couldn't send your reaction. Check your connection and try again."
+            } else {
+                await handle(error)
+            }
+            return nil
+        }
+    }
+
+    private func cacheReactions(_ reactions: [FeedReaction], for itemId: String) throws {
+        guard let row = try store.feed().first(where: { $0.id == itemId }) else { return }
+        var item = try row.value()
+        item.reactions = reactions
+        row.data = try Wire.encoder().encode(item)
+        try store.context.save()
+        try reload()
+    }
+
     func handle(_ error: any Error) async {
         if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
         if let apiError = error as? APIError {

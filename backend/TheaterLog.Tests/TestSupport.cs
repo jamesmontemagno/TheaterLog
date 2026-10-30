@@ -64,7 +64,7 @@ public sealed class Fixture
         Directory = new(Store, Throttle, new InviteCodes());
         movies ??= new FakeMovies();
         Diary = new(Store, Directory, Clock, movies);
-        Groups = new(Store, Directory, movies);
+        Groups = new(Store, Directory, movies, Clock);
     }
     public PutViewing Input(Group? group = null, int? rating = 8, string? version = null) =>
         new(42, Clock.Now.AddDays(-1), rating, "liked", "Good movie", "Home", group?.Id, group?.MembershipId, version, Security.Id());

@@ -20,7 +20,9 @@ struct FeedView: View {
                                 description: Text("Search for a film and log a visit. Shared visits from your circle appear here."))
                         }
                         ForEach(model.feed) { item in
-                            NavigationLink(value: item.movie) { FeedCard(item: item) }.buttonStyle(.plain)
+                            CircleFeedCard(item: item) {
+                                NavigationLink(value: item.movie) { FeedCard(item: item, framed: false) }.buttonStyle(.plain)
+                            }
                         }
                         if model.feedCursor != nil {
                             Button("Load earlier visits") { Task { await model.loadMoreFeed() } }
@@ -284,7 +286,14 @@ struct MovieDetailView: View {
                                 } else { Text("No ratings yet").foregroundStyle(.secondary) }
                                 memberSection("Seen it", members: stats.seen, icon: "eye.fill")
                                 memberSection("Not seen yet", members: stats.notSeen, icon: "eye.slash")
-                                ForEach(stats.reviews) { FeedCard(item: $0, allowsReviewExpansion: true) }
+                                ForEach(stats.reviews) { review in
+                                    CircleFeedCard(item: review, onReactionsChange: { reactions in
+                                        guard let index = self.stats?.reviews.firstIndex(where: { $0.id == review.id }) else { return }
+                                        self.stats?.reviews[index].reactions = reactions
+                                    }) {
+                                        FeedCard(item: review, allowsReviewExpansion: true, framed: false)
+                                    }
+                                }
                             } else {
                                 Text(statsError ?? (model.isOnline ? "Loading circle reactions…" : "Connect to see current circle statistics."))
                                     .font(.subheadline).foregroundStyle(.secondary)

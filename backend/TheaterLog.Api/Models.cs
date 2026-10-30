@@ -33,3 +33,6 @@ public record Counter(long Window, int Count);
 public record CacheValue(string Json, DateTimeOffset ExpiresAt);
 public record ViewingDeletionJob(string IdentityId, string ViewingId, string ExpectedVersion, string MutationId);
 public record HistoryReference(string EventKey, string MutationKey);
+/// <summary>Stored in the log owner's partition at <c>k_&lt;viewingId&gt;_&lt;reactorIdentityId&gt;</c>.</summary>
+public record LogReaction(string ReactorIdentityId, string ReactorMembershipId, string GroupId, string OwnerMembershipId,
+    string Kind, DateTimeOffset UpdatedAt);

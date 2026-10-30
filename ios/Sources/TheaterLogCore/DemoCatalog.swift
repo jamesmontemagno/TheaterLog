@@ -106,8 +106,17 @@ public enum DemoCatalog {
         FeedItem(id: viewing.id, identityId: identityId, displayName: "Alex", movie: movie,
                  seenDate: viewing.seenDate, ratingHalfStars: viewing.ratingHalfStars,
                  reaction: viewing.reaction, review: viewing.review, location: viewing.location,
-                 updatedAt: viewing.updatedAt)
+                 updatedAt: viewing.updatedAt, reactions: sampleReactions[viewing.id] ?? [])
     }
+
+    /// Circle emoji seeded on sample visits, keyed by visit ID.
+    public static let sampleReactions: [String: [FeedReaction]] = [
+        "demo-sam-arrival": [FeedReaction(identityId: "demo-priya", displayName: "Priya", kind: ReactionKind.popcorn.rawValue),
+                             FeedReaction(identityId: "demo-jordan", displayName: "Jordan", kind: ReactionKind.heart.rawValue)],
+        "demo-priya-parasite": [FeedReaction(identityId: "demo-sam", displayName: "Sam", kind: ReactionKind.wow.rawValue)],
+        "demo-alex-arrival-rewatch": [FeedReaction(identityId: "demo-sam", displayName: "Sam", kind: ReactionKind.clap.rawValue),
+                                      FeedReaction(identityId: "demo-priya", displayName: "Priya", kind: ReactionKind.clap.rawValue)]
+    ]
 
     public static func search(_ query: String, page: Int = 1) -> SearchPage {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)

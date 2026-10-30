@@ -63,6 +63,37 @@ public sealed class HttpTests
         Assert.Contains("\"items\":[]", Read(response));
     }
 
+    [Fact]
+    public async Task ReactionRoutesUseCamelCaseContract()
+    {
+        var f = new Fixture();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle);
+        var owner = await f.Directory.CreateIdentity();
+        var friend = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        await f.Directory.JoinGroup(friend.IdentityId, group.JoinCode!, "Friend");
+        var log = await f.Diary.Put(owner.IdentityId, Security.Id(), f.Input(group));
+        var path = $"groups/{group.Id}/viewings/{owner.IdentityId}/{log.Id}/reaction";
+        var put = new Request("PUT", "{\"kind\":\"popcorn\"}");
+        put.Headers.Add("Authorization", "Bearer " + friend.Credential);
+        var set = await api.Run(put, path);
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Contains($"{{\"reactions\":[{{\"identityId\":\"{friend.IdentityId}\",\"displayName\":\"Friend\",\"kind\":\"popcorn\"}}]}}", Read(set));
+        var feed = new Request("GET");
+        feed.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        Assert.Contains("\"reactions\":[{", Read(await api.Run(feed, $"groups/{group.Id}/feed")));
+        var bad = new Request("PUT", "{\"kind\":\"skull\"}");
+        bad.Headers.Add("Authorization", "Bearer " + friend.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(bad, path)).StatusCode);
+        var delete = new Request("DELETE");
+        delete.Headers.Add("Authorization", "Bearer " + friend.Credential);
+        var cleared = await api.Run(delete, path);
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        Assert.Equal("{\"reactions\":[]}", Read(cleared));
+        Assert.Equal("groups.react", SafeTelemetryProcessor.Operation("PUT", path.Split('/')));
+        Assert.Equal("groups.unreact", SafeTelemetryProcessor.Operation("DELETE", path.Split('/')));
+    }
+
     private static string Read(HttpResponseData response)
     {
         response.Body.Position = 0;

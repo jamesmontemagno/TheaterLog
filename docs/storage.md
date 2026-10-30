@@ -54,6 +54,7 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Identity UUID | `m_<mutationId>` | Idempotency record, so a retry of the same mutation can return its prior result. |
 | Identity UUID | `a_<viewingId>_<sequence>` | References to that viewing's history and mutation rows, used to scrub copies after deletion. |
 | Identity UUID | `s_...`, `t_...`, `r_...` | Denormalized viewing rows indexed for group feeds, per-movie seen/review queries, and latest ratings. Keys include the group and membership incarnation. |
+| Identity UUID | `k_<viewingId>_<reactorIdentityId>` | A circle member's emoji reaction to this identity's shared viewing (one per reactor), with the reactor's and owner's membership incarnations. Lives in the **owner's** partition. |
 | `movies` | `movie_<id>`, `upcoming_us_<page>`, `search_<hash>` | TMDB response cache entries with expiration times. Oversized responses are not cached. |
 | `throttle` | `<category>_<keyHash>` | Rate-limit counter and time window. |
 | `maintenance` | `movieCache` | Cursor checkpoint for the bounded movie-cache expiration sweep. |
@@ -67,6 +68,8 @@ For a viewing mutation, the service checks the client's `expectedVersion`, reads
 Transactions cannot span partitions. Group membership and invite data are kept together in `directory`; diary data and its indexes are kept together in each identity partition. Operations that need to touch both areas use staged work rather than pretending to be one atomic transaction. Viewing deletion records a job in `directory`, writes a redacted tombstone in the owner's partition, removes live projections and sharing indexes, and cleans historical copies. Identity deletion revokes access first, then purges that identity's partition in bounded cleanup batches.
 
 Membership incarnations are part of share-index keys. Leaving and rejoining creates a new incarnation, so old shared rows are not returned as part of the new membership. Group queries read member partitions and recheck the live roster before returning results.
+
+Emoji reactions (`k_` rows) are written by another member into the log owner's partition, in one transaction with a conditional, unchanged rewrite of the owner's `v_<viewingId>` row. That ETag guard makes a reaction fail if it races an edit, unshare, deletion, or identity purge, and reactions never touch the owner's `h` sequence or sync history. A reaction is returned only while the reactor's membership incarnation is live and its recorded owner incarnation and group match the viewing's current share; display names come from the live roster. A viewing mutation that deletes the log or changes its share target removes its `k_` rows in the same transaction, and viewing-deletion jobs sweep any remainder.
 
 ## iOS local persistence
 

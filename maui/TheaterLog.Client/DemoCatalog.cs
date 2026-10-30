@@ -73,6 +73,15 @@ public static class DemoCatalog
     public static FeedItem FeedItem(Viewing viewing, Movie movie) => new(viewing.Id, IdentityId, "Alex", movie,
         viewing.SeenDate, viewing.RatingHalfStars, viewing.Reaction, viewing.Review, viewing.Location, viewing.UpdatedAt);
 
+    /// <summary>Circle emoji reactions seeded on sample visits, keyed by visit ID.</summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<FeedReaction>> SampleReactions =
+        new Dictionary<string, IReadOnlyList<FeedReaction>>
+        {
+            ["demo-sam-arrival"] = [new("demo-priya", "Priya", ReactionKinds.Popcorn), new("demo-jordan", "Jordan", ReactionKinds.Heart)],
+            ["demo-priya-parasite"] = [new("demo-sam", "Sam", ReactionKinds.Wow)],
+            ["demo-alex-arrival-rewatch"] = [new("demo-sam", "Sam", ReactionKinds.Clap), new("demo-priya", "Priya", ReactionKinds.Clap)]
+        };
+
     public static MoviePage Search(string query, int page = 1)
     {
         var trimmed = query.Trim();

@@ -120,6 +120,10 @@ public actor APIClient {
     public func delete(_ path: String) async throws {
         _ = try await request("DELETE", path: path, query: [], body: nil)
     }
+    /// A bodiless DELETE that returns JSON.
+    public func remove<T: Decodable & Sendable>(_ path: String) async throws -> T {
+        try Wire.decoder().decode(T.self, from: await request("DELETE", path: path, query: [], body: nil))
+    }
 }
 
 public struct EmptyBody: Encodable, Sendable { public init() {} }

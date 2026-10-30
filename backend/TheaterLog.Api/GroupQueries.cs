@@ -1,6 +1,6 @@
 namespace TheaterLog;
 
-public sealed class GroupQueries(IStore store, DirectoryService directory, IMovies movies)
+public sealed class GroupQueries(IStore store, DirectoryService directory, IMovies movies, TimeProvider clock)
 {
     public async Task<Page<FeedItem>> Feed(string identityId, string groupId, string? cursor, int limit)
     {
@@ -22,7 +22,7 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
             .OrderBy(c => DiaryService.ActivityKey(c.Member.IdentityId, c.Viewing), StringComparer.Ordinal).Take(limit + 1).ToArray();
         var items = new List<FeedItem>();
         var metadata = new Dictionary<int, Movie>();
-        foreach (var item in page.Take(limit)) items.Add(await Map(item.Member, item.Viewing, metadata));
+        foreach (var item in page.Take(limit)) items.Add(await Map(item.Member, item.Viewing, metadata, fresh.Members));
         return new(items, page.Length > limit ? Cursor.Encode("feed:" + groupId,
             DiaryService.ActivityKey(page[limit - 1].Member.IdentityId, page[limit - 1].Viewing)) : null);
     }
@@ -51,12 +51,12 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         var items = new List<FeedItem>();
         var metadata = new Dictionary<int, Movie>();
         foreach (var item in reviews.Where(r => Live(r.Member)).OrderByDescending(r => r.Viewing.UpdatedAt).ThenBy(r => r.Viewing.Id).Take(100))
-            items.Add(await Map(item.Member, item.Viewing, metadata));
+            items.Add(await Map(item.Member, item.Viewing, metadata, fresh.Members));
         return new(values.Length == 0 ? null : values.Average(), seenMembers,
             fresh.Members.Where(m => seenMembers.All(s => s.IdentityId != m.IdentityId)).Select(m => new Member(m.IdentityId, m.DisplayName)).ToArray(), items);
     }
 
-    private async Task<FeedItem> Map(Membership member, Viewing viewing, Dictionary<int, Movie> metadata)
+    private async Task<FeedItem> Map(Membership member, Viewing viewing, Dictionary<int, Movie> metadata, IReadOnlyList<Membership> roster)
     {
         if (!metadata.TryGetValue(viewing.MovieId, out var movie))
         {
@@ -66,6 +66,56 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
             metadata[viewing.MovieId] = movie;
         }
         return new(viewing.Id, member.IdentityId, member.DisplayName, movie, viewing.SeenDate,
-            viewing.RatingHalfStars, viewing.Reaction, viewing.Review, viewing.Location, viewing.UpdatedAt);
+            viewing.RatingHalfStars, viewing.Reaction, viewing.Review, viewing.Location, viewing.UpdatedAt)
+        { Reactions = await ReadReactions(member.IdentityId, viewing, roster) };
+    }
+
+    public async Task<ReactionsResult> React(string identityId, string groupId, string ownerId, string viewingId, string? kind)
+    {
+        Security.Uuid(ownerId);
+        Security.Uuid(viewingId);
+        if (kind is not null && !ReactionKinds.All.Contains(kind)) throw ApiException.Bad("Invalid reaction.");
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            var group = await directory.AuthorizeGroup(identityId, groupId);
+            if (ownerId == identityId) throw ApiException.Forbidden();
+            var me = group.Members.Single(m => m.IdentityId == identityId);
+            var owner = group.Members.FirstOrDefault(m => m.IdentityId == ownerId) ?? throw ApiException.Missing();
+            var row = await store.Get(ownerId, "v_" + viewingId);
+            var viewing = row?.As<Viewing>();
+            if (row is null || viewing is null || viewing.Deleted || viewing.GroupId != groupId || viewing.MembershipId != owner.MembershipId)
+                throw ApiException.Missing();
+            var key = DiaryService.ReactionPrefix(viewingId) + identityId;
+            var existing = await store.Get(ownerId, key);
+            // Rewriting the unchanged viewing with its ETag ties the reaction to this exact shared version, so it
+            // cannot land after a concurrent unshare, delete, or identity purge of the owner's partition.
+            var writes = new List<Write> { new(row.Key, row.Value, row.ETag) };
+            if (kind is null) { if (existing is not null) writes.Add(Write.Delete(existing)); }
+            else writes.Add(Write.Put(key, new LogReaction(identityId, me.MembershipId, groupId, owner.MembershipId, kind, clock.GetUtcNow()), existing?.ETag));
+            if (writes.Count > 1)
+            {
+                try { await store.Commit(ownerId, writes); }
+                catch (ApiException e) when (e.Status == 409) { continue; }
+            }
+            var fresh = await directory.AuthorizeGroup(identityId, groupId);
+            return new(await ReadReactions(ownerId, viewing, fresh.Members));
+        }
+        throw ApiException.Conflict();
+    }
+
+    private async Task<IReadOnlyList<FeedReaction>> ReadReactions(string ownerId, Viewing viewing, IReadOnlyList<Membership> roster)
+    {
+        var prefix = DiaryService.ReactionPrefix(viewing.Id);
+        var rows = await store.Query(ownerId, prefix, prefix + "~", 50);
+        var reactions = new List<(DateTimeOffset At, FeedReaction Reaction)>();
+        foreach (var reaction in rows.Select(r => r.As<LogReaction>()))
+        {
+            // Only reactions from a live incarnation, on the log's current share incarnation, are visible.
+            var member = roster.FirstOrDefault(m => m.IdentityId == reaction.ReactorIdentityId && m.MembershipId == reaction.ReactorMembershipId);
+            if (member is null || member.IdentityId == ownerId || reaction.GroupId != viewing.GroupId ||
+                reaction.OwnerMembershipId != viewing.MembershipId || !ReactionKinds.All.Contains(reaction.Kind)) continue;
+            reactions.Add((reaction.UpdatedAt, new FeedReaction(member.IdentityId, member.DisplayName, reaction.Kind)));
+        }
+        return reactions.OrderBy(r => r.At).ThenBy(r => r.Reaction.IdentityId, StringComparer.Ordinal).Select(r => r.Reaction).ToArray();
     }
 }

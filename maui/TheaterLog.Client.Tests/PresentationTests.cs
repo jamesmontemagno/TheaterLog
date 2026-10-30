@@ -38,6 +38,33 @@ public sealed class PresentationTests
     }
 
     [Fact]
+    public void DiarySortsAllVisitsWithUnratedLastAndDeterministicTies()
+    {
+        DiaryEntry Visit(string id, int day, int? rating, bool deleted = false) =>
+            new(Viewing(id, 1, TestData.Start.AddDays(day), deleted) with { RatingHalfStars = rating },
+                null, EntryStatus.Pending, null, null);
+        var diary = new[]
+        {
+            Visit("unrated", 6, null), Visit("low", 1, 1), Visit("high-old", 0, 10),
+            Visit("b", 3, 10), Visit("a", 3, 10), Visit("zero", 5, 0), Visit("invalid", 4, 11),
+            Visit("deleted", 7, 10, deleted: true)
+        };
+
+        Assert.Equal(["unrated", "zero", "invalid", "a", "b", "low", "high-old"],
+            DiaryPresentation.Sort(diary, DiarySort.NewestSeen).Select(e => e.Id));
+        Assert.Equal(["high-old", "low", "a", "b", "invalid", "zero", "unrated"],
+            DiaryPresentation.Sort(diary, DiarySort.OldestSeen).Select(e => e.Id));
+        Assert.Equal(["a", "b", "high-old", "low", "unrated", "zero", "invalid"],
+            DiaryPresentation.Sort(diary, DiarySort.HighestRating).Select(e => e.Id));
+        Assert.Equal(["low", "a", "b", "high-old", "unrated", "zero", "invalid"],
+            DiaryPresentation.Sort(diary, DiarySort.LowestRating).Select(e => e.Id));
+        Assert.Equal("unrated", diary[0].Id);
+        Assert.All(Enum.GetValues<DiarySort>(), sort => Assert.Empty(DiaryPresentation.Sort([], sort)));
+        Assert.All(Enum.GetValues<DiarySort>(), sort =>
+            Assert.Empty(DiaryPresentation.Sort([Visit("deleted", 7, 10, deleted: true)], sort)));
+    }
+
+    [Fact]
     public void DiaryYearsUseLocalCalendarAndCountUniqueFilms()
     {
         var newYearsEveLocal = new DateTimeOffset(2026, 1, 1, 5, 0, 0, TimeSpan.Zero);
@@ -57,6 +84,11 @@ public sealed class PresentationTests
         Assert.Equal(["a", "b"], years[0].Entries.Select(e => e.Id));
         Assert.Equal(new DiaryCounts(4, 3), DiaryPresentation.Counts(diary.Select(e => e.Value)));
         Assert.Equal(new DiaryCounts(0, 0), DiaryPresentation.Counts([Viewing("x", 9, TestData.Start, deleted: true)]));
+        var oldest = DiaryPresentation.Years(diary.Reverse().ToList(), Pacific, DiarySort.OldestSeen);
+        Assert.Equal([2025, 2026], oldest.Select(y => y.Year));
+        Assert.Equal(["d", "c"], oldest[0].Entries.Select(e => e.Id));
+        Assert.Equal(["b", "a"], oldest[1].Entries.Select(e => e.Id));
+        Assert.Equal(["a", "b"], DiaryPresentation.Years(diary.Reverse().ToList(), Pacific)[0].Entries.Select(e => e.Id));
     }
 
     [Fact]

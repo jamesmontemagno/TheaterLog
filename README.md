@@ -11,6 +11,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
+- Sort the diary by date seen (newest or oldest first) or your rating (highest or lowest first) on iOS and Android. Date sorts keep year sections; rating sorts rank all visits, with unrated visits last and newest-seen tie-breaks. The choice is saved on this device for your identity; demo mode keeps it in memory only. Favorites sorting is deferred to the product definition in #27.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
 - Rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.

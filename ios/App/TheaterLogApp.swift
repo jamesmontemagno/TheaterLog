@@ -87,7 +87,7 @@ struct RootView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button("Retry") { Task { await model.sync() } }
                                 .frame(minWidth: 44, minHeight: 44)
-                                .disabled(model.isSyncing)
+                                .disabled(model.isSyncing || model.isBusy)
                                 .accessibilityLabel("Retry sync")
                                 .accessibilityIdentifier("retrySync")
                         }

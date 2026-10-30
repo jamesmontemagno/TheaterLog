@@ -135,6 +135,31 @@ struct CrewStatisticsTests {
         #expect(await transport.paths().isEmpty)
     }
 
+    @Test func refreshingAfterCrewViewingDeletionClearsTheBadgeWithoutRemovingWishlistMovie() async throws {
+        let transport = CrewStatsTransport()
+        let model = try makeModel(transport)
+        let group = try #require(model.group)
+        let first = try #require(try await model.stats(for: movie))
+        #expect(CrewViewingSummary(stats: first, identityId: "viewer", group: group).label != nil)
+        await transport.removeFriendViewing()
+        let refreshed = try #require(try await model.stats(for: movie))
+        #expect(CrewViewingSummary(stats: refreshed, identityId: "viewer", group: group).label == nil)
+        #expect(model.wishlist == [movie])
+    }
+
+    @Test(arguments: [401, 403])
+    func currentAuthorizationFailureStillInvalidatesAccess(_ status: Int) async throws {
+        let model = try makeModel(CrewStatsTransport(status: status))
+        do {
+            _ = try await model.stats(for: movie)
+            Issue.record("Expected an authorization failure")
+        } catch { #expect(error is APIError) }
+        #expect(model.group == nil)
+        #expect(model.isAuthenticated == (status != 401))
+        #expect(model.errorMessage != nil)
+        #expect(model.wishlist == [movie])
+    }
+
     @Test func failedLookupIsInlineAndDoesNotRaiseDisconnectedPopup() async throws {
         let transport = CrewStatsTransport(status: 503)
         let model = try makeModel(transport)
@@ -151,12 +176,14 @@ struct CrewStatisticsTests {
 private actor CrewStatsTransport: HTTPTransport {
     private let status: Int
     private let held: Bool
+    private var friendHasSeen = true
     private var requestedPaths: [String] = []
     private var gate: CheckedContinuation<Void, Never>?
     private var observer: CheckedContinuation<Void, Never>?
 
     init(status: Int = 200, held: Bool = false) { self.status = status; self.held = held }
     func paths() -> [String] { requestedPaths }
+    func removeFriendViewing() { friendHasSeen = false }
     func waitForHeldRequest() async {
         if gate != nil { return }
         await withCheckedContinuation { observer = $0 }
@@ -171,8 +198,11 @@ private actor CrewStatsTransport: HTTPTransport {
                 observer?.resume(); observer = nil
             }
         }
+        let seen = friendHasSeen ?
+            #"[{"identityId":"viewer","displayName":"Me"},{"identityId":"friend","displayName":"Friend"}]"# :
+            #"[{"identityId":"viewer","displayName":"Me"}]"#
         let json = status == 200 ?
-            #"{"averageRating":null,"seen":[{"identityId":"viewer","displayName":"Me"},{"identityId":"friend","displayName":"Friend"}],"notSeen":[],"reviews":[]}"# :
+            #"{"averageRating":null,"seen":\#(seen),"notSeen":[],"reviews":[]}"# :
             #"{"code":"lookup_failed","message":"Crew lookup failed."}"#
         return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }

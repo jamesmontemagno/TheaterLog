@@ -425,7 +425,7 @@ private struct WishlistCrewStatus: View {
     private var currentSummary: CrewViewingSummary? {
         summary?.isCurrent(identityId: model.identityId, group: model.group) == true ? summary : nil
     }
-    private var isCached: Bool { !model.isOnline || loading || model.isSyncing || error != nil }
+    private var isCached: Bool { !model.isOnline || loading || model.isSyncing || model.isBusy || error != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -441,7 +441,7 @@ private struct WishlistCrewStatus: View {
                         Label("Crew viewing status unavailable offline", systemImage: "wifi.slash")
                     } else if let error {
                         Label("Couldn't refresh crew viewings. \(error) Pull to retry.", systemImage: "exclamationmark.triangle")
-                    } else if loading && currentSummary == nil {
+                    } else if (loading || model.isSyncing || model.isBusy) && currentSummary == nil {
                         Label("Checking crew viewings…", systemImage: "clock")
                     }
                 } else {

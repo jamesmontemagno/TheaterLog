@@ -210,6 +210,7 @@ import XCTest
         app.tabBars.buttons["Discover"].tap()
         let arrival = app.buttons[DemoArrivalFixture.buttonIdentifier]
         XCTAssertTrue(arrival.waitForExistence(timeout: 10))
+        reveal(arrival, in: app)
         arrival.tap()
         let save = app.buttons["toggleWishlist"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
@@ -217,6 +218,7 @@ import XCTest
         app.tabBars.buttons["Log"].tap()
         let saved = app.buttons["log-movie-329865"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        reveal(saved, in: app)
         let viewers = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@", "Seen by 2 crew members: Sam, Priya"), object: saved)
         XCTAssertEqual(XCTWaiter.wait(for: [viewers], timeout: 5), .completed)

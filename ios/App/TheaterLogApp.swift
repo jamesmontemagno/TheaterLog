@@ -24,7 +24,16 @@ struct TheaterLogApp: App {
                     try UITestFixture.seed(store)
                 }
                 #endif
-                _model = State(initialValue: AppModel(store: store, isolated: isolated))
+                let appModel = AppModel(store: store, isolated: isolated)
+                #if DEBUG
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-recovery-code") {
+                    appModel.recoveryCode = "ui-test-recovery-code-not-a-credential"
+                }
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-revoked") {
+                    appModel.errorMessage = AppModel.revokedCredentialMessage
+                }
+                #endif
+                _model = State(initialValue: appModel)
             }
             startupError = nil
         } catch {
@@ -53,33 +62,41 @@ struct TheaterLogApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @State private var settings = false
+    @State private var selectedTab = 0
     var body: some View {
         @Bindable var model = model
         Group {
             if model.hasIdentity {
-                TabView {
-                    Tab("Circle", systemImage: "person.3.fill") { FeedView() }
-                    Tab("Discover", systemImage: "magnifyingglass", role: .search) { SearchView() }
-                    Tab("Log", systemImage: "plus.circle.fill") { SearchView(loggingMode: true) }
-                    Tab("Diary", systemImage: "ticket.fill") { DiaryView() }
+                TabView(selection: $selectedTab) {
+                    Tab("Circle", systemImage: "person.3.fill", value: 0) { FeedView(showSettings: $settings) }
+                    Tab("Discover", systemImage: "magnifyingglass", value: 1, role: .search) { SearchView() }
+                    Tab("Log", systemImage: "plus.circle.fill", value: 2) { SearchView(loggingMode: true) }
+                    Tab("Diary", systemImage: "ticket.fill", value: 3) { DiaryView() }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if model.isDemo {
                         StatusStrip(text: "Demo mode · sample data · resets on launch", icon: "play.rectangle")
                             .accessibilityIdentifier("demoModeBanner")
-                    } else if !model.isAuthenticated {
-                        StatusStrip(text: "Credential revoked · diary kept on this device", icon: "lock.trianglebadge.exclamationmark")
-                    } else if !model.isOnline {
+                    } else if model.isAuthenticated && !model.isOnline {
                         StatusStrip(text: "Offline · saved visits will sync when connected", icon: "wifi.slash")
-                    } else if !model.pending.isEmpty {
+                    } else if model.isAuthenticated && !model.pending.isEmpty {
                         StatusStrip(text: "\(model.pending.count) changes \(model.isSyncing ? "syncing" : "saved on device")",
                                     icon: model.isSyncing ? "arrow.triangle.2.circlepath" : "externaldrive")
                     }
                 }
             } else { WelcomeView() }
         }
-        .alert("TheaterLog", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+        .alert(model.errorMessage == AppModel.revokedCredentialMessage ? "Credential revoked" : "TheaterLog",
+               isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            if model.hasIdentity && !model.isAuthenticated && !model.isDemo {
+                Button("Open Settings") {
+                    model.errorMessage = nil
+                    selectedTab = 0
+                    settings = true
+                }
+            }
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .sheet(isPresented: Binding(get: { model.recoveryCode != nil }, set: { if !$0 { model.recoveryCode = nil } })) {

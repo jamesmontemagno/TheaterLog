@@ -3,6 +3,7 @@ import TheaterLogCore
 
 struct FeedView: View {
     @Environment(AppModel.self) private var model
+    @Binding var showSettings: Bool
     @State private var setup = false
     var body: some View {
         NavigationStack {
@@ -41,9 +42,10 @@ struct FeedView: View {
             .background(Color.cinemaBlack).navigationTitle("Your circle").navigationBarTitleDisplayMode(.inline)
             .refreshable { await model.sync() }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
+            .navigationDestination(isPresented: $showSettings) { SettingsView() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { SettingsView() } label: {
+                    Button { showSettings = true } label: {
                         Label("Settings", systemImage: "gearshape")
                     }
                     .accessibilityIdentifier("openSettings")

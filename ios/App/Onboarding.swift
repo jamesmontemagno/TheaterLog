@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
@@ -43,30 +44,54 @@ struct RecoveryCodeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var acknowledged = false
     @State private var revealed = false
+    @State private var copied = false
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 24) {
-                Image(systemName: "key.horizontal.fill").font(.largeTitle).foregroundStyle(Color.cinemaGold)
-                Text("Your one way back.").font(.largeTitle.bold())
-                Text("Save this code in your password manager now. It is shown only once and is not stored in your diary, backups, or app settings. Recovery rotates your credentials and generates a new recovery code.")
-                    .foregroundStyle(.secondary)
-                if revealed {
-                    Text(model.recoveryCode ?? "").font(.system(.title3, design: .monospaced))
-                        .textSelection(.enabled).privacySensitive()
-                        .frame(maxWidth: .infinity).padding().background(.quaternary, in: .rect(cornerRadius: 16))
-                } else {
-                    Button("Reveal recovery code", systemImage: "eye") { revealed = true }.buttonStyle(.glass)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Image(systemName: "key.horizontal.fill").font(.largeTitle).foregroundStyle(Color.cinemaGold)
+                    Text("Your one way back.").font(.largeTitle.bold())
+                    Text("Save this code in your password manager now. It is shown only once and is not stored in your diary, backups, or app settings. Recovery rotates your credentials and generates a new recovery code.")
+                        .foregroundStyle(.secondary)
+                    if revealed {
+                        HStack(spacing: 12) {
+                            Text(model.recoveryCode ?? "").font(.system(.title3, design: .monospaced))
+                                .textSelection(.enabled).privacySensitive()
+                                .frame(maxWidth: .infinity)
+                            Button {
+                                guard let code = model.recoveryCode, !code.isEmpty else { return }
+                                UIPasteboard.general.setItems(
+                                    [[UIPasteboard.typeAutomatic: code]],
+                                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                                copied = true
+                            } label: {
+                                Image(systemName: "doc.on.doc").frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(.glass)
+                            .accessibilityLabel("Copy recovery code")
+                            .accessibilityIdentifier("copyRecoveryCode")
+                        }
+                        .padding().background(.quaternary, in: .rect(cornerRadius: 16))
+                        if copied {
+                            Text("Recovery code copied. The clipboard copy expires in 2 minutes.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("recoveryCodeCopied")
+                        }
+                    } else {
+                        Button("Reveal recovery code", systemImage: "eye") { revealed = true }
+                            .buttonStyle(.glass).accessibilityIdentifier("revealRecoveryCode")
+                    }
+                    Text("Keep it private. Anyone with this code can take over your identity. Avoid screenshots or shared clipboards.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Toggle("I saved my code somewhere safe", isOn: $acknowledged)
+                    Button("Continue to TheaterLog") {
+                        model.recoveryCode = nil
+                        dismiss()
+                    }.buttonStyle(.glassProminent).disabled(!acknowledged)
                 }
-                Text("Keep it private. Anyone with this code can take over your identity. Avoid screenshots or shared clipboards.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Toggle("I saved my code somewhere safe", isOn: $acknowledged)
-                Button("Continue to TheaterLog") {
-                    model.recoveryCode = nil
-                    dismiss()
-                }.buttonStyle(.glassProminent).disabled(!acknowledged)
-                Spacer()
+                .padding(24)
             }
-            .padding(24).navigationTitle("Save your recovery code").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Save your recovery code").navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled()
         }
     }
@@ -86,11 +111,14 @@ struct RecoverIdentityView: View {
                         .accessibilityIdentifier("recoveryCodeInput")
                 }
                 Section {
-                    Text("Recovery replaces every local diary entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost. The old recovery code stops working.")
+                    Text("Recovery replaces every local diary entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost.")
+                    Text("Importing this recovery code deactivates the previous device credential for this identity. Other devices using it will no longer be able to sync until recovered again. The code you import will stop working immediately and will be replaced by a new recovery code. Save the new code before continuing.")
+                        .accessibilityIdentifier("recoveryCredentialWarning")
                     if model.hasIdentity {
                         ShareLink("Export local diary first", item: model.diaryExport)
                     }
-                    Toggle("I understand and saved any unsynced work", isOn: $confirmed)
+                    Toggle("I understand the old code and device credential will stop working, and saved any unsynced work", isOn: $confirmed)
+                        .accessibilityIdentifier("recoveryConsent")
                 }
                 Button(model.isBusy ? "Recovering…" : "Recover identity") {
                     let savedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)

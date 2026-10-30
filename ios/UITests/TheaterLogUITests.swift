@@ -18,8 +18,55 @@ import XCTest
         app.buttons["recoverIdentity"].tap()
         XCTAssertTrue(app.secureTextFields["recoveryCodeInput"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["submitRecovery"].isEnabled)
+        let warning = app.staticTexts["recoveryCredentialWarning"]
+        XCTAssertTrue(warning.exists)
+        XCTAssertTrue(warning.label.contains("Other devices using it will no longer be able to sync"))
+        XCTAssertTrue(warning.label.contains("The code you import will stop working immediately"))
+        app.secureTextFields["recoveryCodeInput"].tap()
+        app.secureTextFields["recoveryCodeInput"].typeText("test-recovery-code")
+        XCTAssertFalse(app.buttons["submitRecovery"].isEnabled)
+        app.swipeUp()
+        app.switches["recoveryConsent"].tap()
+        XCTAssertTrue(app.buttons["submitRecovery"].isEnabled)
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["createIdentity"].exists)
+    }
+
+    func testRevealedRecoveryCodeHasCopyAction() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-recovery-code"]
+        app.launch()
+        let reveal = app.buttons["revealRecoveryCode"]
+        XCTAssertTrue(reveal.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["copyRecoveryCode"].exists)
+        reveal.tap()
+        let copy = app.buttons["copyRecoveryCode"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 3))
+        XCTAssertEqual(copy.label, "Copy recovery code")
+        copy.tap()
+        XCTAssertTrue(app.staticTexts["recoveryCodeCopied"].waitForExistence(timeout: 3))
+    }
+
+    func testRevokedCredentialPopupOpensSettingsWithoutCoveringToolbar() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary", "-ui-testing-revoked"]
+        app.launch()
+        let alert = app.alerts["Credential revoked"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["Open Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let recover = app.buttons["Recover or switch identity"]
+        if !recover.isHittable { app.swipeUp() }
+        XCTAssertTrue(recover.isHittable)
+        recover.tap()
+        XCTAssertTrue(app.secureTextFields["recoveryCodeInput"].waitForExistence(timeout: 3))
+        app.buttons["Cancel"].tap()
+        app.navigationBars.buttons["Your circle"].tap()
+        let settingsButton = app.buttons["openSettings"]
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(settingsButton.isHittable)
+        settingsButton.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
     func testUnconfiguredAPIShowsActionableErrorNotDemo() {

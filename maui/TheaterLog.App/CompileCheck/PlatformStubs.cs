@@ -1,0 +1,29 @@
+using Microsoft.Maui.Handlers;
+using TheaterLog.App.Design;
+
+namespace TheaterLog.App.Services;
+
+// Compiled only with -p:TheaterLogCompileCheck=true: stand-ins for Platforms/Android so the shared app code type-checks
+// against plain net10.0 without the Android SDK. Keep signatures in sync with the Android implementations.
+
+public static class DeviceServices
+{
+    public static Task ShareExportAsync(string json) => throw new PlatformNotSupportedException();
+    public static IDisposable ProtectScreen() => throw new PlatformNotSupportedException();
+    public static bool CopySensitive(string label, string text) => throw new PlatformNotSupportedException();
+}
+
+public sealed class CircleSectionsHandler() : ViewHandler<CircleSections, object>(ViewMapper)
+{
+    protected override object CreatePlatformView() => throw new PlatformNotSupportedException();
+}
+
+public static class TextInputs
+{
+    public static MauiAppBuilder UseBorderlessTextInputs(this MauiAppBuilder builder) => builder;
+}
+
+public static class ImageViews
+{
+    public static MauiAppBuilder UsePlainImageViews(this MauiAppBuilder builder) => builder;
+}

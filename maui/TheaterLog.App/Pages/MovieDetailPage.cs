@@ -28,8 +28,11 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private Movie movie = MoviePresentation.Placeholder(0);
     private CancellationTokenSource? loading;
     private string? statsKey;
+    private string? statsScope;
+    private string? statsContent;
     private MovieStats? stats;
     private string? statsMessage;
+    private CircleInputs? renderedCircle;
     private bool detailsOpen;
     private readonly VerticalStackLayout wishlistSharing = new() { Spacing = 8 };
     private string? wishlistKey;
@@ -228,12 +231,25 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         catch (OperationCanceledException) { }
     }
 
+    /// <summary>
+    /// Background syncs refresh the stats in place: the current reviews stay on screen until new data arrives, and the
+    /// cards are only rebuilt when the server's answer actually changed.
+    /// </summary>
     private async Task LoadStats(SessionState state, string key)
     {
-        stats = null;
-        statsMessage = null;
+        var scope = $"{movie.Id}|{DiaryMath.SharingSignature(state.Group)}";
+        if (scope != statsScope)
+        {
+            statsScope = scope;
+            stats = null;
+            statsContent = null;
+            statsMessage = null;
+        }
         if (state.Group is null || !state.CanEdit)
         {
+            stats = null;
+            statsContent = null;
+            statsMessage = null;
             RenderCircle(state);
             return;
         }
@@ -241,18 +257,31 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         {
             var result = await Session.StatsAsync(movie.Id);
             if (key != statsKey) return;
-            stats = result;
+            var content = result is null ? null : System.Text.Json.JsonSerializer.Serialize(result, ClientJson.Default.MovieStats);
+            if (content is null || content != statsContent)
+            {
+                stats = result;
+                statsContent = content;
+            }
+            statsMessage = null;
         }
         catch (Exception error)
         {
             if (key != statsKey) return;
-            statsMessage = State.Sync.IsOnline ? ClientSession.Describe(error) : "Connect to see current circle statistics.";
+            // A failed background refresh keeps the reviews already shown.
+            if (stats is null)
+                statsMessage = State.Sync.IsOnline ? ClientSession.Describe(error) : "Connect to see current circle statistics.";
         }
         RenderCircle(State);
     }
 
     private void RenderCircle(SessionState state)
     {
+        // Every published state change calls Render; rebuilding identical review cards each time makes them flicker.
+        var inputs = new CircleInputs(stats, statsMessage, DiaryMath.SharingSignature(state.Group), state.Group?.Name,
+            state.IdentityId, stats is null && state.Sync.IsOnline);
+        if (renderedCircle == inputs) return;
+        renderedCircle = inputs;
         circle.Clear();
         circle.IsVisible = state.Group is not null;
         if (state.Group is not { } group) return;
@@ -317,6 +346,15 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
 
     private static MovieStats WithReactions(MovieStats value, string reviewId, IReadOnlyList<FeedReaction> reactions) =>
         value with { Reviews = value.Reviews.Select(r => r.Id == reviewId ? r with { Reactions = reactions } : r).ToList() };
+
+    /// <summary>What the circle section shows; stats compare by reference because each refresh only swaps them on change.</summary>
+    private sealed record CircleInputs(MovieStats? Stats, string? Message, string Group, string? Name, string? IdentityId, bool LoadingOnline)
+    {
+        public bool Equals(CircleInputs? other) => other is not null && ReferenceEquals(Stats, other.Stats) && Message == other.Message
+            && Group == other.Group && Name == other.Name && IdentityId == other.IdentityId && LoadingOnline == other.LoadingOnline;
+
+        public override int GetHashCode() => HashCode.Combine(Message, Group, Name, IdentityId, LoadingOnline);
+    }
 
     private async Task ToggleWishlist()
     {

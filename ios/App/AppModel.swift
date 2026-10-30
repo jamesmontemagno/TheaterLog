@@ -24,6 +24,8 @@ import TheaterLogCore
     var isAuthenticated = false
     var isOnline = true
     var isSyncing = false
+    /// Bumps once per successful sync so views can refresh server data without reacting to every sync start/stop.
+    private(set) var completedSyncs = 0
     var isBusy = false
     var errorMessage: String?
     private(set) var syncError: String?
@@ -402,6 +404,7 @@ import TheaterLogCore
             try reload()
             syncFailures = 0
             syncError = nil
+            completedSyncs += 1
         } catch {
             guard epoch == generation else { return }
             syncFailures += 1

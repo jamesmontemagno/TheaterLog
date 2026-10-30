@@ -56,6 +56,13 @@ dotnet test maui\TheaterLog.Client.Tests
 dotnet build maui\TheaterLog.App
 ```
 
+Without the Android SDK/JDK (for example in a cloud sandbox), type-check the app against plain `net10.0` instead.
+This needs only `dotnet workload install maui-android` and produces no runnable app:
+
+```bash
+dotnet build maui/TheaterLog.App/TheaterLog.App.csproj -c Release -p:TheaterLogCompileCheck=true
+```
+
 Client tests cover privacy, explicit sharing/removal, complete attribution across
 pages, restart/paging persistence, ordered offline intentions, lost responses,
 conflicts, transactional failure, schema migration, revocation, withdrawal,

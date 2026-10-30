@@ -12,6 +12,8 @@ struct PersistenceTests {
         #expect(first.diarySort == .newestSeen)
         first.diarySort = .lowestRating
         #expect(first.diarySort == .lowestRating)
+        first.diarySort = .favorites
+        #expect(first.diarySort == .favorites)
         #expect(second.diarySort == .newestSeen)
         try first.clearPrivateData()
         #expect(first.diarySort == .newestSeen)
@@ -81,6 +83,7 @@ struct PersistenceTests {
         let item = try Wire.decoder().decode(FeedItem.self, from: Data(#"{"id":"f","identityId":"old","displayName":"Friend","movie":{"id":1,"title":"Film","overview":"","releaseDate":null,"posterPath":null,"backdropPath":null},"seenDate":"2026-01-01T00:00:00Z","ratingHalfStars":null,"reaction":null,"review":null,"location":null,"updatedAt":"2026-01-01T00:00:00Z"}"#.utf8))
         store.context.insert(try CachedFeed(item: item, group: group))
         try store.setWishlistMovies([item.movie])
+        try store.setFavoriteMovieIDs([1])
         try store.saveDraft(Viewing(movieId: 1), movie: item.movie)
         store.rememberSearch([item.movie])
         #expect(store.recentSearchIDs() == [1])
@@ -94,6 +97,7 @@ struct PersistenceTests {
         #expect(try store.group() == nil)
         #expect(store.recentSearchIDs().isEmpty)
         #expect(try store.wishlistMovies().isEmpty)
+        #expect(try store.favoriteMovieIDs().isEmpty)
     }
 
     @Test func wishlistPreservesSavedMovieDetailsAndOrder() throws {
@@ -104,6 +108,22 @@ struct PersistenceTests {
         #expect(try store.wishlistMovies() == [first, second])
         try store.setWishlistMovies([second])
         #expect(try store.wishlistMovies() == [second])
+    }
+
+    @Test func favoritesAreIdentityScopedAndIndependentFromWishlistAndVisits() throws {
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "viewer"
+        let movie = Movie(id: 1, title: "Film")
+        try store.setWishlistMovies([movie])
+        try store.setFavoriteMovieIDs([2, 1, 2])
+        try store.saveDraft(Viewing(movieId: movie.id), movie: movie)
+
+        #expect(try store.favoriteMovieIDs() == [1, 2])
+        #expect(try store.wishlistMovies() == [movie])
+        try store.removeWishlistMovie(movie.id)
+        #expect(try store.favoriteMovieIDs() == [1, 2])
+        try store.setFavoriteMovieIDs([2])
+        #expect(try store.favoriteMovieIDs() == [2])
     }
 
     @Test func savingViewingRemovesMovieFromWishlist() throws {

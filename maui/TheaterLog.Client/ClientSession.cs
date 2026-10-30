@@ -66,6 +66,8 @@ public sealed partial class ClientSession : IAsyncDisposable
             AutomaticSync = automaticSync
         };
         await session.InitializeAsync();
+        await session.ToggleFavoriteAsync(329865);
+        await session.ToggleFavoriteAsync(129);
         await session.SyncAsync();
         return session;
     }
@@ -217,6 +219,8 @@ public sealed partial class ClientSession : IAsyncDisposable
             await store.DeleteIdentityDataAsync(DemoCatalog.IdentityId);
             await store.CompleteAdoptionAsync(DemoCatalog.IdentityId);
             Adopt(DemoBackend.Identity, AccountStatus.Active);
+            await store.SetFavoriteAsync(DemoCatalog.IdentityId, 329865, true);
+            await store.SetFavoriteAsync(DemoCatalog.IdentityId, 129, true);
             sync = SyncStatus.Initial;
         }
         finally
@@ -373,6 +377,7 @@ public sealed partial class ClientSession : IAsyncDisposable
             Feed = snapshot.Feed,
             FeedHasMore = snapshot.Scope.FeedCursor is not null,
             Wishlist = snapshot.Wishlist,
+            Favorites = snapshot.Favorites,
             RecentResults = snapshot.RecentResults,
             OrphanedDiaries = orphans,
             Sync = currentSync,

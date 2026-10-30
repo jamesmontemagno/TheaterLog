@@ -229,7 +229,7 @@ public struct DeleteWrite: Codable, Sendable {
 }
 
 public enum DiarySort: String, CaseIterable, Sendable {
-    case newestSeen, oldestSeen, highestRating, lowestRating
+    case newestSeen, oldestSeen, highestRating, lowestRating, favorites
 
     public var title: String {
         switch self {
@@ -237,13 +237,19 @@ public enum DiarySort: String, CaseIterable, Sendable {
         case .oldestSeen: "Date seen: oldest first"
         case .highestRating: "Rating: highest first"
         case .lowestRating: "Rating: lowest first"
+        case .favorites: "Favorites first"
         }
     }
 
-    public var groupsByYear: Bool { self == .newestSeen || self == .oldestSeen }
+    public var groupsByYear: Bool { self == .newestSeen || self == .oldestSeen || self == .favorites }
 
-    public func sorted(_ entries: [Viewing]) -> [Viewing] {
+    public func sorted(_ entries: [Viewing], favoriteMovieIDs: Set<Int> = []) -> [Viewing] {
         entries.filter { !$0.deleted }.sorted { left, right in
+            if self == .favorites {
+                let leftFavorite = favoriteMovieIDs.contains(left.movieId)
+                let rightFavorite = favoriteMovieIDs.contains(right.movieId)
+                if leftFavorite != rightFavorite { return leftFavorite }
+            }
             if !groupsByYear {
                 let leftRating = DiaryMath.stars(left.ratingHalfStars)
                 let rightRating = DiaryMath.stars(right.ratingHalfStars)
@@ -256,6 +262,7 @@ public enum DiarySort: String, CaseIterable, Sendable {
             if left.seenDate != right.seenDate {
                 return self == .oldestSeen ? left.seenDate < right.seenDate : left.seenDate > right.seenDate
             }
+            if self == .favorites && left.updatedAt != right.updatedAt { return left.updatedAt > right.updatedAt }
             return left.id < right.id
         }
     }

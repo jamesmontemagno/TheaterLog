@@ -19,7 +19,7 @@ public sealed record CachedMovie(Movie? Movie, bool Unavailable, DateTimeOffset 
 }
 
 public sealed record StoreSnapshot(IdentityScope Scope, IReadOnlyList<StoredEntry> Entries, IReadOnlyList<OutboxItem> Outbox,
-    IReadOnlyDictionary<int, Movie> Movies, IReadOnlyList<FeedItem> Feed, IReadOnlyList<int> Wishlist,
+    IReadOnlyDictionary<int, Movie> Movies, IReadOnlyList<FeedItem> Feed, IReadOnlyList<int> Wishlist, IReadOnlyList<int> Favorites,
     IReadOnlyList<int> RecentResults);
 
 /// <summary>
@@ -28,7 +28,7 @@ public sealed record StoreSnapshot(IdentityScope Scope, IReadOnlyList<StoredEntr
 /// </summary>
 public sealed class LocalStore : IAsyncDisposable, IDisposable
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
     public const int MetadataCacheLimit = 200;
     public const int RecentResultLimit = 100;
     public static readonly TimeSpan MetadataLifetime = TimeSpan.FromDays(1);
@@ -143,7 +143,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
     /// <summary>Permanently removes one identity's local rows. Only called for explicit user deletion.</summary>
     public Task DeleteIdentityDataAsync(string identityId) => WriteAsync("delete-identity", db =>
     {
-        foreach (var table in new[] { "viewings", "outbox", "movies", "feed", "wishlist", "recent_results", "drafts" })
+        foreach (var table in new[] { "viewings", "outbox", "movies", "feed", "wishlist", "favorites", "recent_results", "drafts" })
             db.Execute($"DELETE FROM {table} WHERE IdentityId = ?", identityId);
         db.Delete<ScopeRow>(identityId);
         var account = Account(db);
@@ -172,9 +172,11 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
             .OrderBy(r => r.Position).ToList().Select(r => Read(r.Json, ClientJson.Default.FeedItem)).ToList();
         var wishlist = db.Table<WishlistRow>().Where(r => r.IdentityId == identityId)
             .OrderByDescending(r => r.AddedAt).ToList().Select(r => r.MovieId).ToList();
+        var favorites = db.Table<FavoriteRow>().Where(r => r.IdentityId == identityId)
+            .OrderBy(r => r.MovieId).ToList().Select(r => r.MovieId).ToList();
         var recent = db.Table<RecentRow>().Where(r => r.IdentityId == identityId)
             .OrderByDescending(r => r.ViewedAt).ToList().Select(r => r.MovieId).ToList();
-        return new StoreSnapshot(scope, entries, outbox, movies, feed, wishlist, recent);
+        return new StoreSnapshot(scope, entries, outbox, movies, feed, wishlist, favorites, recent);
     });
 
     public Task<IdentityScope> ScopeAsync(string identityId) => ReadAsync(db => Scope(db, identityId));
@@ -523,6 +525,15 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         }
     });
 
+    public Task SetFavoriteAsync(string identityId, int movieId, bool favorite) => WriteAsync("favorite", db =>
+    {
+        var key = Key(identityId, movieId.ToString());
+        if (favorite)
+            db.InsertOrReplace(new FavoriteRow { Key = key, IdentityId = identityId, MovieId = movieId });
+        else
+            db.Delete<FavoriteRow>(key);
+    });
+
     // ----- Circle feed -----
 
     public Task StoreFeedAsync(string identityId, string signature, IReadOnlyList<FeedItem> items, string? cursor, bool append) =>
@@ -649,6 +660,7 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         db.CreateTable<MovieRow>();
         db.CreateTable<FeedRow>();
         db.CreateTable<WishlistRow>();
+        db.CreateTable<FavoriteRow>();
         db.CreateTable<RecentRow>();
         db.CreateTable<DraftRow>();
     }
@@ -729,14 +741,14 @@ public sealed class LocalStore : IAsyncDisposable, IDisposable
         });
     }
 
-    /// <summary>Bounds replaceable metadata. Movies referenced by diary, pending work, wishlist or recents are protected.</summary>
+    /// <summary>Bounds replaceable metadata. Movies referenced by diary, pending work, wishlist, favorites or recents are protected.</summary>
     private static void PruneMovies(SQLiteConnection db, string identityId)
     {
         var protectedIds = db.Query<MovieRef>(
             "SELECT MovieId FROM viewings WHERE IdentityId = ? UNION SELECT MovieId FROM outbox WHERE IdentityId = ? " +
-            "UNION SELECT MovieId FROM wishlist WHERE IdentityId = ? UNION SELECT MovieId FROM recent_results WHERE IdentityId = ? " +
-            "UNION SELECT MovieId FROM drafts WHERE IdentityId = ?",
-            identityId, identityId, identityId, identityId, identityId).Select(r => r.MovieId).ToHashSet();
+            "UNION SELECT MovieId FROM wishlist WHERE IdentityId = ? UNION SELECT MovieId FROM favorites WHERE IdentityId = ? " +
+            "UNION SELECT MovieId FROM recent_results WHERE IdentityId = ? UNION SELECT MovieId FROM drafts WHERE IdentityId = ?",
+            identityId, identityId, identityId, identityId, identityId, identityId).Select(r => r.MovieId).ToHashSet();
         var candidates = db.Query<MovieRow>("SELECT Key, MovieId, LastAccessAt FROM movies WHERE IdentityId = ? ORDER BY LastAccessAt DESC, MovieId", identityId)
             .Where(r => !protectedIds.Contains(r.MovieId)).Skip(MetadataCacheLimit).ToList();
         foreach (var row in candidates) db.Delete<MovieRow>(row.Key);
@@ -874,6 +886,14 @@ internal sealed class WishlistRow
     [Indexed] public string IdentityId { get; set; } = "";
     public int MovieId { get; set; }
     public long AddedAt { get; set; }
+}
+
+[Table("favorites")]
+internal sealed class FavoriteRow
+{
+    [PrimaryKey] public string Key { get; set; } = "";
+    [Indexed] public string IdentityId { get; set; } = "";
+    public int MovieId { get; set; }
 }
 
 [Table("recent_results")]

@@ -164,6 +164,33 @@ public sealed class DiaryRow : PressableView
     private readonly Label date = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant);
     private readonly Label location = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant).Lines(1);
     private readonly Label sharing = Icons.Glyph(Icons.Lock, Palette.OnSurfaceVariant, 14);
+    private readonly Microsoft.Maui.Controls.Shapes.Path favorite = new()
+    {
+        Data = new PathGeometry
+        {
+            Figures =
+            {
+                new PathFigure
+                {
+                    StartPoint = new Point(5, 2),
+                    IsClosed = true,
+                    Segments =
+                    {
+                        new LineSegment { Point = new Point(19, 2) },
+                        new LineSegment { Point = new Point(19, 22) },
+                        new LineSegment { Point = new Point(12, 17) },
+                        new LineSegment { Point = new Point(5, 22) }
+                    }
+                }
+            }
+        },
+        Fill = Palette.Gold,
+        Stroke = Palette.Gold,
+        StrokeThickness = 1,
+        WidthRequest = 14,
+        HeightRequest = 18,
+        VerticalOptions = LayoutOptions.Center
+    };
     private readonly Label sync = Icons.Glyph(Icons.Sync, Palette.Gold, 16);
     private readonly Label status = Ui.Text(null, TextRole.LabelSmall, Palette.Gold);
     private readonly ImageButton more;
@@ -178,7 +205,7 @@ public sealed class DiaryRow : PressableView
         more.Clicked += (_, _) => { if (Entry is { } entry) menu(entry); };
         Clicked += (_, _) => { if (Entry is { } entry) edit(entry); };
 
-        var meta = new HorizontalStackLayout { Spacing = 6, Children = { date, Dot(), sharing, location } };
+        var meta = new HorizontalStackLayout { Spacing = 6, Children = { date, Dot(), sharing, location, favorite } };
         var flags = new HorizontalStackLayout { Spacing = 4, Children = { sync, status } };
         var text = new VerticalStackLayout
         {
@@ -220,6 +247,7 @@ public sealed class DiaryRow : PressableView
         stars.Content = viewing.RatingHalfStars is null ? null : Ui.Stars(viewing.RatingHalfStars, 14);
         date.Text = Formats.Date(viewing.SeenDate, year: showYear?.Invoke() ?? false);
         var shared = viewing.IsShared(state.Group);
+        favorite.IsVisible = state.Favorites.Contains(viewing.MovieId);
         sharing.Text = shared ? Icons.Group : Icons.Lock;
         location.Text = viewing.Location;
         location.IsVisible = !string.IsNullOrWhiteSpace(viewing.Location);
@@ -240,7 +268,8 @@ public sealed class DiaryRow : PressableView
             viewing.RatingHalfStars is null ? null : DiaryMath.StarsText(viewing.RatingHalfStars),
             Formats.Date(viewing.SeenDate), viewing.Location, shared ? $"Shared with {state.Group!.Name}" : "Private", statusText
         };
-        Description = string.Join(". ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+        Description = string.Join(". ", parts.Where(p => !string.IsNullOrWhiteSpace(p))
+            .Concat(favorite.IsVisible ? ["Favorite"] : []));
         SemanticProperties.SetDescription(more, $"More actions for {title.Text}");
     }
 

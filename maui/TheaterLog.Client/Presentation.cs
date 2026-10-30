@@ -44,12 +44,14 @@ public static class DiaryPresentation
         return new(live.Count, live.Select(v => v.MovieId).Distinct().Count());
     }
 
-    /// <summary>Groups the (already newest-first) diary into calendar years in <paramref name="zone"/>.</summary>
-    public static IReadOnlyList<DiaryYear> Years(IReadOnlyList<DiaryEntry> diary, TimeZoneInfo zone) => diary
+    /// <summary>Groups diary visits into calendar years and applies the selected order within each year.</summary>
+    public static IReadOnlyList<DiaryYear> Years(IReadOnlyList<DiaryEntry> diary, TimeZoneInfo zone,
+        IReadOnlySet<int>? favorites = null, DiarySort sort = DiarySort.Date) => diary
         .Where(e => !e.Value.Deleted)
         .GroupBy(e => TimeZoneInfo.ConvertTime(e.Value.SeenDate, zone).Year)
         .OrderByDescending(g => g.Key)
-        .Select(g => new DiaryYear(g.Key, Counts(g.Select(e => e.Value)), g.ToList()))
+        .Select(g => new DiaryYear(g.Key, Counts(g.Select(e => e.Value)),
+            DiaryMath.Sort(g, favorites ?? new HashSet<int>(), sort, e => e.Value)))
         .ToList();
 
     /// <summary>

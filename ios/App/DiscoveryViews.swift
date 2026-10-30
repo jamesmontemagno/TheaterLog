@@ -215,6 +215,7 @@ struct MovieDetailView: View {
         date: .long, time: .omitted, timeZone: TimeZone(secondsFromGMT: 0)!)
     private var displayed: Movie { fullMovie ?? movie }
     private var isWishlisted: Bool { model.wishlist.contains { $0.id == movie.id } }
+    private var isFavorite: Bool { model.favorites.contains(movie.id) }
     private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
     private var formattedReleaseDate: String {
         guard let releaseDate = displayed.releaseDate,
@@ -296,6 +297,15 @@ struct MovieDetailView: View {
         .navigationTitle(displayed.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $log) { LogVisitView(movie: displayed) }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    model.toggleFavorite(displayed.id)
+                } label: {
+                    Image(systemName: isFavorite ? "bookmark.fill" : "bookmark")
+                }
+                .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
+                .accessibilityIdentifier("toggleFavorite")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     model.toggleWishlist(displayed)

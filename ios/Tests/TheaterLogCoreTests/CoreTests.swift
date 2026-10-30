@@ -118,6 +118,18 @@ struct DiaryTests {
         #expect(counts.visits == 2)
         #expect(counts.movies == 1)
     }
+    @Test func diarySortKeepsFavoritesAndRatingsAtMovieAndVisitScopes() {
+        let entries = [
+            Viewing(id: "a", movieId: 1, seenDate: Date(timeIntervalSince1970: 20), ratingHalfStars: 8),
+            Viewing(id: "b", movieId: 2, seenDate: Date(timeIntervalSince1970: 30), ratingHalfStars: 6),
+            Viewing(id: "c", movieId: 2, seenDate: Date(timeIntervalSince1970: 10), ratingHalfStars: 10),
+            Viewing(id: "d", movieId: 3, seenDate: Date(timeIntervalSince1970: 40))
+        ]
+        let favorites: Set<Int> = [2]
+        #expect(DiaryMath.sorted(entries, favoriteMovieIDs: favorites, sort: .favorites).map(\.id) == ["b", "c", "d", "a"])
+        #expect(DiaryMath.sorted(entries, favoriteMovieIDs: favorites, sort: .rating).map(\.id) == ["c", "a", "b", "d"])
+        #expect(DiaryMath.sorted(entries, favoriteMovieIDs: favorites, sort: .date).map(\.id) == ["d", "b", "a", "c"])
+    }
     @Test func durableRetryPreservesMutationPayload() throws {
         var mutation = Mutation(viewing: Viewing(movieId: 1, review: "Keep me"))
         mutation.prepare(serverVersion: nil)

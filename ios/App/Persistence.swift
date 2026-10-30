@@ -93,6 +93,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
     private let defaults: UserDefaults?
     private var transientSearchIDs: [Int] = []
     private var transientWishlistMovies: [Movie] = []
+    private var transientFavoriteMovieIDs: [Int] = []
 
     init(inMemory: Bool = false) throws {
         defaults = inMemory ? nil : .standard
@@ -122,6 +123,9 @@ typealias AccountState = TheaterSchemaV1.AccountState
     }
     private var wishlistKey: String? {
         state.identityId.map { "theaterlog.wishlistMovies.\($0)" }
+    }
+    private var favoritesKey: String? {
+        state.identityId.map { "theaterlog.favoriteMovieIDs.\($0)" }
     }
     func recentSearchIDs() -> [Int] {
         guard let defaults else { return transientSearchIDs }
@@ -155,6 +159,20 @@ typealias AccountState = TheaterSchemaV1.AccountState
     func removeWishlistMovie(_ id: Int) throws {
         try setWishlistMovies(wishlistMovies().filter { $0.id != id })
     }
+    func favoriteMovieIDs() throws -> [Int] {
+        guard let defaults else { return transientFavoriteMovieIDs }
+        guard let favoritesKey, let data = defaults.data(forKey: favoritesKey) else { return [] }
+        return try Wire.decoder().decode([Int].self, from: data)
+    }
+    func setFavoriteMovieIDs(_ ids: [Int]) throws {
+        let unique = Array(Set(ids)).sorted()
+        guard let defaults else {
+            transientFavoriteMovieIDs = unique
+            return
+        }
+        guard let favoritesKey else { return }
+        defaults.set(try Wire.encoder().encode(unique), forKey: favoritesKey)
+    }
     func feed() throws -> [CachedFeed] {
         try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
             SortDescriptor(\.updatedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)
@@ -180,6 +198,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
     func pruneMetadata(limit: Int = MetadataCachePolicy.nonDiaryLimit) throws {
         var protected = Set(try entries().filter { !$0.deleted }.map(\.movieId))
         for pendingRow in try pending() { protected.insert(try pendingRow.value().write.movieId) }
+        protected.formUnion(try favoriteMovieIDs())
         let cached = try movies()
         let records = cached.map { MetadataCacheRecord(movieId: $0.id, expiresAt: $0.expiresAt) }
         let evictions = MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: protected, limit: limit)
@@ -208,8 +227,10 @@ typealias AccountState = TheaterSchemaV1.AccountState
             try clearFeed()
             if let recentSearchKey { defaults?.removeObject(forKey: recentSearchKey) }
             if let wishlistKey { defaults?.removeObject(forKey: wishlistKey) }
+            if let favoritesKey { defaults?.removeObject(forKey: favoritesKey) }
             transientSearchIDs = []
             transientWishlistMovies = []
+            transientFavoriteMovieIDs = []
             state.identityId = nil; state.groupData = nil; state.cursor = nil
             try context.save()
         } catch { context.rollback(); throw error }

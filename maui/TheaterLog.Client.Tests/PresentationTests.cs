@@ -60,6 +60,28 @@ public sealed class PresentationTests
     }
 
     [Fact]
+    public void DiarySortsFavoritesAndRatingsBeforeUsingNewestVisitAsTieBreaker()
+    {
+        var first = new DiaryEntry(Viewing("a", 1, TestData.Start.AddDays(-1)) with { RatingHalfStars = 8 },
+            null, EntryStatus.Synced, null, null);
+        var favoriteRecent = new DiaryEntry(Viewing("b", 2, TestData.Start) with { RatingHalfStars = 6 },
+            null, EntryStatus.Synced, null, null);
+        var favoriteOlderRepeat = new DiaryEntry(Viewing("c", 2, TestData.Start.AddDays(-2)) with { RatingHalfStars = 10 },
+            null, EntryStatus.Synced, null, null);
+        var unrated = Entry("d", 3, TestData.Start.AddDays(1));
+        var diary = new[] { first, favoriteOlderRepeat, unrated, favoriteRecent };
+        var favorites = new HashSet<int> { 2 };
+
+        var favoriteOrder = DiaryPresentation.Years(diary, TimeZoneInfo.Utc, favorites, DiarySort.Favorites);
+        var ratingOrder = DiaryPresentation.Years(diary, TimeZoneInfo.Utc, favorites, DiarySort.Rating);
+        var dateOrder = DiaryPresentation.Years(diary, TimeZoneInfo.Utc).Single();
+
+        Assert.Equal(["b", "c", "d", "a"], favoriteOrder.Single().Entries.Select(e => e.Id));
+        Assert.Equal(["c", "a", "b", "d"], ratingOrder.Single().Entries.Select(e => e.Id));
+        Assert.Equal(["d", "b", "a", "c"], dateOrder.Entries.Select(e => e.Id));
+    }
+
+    [Fact]
     public void SeenDateKeepsTheOriginalInstantUntilTheDateChanges()
     {
         var original = new DateTimeOffset(2026, 5, 2, 3, 30, 0, TimeSpan.Zero);

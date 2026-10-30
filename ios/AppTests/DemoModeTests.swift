@@ -14,6 +14,7 @@ struct DemoModeTests {
         #expect(model.group == DemoCatalog.group)
         #expect(!model.feed.isEmpty)
         #expect(!model.liveEntries.isEmpty)
+        #expect(model.favorites == [129, 329865])
         #expect(model.pending.isEmpty)
         #expect(model.errorMessage == nil)
         let configurationsAreInMemoryOnly = model.store.container.configurations.allSatisfy { $0.isStoredInMemoryOnly }

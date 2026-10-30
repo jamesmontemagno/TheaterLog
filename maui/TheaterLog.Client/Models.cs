@@ -75,7 +75,26 @@ public static class DiaryMath
 
     public static bool IsShared(this Viewing viewing, Group? group) =>
         group is not null && viewing.GroupId == group.Id && viewing.MembershipId == group.MembershipId;
+
+    public static IReadOnlyList<T> Sort<T>(IEnumerable<T> entries, IReadOnlySet<int> favoriteMovieIds,
+        DiarySort sort, Func<T, Viewing> viewing) => sort switch
+    {
+        DiarySort.Rating => entries.OrderBy(e => viewing(e).RatingHalfStars is null)
+            .ThenByDescending(e => viewing(e).RatingHalfStars)
+            .ThenByDescending(e => viewing(e).SeenDate)
+            .ThenByDescending(e => viewing(e).UpdatedAt)
+            .ThenBy(e => viewing(e).Id, StringComparer.Ordinal).ToList(),
+        DiarySort.Favorites => entries.OrderByDescending(e => favoriteMovieIds.Contains(viewing(e).MovieId))
+            .ThenByDescending(e => viewing(e).SeenDate)
+            .ThenByDescending(e => viewing(e).UpdatedAt)
+            .ThenBy(e => viewing(e).Id, StringComparer.Ordinal).ToList(),
+        _ => entries.OrderByDescending(e => viewing(e).SeenDate)
+            .ThenByDescending(e => viewing(e).UpdatedAt)
+            .ThenBy(e => viewing(e).Id, StringComparer.Ordinal).ToList()
+    };
 }
+
+public enum DiarySort { Date, Rating, Favorites }
 
 public enum AccountStatus
 {
@@ -147,6 +166,7 @@ public sealed record SessionState
     public IReadOnlyList<FeedItem> Feed { get; init; } = [];
     public bool FeedHasMore { get; init; }
     public IReadOnlyList<int> Wishlist { get; init; } = [];
+    public IReadOnlyList<int> Favorites { get; init; } = [];
     public IReadOnlyList<int> RecentResults { get; init; } = [];
     public IReadOnlyList<OrphanedDiary> OrphanedDiaries { get; init; } = [];
     public SyncStatus Sync { get; init; } = SyncStatus.Initial;

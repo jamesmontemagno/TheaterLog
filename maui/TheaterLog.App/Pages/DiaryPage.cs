@@ -17,8 +17,10 @@ public sealed class DiaryPage : DestinationPage
     private readonly Label films = Count();
     private readonly View attention;
     private readonly Label attentionText = Ui.Text(null, TextRole.LabelLarge, Palette.OnGoldContainer);
+    private readonly SegmentedControl sorting = new("Date", "Rating", "Favorites") { AutomationId = "DiarySort" };
     private IReadOnlyList<DiaryEntry>? shownDiary;
     private IReadOnlyDictionary<int, Movie>? shownMovies;
+    private IReadOnlyList<int>? shownFavorites;
     private Group? shownGroup;
 
     public DiaryPage(SessionHost host) : base(host, "Diary")
@@ -38,12 +40,13 @@ public sealed class DiaryPage : DestinationPage
         var stats = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 12 };
         stats.Add(Stat(visits, "cinema visits"), 0);
         stats.Add(Stat(films, "unique films"), 1);
+        sorting.SelectionChanged += (_, _) => RenderDiary(Host.State);
 
         list = new CollectionView
         {
             IsGrouped = true,
             SelectionMode = SelectionMode.None,
-            Header = new VerticalStackLayout { Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8), Spacing = 16, Children = { stats, attention } },
+            Header = new VerticalStackLayout { Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8), Spacing = 16, Children = { stats, sorting, attention } },
             GroupHeaderTemplate = new DataTemplate(() => new YearHeader()),
             ItemTemplate = new DataTemplate(() => new DiaryRow(() => Host.State, Edit, entry => _ = Menu(entry))),
             Footer = new BoxView { HeightRequest = 24, Color = Colors.Transparent },
@@ -67,12 +70,18 @@ public sealed class DiaryPage : DestinationPage
         attention.IsVisible = state.AttentionCount > 0;
         attentionText.Text = state.AttentionCount == 1 ? "1 change needs your decision" : $"{state.AttentionCount} changes need your decision";
         if (attention is Border { Content: PressableView pressable }) pressable.Description = attentionText.Text;
-        if (ReferenceEquals(shownDiary, state.Diary) && ReferenceEquals(shownMovies, state.Movies) && shownGroup == state.Group) return;
+        if (ReferenceEquals(shownDiary, state.Diary) && ReferenceEquals(shownMovies, state.Movies) &&
+            shownGroup == state.Group && shownFavorites?.SequenceEqual(state.Favorites) == true) return;
         shownDiary = state.Diary;
         shownMovies = state.Movies;
+        shownFavorites = state.Favorites.ToList();
         shownGroup = state.Group;
-        list.ItemsSource = DiaryPresentation.Years(state.Diary, TimeZoneInfo.Local).Select(y => new DiaryYearGroup(y)).ToList();
+        RenderDiary(state);
     }
+
+    private void RenderDiary(SessionState state) =>
+        list.ItemsSource = DiaryPresentation.Years(state.Diary, TimeZoneInfo.Local, state.Favorites.ToHashSet(),
+            (DiarySort)sorting.SelectedIndex).Select(y => new DiaryYearGroup(y)).ToList();
 
     private void Edit(DiaryEntry entry) => _ = Nav.OpenEditor(State.MovieOrPlaceholder(entry.Value.MovieId), entry.Id);
 

@@ -5,6 +5,7 @@ struct DiaryView: View {
     @Environment(AppModel.self) private var model
     @State private var editing: Viewing?
     @State private var deleting: Viewing?
+    @State private var sort: DiarySort = .date
     private var years: [Int] {
         Array(Set(model.liveEntries.map { Calendar.current.component(.year, from: $0.seenDate) })).sorted(by: >)
     }
@@ -18,6 +19,13 @@ struct DiaryView: View {
                         countLabel(counts.movies, label: "unique films")
                         Spacer()
                     }.padding(.vertical, 12)
+                    Picker("Sort diary", selection: $sort) {
+                        ForEach(DiarySort.allCases, id: \.self) { value in
+                            Text(value.title).tag(value)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("diarySort")
                 }.listRowBackground(Color.clear)
                 if !model.conflicts.isEmpty {
                     Section {
@@ -33,12 +41,16 @@ struct DiaryView: View {
                         .listRowBackground(Color.clear)
                 }
                 ForEach(years, id: \.self) { year in
-                    let visits = model.liveEntries.filter { Calendar.current.component(.year, from: $0.seenDate) == year }
+                    let visits = DiaryMath.sorted(
+                        model.liveEntries.filter { Calendar.current.component(.year, from: $0.seenDate) == year },
+                        favoriteMovieIDs: model.favorites,
+                        sort: sort)
                     Section {
                         ForEach(visits) { entry in
                             Button { editing = entry } label: {
                                 DiaryRow(entry: entry, movie: model.movies[entry.movieId],
-                                         pending: model.pending.contains { $0.entryId == entry.id })
+                                         pending: model.pending.contains { $0.entryId == entry.id },
+                                         isFavorite: model.favorites.contains(entry.movieId))
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("diary-entry-\(entry.id)")
@@ -87,6 +99,7 @@ struct DiaryRow: View {
     let entry: Viewing
     let movie: Movie?
     let pending: Bool
+    let isFavorite: Bool
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             if let movie {
@@ -100,6 +113,10 @@ struct DiaryRow: View {
                 }
                 Text(entry.seenDate, format: .dateTime.month(.abbreviated).day()).font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
+                    if isFavorite {
+                        Image(systemName: "bookmark.fill")
+                            .accessibilityLabel("Favorite")
+                    }
                     if let location = entry.location { Text(location).lineLimit(1) }
                     Image(systemName: entry.groupId == nil ? "lock.fill" : "person.3.fill")
                     if pending { Image(systemName: "arrow.triangle.2.circlepath").accessibilityLabel("Waiting to sync") }

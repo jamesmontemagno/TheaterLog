@@ -156,6 +156,17 @@ public struct MovieStats: Codable, Sendable {
     public var reviews: [FeedItem]
 }
 
+public enum DiarySort: String, Sendable, CaseIterable {
+    case date, rating, favorites
+    public var title: String {
+        switch self {
+        case .date: "Date"
+        case .rating: "Rating"
+        case .favorites: "Favorites"
+        }
+    }
+}
+
 public struct SearchPage: Codable, Sendable {
     public var items: [Movie]
     public var page: Int
@@ -236,5 +247,30 @@ public enum DiaryMath {
     public static func counts(_ entries: [Viewing]) -> (visits: Int, movies: Int) {
         let live = entries.filter { !$0.deleted }
         return (live.count, Set(live.map(\.movieId)).count)
+    }
+    public static func sorted(_ entries: [Viewing], favoriteMovieIDs: Set<Int>,
+                              sort: DiarySort) -> [Viewing] {
+        entries.sorted { lhs, rhs in
+            switch sort {
+            case .date:
+                if lhs.seenDate != rhs.seenDate { return lhs.seenDate > rhs.seenDate }
+            case .rating:
+                if lhs.ratingHalfStars != rhs.ratingHalfStars {
+                    if let left = lhs.ratingHalfStars {
+                        guard let right = rhs.ratingHalfStars else { return true }
+                        return left > right
+                    }
+                    if rhs.ratingHalfStars != nil { return false }
+                }
+                if lhs.seenDate != rhs.seenDate { return lhs.seenDate > rhs.seenDate }
+            case .favorites:
+                let leftFavorite = favoriteMovieIDs.contains(lhs.movieId)
+                let rightFavorite = favoriteMovieIDs.contains(rhs.movieId)
+                if leftFavorite != rightFavorite { return leftFavorite }
+                if lhs.seenDate != rhs.seenDate { return lhs.seenDate > rhs.seenDate }
+            }
+            if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+            return lhs.id < rhs.id
+        }
     }
 }

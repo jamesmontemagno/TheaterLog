@@ -121,6 +121,12 @@ public struct SharedWishlist: Codable, Sendable, Equatable {
         guard state.membershipId == scope.membershipId else { return }
         states.removeAll { $0.movieId == state.movieId }
         states.append(state)
+        if !state.shared {
+            for index in items.indices where items[index].id == state.movieId {
+                items[index].members.removeAll { $0.identityId == scope.identityId }
+            }
+            items.removeAll { $0.id == state.movieId && $0.members.isEmpty }
+        }
     }
     public func state(for movieId: Int) -> WishlistState? { states.first { $0.movieId == movieId } }
     public func intent(for movieId: Int) -> WishlistIntent? { outbox.first { $0.movieId == movieId } }

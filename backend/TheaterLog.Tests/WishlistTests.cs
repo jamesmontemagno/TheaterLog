@@ -243,5 +243,54 @@ public sealed class WishlistTests
             if (AfterRead is { } hook) await hook(partition, fromInclusive);
             return rows;
         }
+
+    }
+
+    [Fact]
+    public async Task Page_revalidates_all_attribution_with_bounded_parallel_point_reads()
+    {
+        var store = new ConcurrentReadStore();
+        var f = new Fixture(store);
+        var user = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(user.IdentityId, "Circle", "Alice");
+        var service = Service(f);
+        for (var movieId = 1; movieId <= 12; movieId++)
+            await service.Put(user.IdentityId, group.Id, movieId, Input(group));
+        store.Measure = true;
+        var page = await service.Page(user.IdentityId, group.Id, group.MembershipId, null, 10);
+        Assert.Equal(Enumerable.Range(1, 10), page.Items.Select(i => i.Movie.Id));
+        Assert.All(page.Items, i => Assert.Equal("Alice", Assert.Single(i.Members).DisplayName));
+        Assert.Equal(10, store.PointReads);
+        Assert.InRange(store.PeakReads, 2, 8);
+        Assert.NotNull(page.NextCursor);
+    }
+
+    private sealed class ConcurrentReadStore : IStore
+    {
+        private readonly MemoryStore inner = new();
+        private int activeReads;
+        private int peakReads;
+        private int pointReads;
+        public bool Measure { get; set; }
+        public int PeakReads => peakReads;
+        public int PointReads => pointReads;
+        public async Task<Stored?> Get(string partition, string key)
+        {
+            if (!Measure || !key.Contains("_a_")) return await inner.Get(partition, key);
+            Interlocked.Increment(ref pointReads);
+            var active = Interlocked.Increment(ref activeReads);
+            int previous;
+            do { previous = peakReads; }
+            while (active > previous && Interlocked.CompareExchange(ref peakReads, active, previous) != previous);
+            try
+            {
+                await Task.Delay(10);
+                return await inner.Get(partition, key);
+            }
+            finally { Interlocked.Decrement(ref activeReads); }
+        }
+        public Task Commit(string partition, IReadOnlyList<Write> writes) => inner.Commit(partition, writes);
+        public Task<IReadOnlyList<Stored>> Query(string partition, string fromInclusive, string toExclusive, int limit) =>
+            inner.Query(partition, fromInclusive, toExclusive, limit);
     }
 }

@@ -15,7 +15,7 @@ import TheaterLogCore
     private(set) var isWishlistSyncing = false
     private(set) var wishlistError: String?
     @ObservationIgnored private var wishlistEpoch = UUID()
-    @ObservationIgnored private var wishlistStateEpoch = UUID()
+    @ObservationIgnored private var wishlistStateEpochs: [Int: UUID] = [:]
     @ObservationIgnored private var wishlistRetryTask: Task<Void, Never>?
     var favorites: Set<Int> = []
     var feed: [FeedItem] = []
@@ -833,8 +833,13 @@ import TheaterLogCore
     private func persistWishlist(_ snapshot: SharedWishlist) throws {
         guard snapshot.scope == wishlistScope else { return }
         try store.saveSharedWishlist(snapshot)
-        if sharedWishlist?.states != snapshot.states || sharedWishlist?.outbox != snapshot.outbox {
-            wishlistStateEpoch = UUID()
+        let movieIds = Set((sharedWishlist?.states.map(\.movieId) ?? []) + snapshot.states.map(\.movieId)
+            + (sharedWishlist?.outbox.map(\.movieId) ?? []) + snapshot.outbox.map(\.movieId))
+        for movieId in movieIds {
+            if sharedWishlist?.state(for: movieId) != snapshot.state(for: movieId) ||
+                sharedWishlist?.outbox.filter({ $0.movieId == movieId }) != snapshot.outbox.filter({ $0.movieId == movieId }) {
+                wishlistStateEpochs[movieId] = UUID()
+            }
         }
         sharedWishlist = snapshot
     }
@@ -891,17 +896,18 @@ import TheaterLogCore
     func loadWishlistState(_ movieId: Int) async {
         guard !isDemo, !isBusy, isOnline, isAuthenticated, let scope = wishlistScope else { return }
         let epoch = wishlistEpoch, accountEpoch = generation
-        let stateEpoch = wishlistStateEpoch
+        let stateEpoch = UUID()
+        wishlistStateEpochs[movieId] = stateEpoch
         do {
             let state = try await fetchWishlistState(movieId, scope: scope)
             guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
-                  wishlistStateEpoch == stateEpoch,
+                  wishlistStateEpochs[movieId] == stateEpoch,
                   var snapshot = sharedWishlist else { return }
             snapshot.remember(state)
             try persistWishlist(snapshot)
         } catch {
             guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
-                  wishlistStateEpoch == stateEpoch else { return }
+                  wishlistStateEpochs[movieId] == stateEpoch else { return }
             if let apiError = error as? APIError, [401, 403, 409].contains(apiError.status) {
                 await reconcileWishlistMembership(scope: scope, epoch: epoch, accountEpoch: accountEpoch)
             }

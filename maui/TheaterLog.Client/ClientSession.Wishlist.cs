@@ -132,10 +132,16 @@ public sealed partial class ClientSession
                         return value;
                     });
                 }
-                var result = await api.PutAsync(WishlistPath(group, current.MovieId).Split('?')[0], current.Prepared,
+                var receipt = await api.PutAsync(WishlistPath(group, current.MovieId).Split('?')[0], current.Prepared,
                     ClientJson.Default.PutWishlist, ClientJson.Default.WishlistState, cancellation);
                 Guard(epoch);
+                ValidateWishlistState(receipt, group, current.MovieId);
+                // Replays return the original receipt, which may have been superseded on another device.
+                var result = await api.GetAsync(WishlistPath(group, current.MovieId), ClientJson.Default.WishlistState, cancellation);
+                Guard(epoch);
                 ValidateWishlistState(result, group, current.MovieId);
+                if (result.Shared != current.Shared)
+                    throw new ApiException(HttpStatusCode.Conflict, "conflict", "Changed on another device. Retry to use the current version.");
                 await store.ChangeSharedWishlistAsync(id, group, value =>
                 {
                     value.Own[current.MovieId] = result;

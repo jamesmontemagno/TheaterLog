@@ -61,8 +61,8 @@ public sealed partial class ClientSession
     public Task WithdrawSharesAsync(CancellationToken cancellation = default) => AdministerAsync(async identityId =>
     {
         var group = RequireGroup();
-        await store.ClearSharedWishlistAsync(identityId);
         await api.DeleteAsync(GroupPath(group, "shares"), cancellation);
+        await store.ClearSharedWishlistAsync(identityId);
         var me = await api.GetAsync("me", ClientJson.Default.Me, cancellation);
         if (me.IdentityId != identityId)
             throw new ApiException(HttpStatusCode.Unauthorized, "identity_changed", "Recover your identity to continue.");

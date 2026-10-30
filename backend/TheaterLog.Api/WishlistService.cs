@@ -91,18 +91,20 @@ public sealed class WishlistService(IStore store, DirectoryService directory, IM
         var after = Cursor.Decode(cursor, $"wishlist:{groupId}:{membershipId}", "");
         if (after.Length > 0 && (after.Length != 10 || !int.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0))
             throw ApiException.Bad("Invalid cursor.");
-        var candidates = new List<(Membership Member, WishlistState State)>();
-        foreach (var member in group.Members)
+        var candidates = new System.Collections.Concurrent.ConcurrentBag<(Membership Member, WishlistState State)>();
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = 8 };
+        await Parallel.ForEachAsync(group.Members, parallel, async (member, _) =>
         {
             var prefix = Prefix(groupId, member.MembershipId) + "a_";
             var rows = await store.Query(member.IdentityId, prefix + after + (after.Length > 0 ? "!" : ""), prefix + "~", limit + 1);
-            candidates.AddRange(rows.Select(r => (member, r.As<WishlistState>())));
-        }
+            foreach (var row in rows) candidates.Add((member, row.As<WishlistState>()));
+        });
         var fresh = await Authorize(identityId, groupId, membershipId);
         var ids = candidates.Where(c => Live(fresh, c.Member)).Select(c => c.State.MovieId).Distinct().Order().Take(limit + 1).ToArray();
-        var items = new List<WishlistItem>();
-        foreach (var movieId in ids.Take(limit))
+        var items = new WishlistItem[Math.Min(ids.Length, limit)];
+        await Parallel.ForEachAsync(Enumerable.Range(0, items.Length), parallel, async (index, _) =>
         {
+            var movieId = ids[index];
             // Point reads gather *all* attribution, including members whose first page ended before this movie.
             var members = new List<Member>();
             foreach (var member in fresh.Members)
@@ -112,8 +114,8 @@ public sealed class WishlistService(IStore store, DirectoryService directory, IM
             try { movie = await movies.Get(movieId); }
             catch (ApiException e) when (e.Status is 404 or 429 or 503)
             { movie = new(movieId, "Movie unavailable", "", null, null, null); }
-            items.Add(new(movie, members));
-        }
+            items[index] = new(movie, members);
+        });
         var final = await Authorize(identityId, groupId, membershipId);
         // A roster change invalidates this response; clients refresh rather than caching stale attribution.
         if (!fresh.Members.SequenceEqual(final.Members)) throw ApiException.Conflict("Circle membership changed. Refresh the wishlist.");

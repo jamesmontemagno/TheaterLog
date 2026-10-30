@@ -399,6 +399,43 @@ struct SharedWishlistAppTests {
         #expect(model.sharedWishlist?.outbox.count == 1)
     }
 
+    @Test func unrelatedMovieConfirmationDoesNotDiscardHeldStateLookup() async throws {
+        let transport = WishlistTestTransport(holdStateMovieId: 7)
+        let model = try makeModel(transport: transport)
+        let lookup = Task { await model.loadWishlistState(7) }
+        await transport.waitForHeldRequest()
+        await model.setWishlistShare(movie, shared: true)
+        await transport.releaseRequest()
+        await lookup.value
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == true)
+        #expect(model.sharedWishlist?.state(for: 7)?.shared == true)
+    }
+
+    @Test func sameMovieConfirmationRejectsOlderHeldLookup() async throws {
+        let transport = WishlistTestTransport(holdStateMovieId: 42)
+        let model = try makeModel(transport: transport)
+        let lookup = Task { await model.loadWishlistState(42) }
+        await transport.waitForHeldRequest()
+        await model.setWishlistShare(movie, shared: true)
+        await transport.releaseRequest()
+        await lookup.value
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == true)
+    }
+
+    @Test func confirmedRemovalPrunesCachedCallerEvenWhenPageRefreshFails() async throws {
+        let transport = WishlistTestTransport()
+        let model = try makeModel(transport: transport)
+        await model.setWishlistShare(movie, shared: true)
+        #expect(model.sharedWishlist?.items.first?.members.count == 2)
+        await transport.failPages()
+        await model.setWishlistShare(movie, shared: false)
+        try model.reload()
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        #expect(model.sharedWishlist?.state(for: 42)?.shared == false)
+        #expect(model.sharedWishlist?.items.first?.members.map(\.identityId) == ["friend"])
+        #expect(model.wishlistError != nil)
+    }
+
     @Test func atomicFileSurvivesStoreRecreationAndRejectsOtherScopes() throws {
         let directory = try FileManager.default.url(for: .applicationSupportDirectory,
             in: .userDomainMask, appropriateFor: nil, create: true)
@@ -522,13 +559,17 @@ private actor WishlistTestTransport: HTTPTransport {
     private let paged: Bool
     private var holdPage: Bool
     private var holdWrite: Bool
+    private var holdStateMovieId: Int?
+    private var failPage = false
     private var withdrawn = false
     private var gate: CheckedContinuation<Void, Never>?
     private var observer: CheckedContinuation<Void, Never>?
     init(loseResponse: Bool = false, conflict: Bool = false, superseded: Bool = false,
-         holdPage: Bool = false, holdWrite: Bool = false, denied: Bool = false, paged: Bool = false) {
+         holdPage: Bool = false, holdWrite: Bool = false, denied: Bool = false, paged: Bool = false,
+         holdStateMovieId: Int? = nil) {
         self.loseResponse = loseResponse; self.conflict = conflict; self.superseded = superseded
         self.holdPage = holdPage; self.holdWrite = holdWrite; self.denied = denied; self.paged = paged
+        self.holdStateMovieId = holdStateMovieId
     }
     nonisolated static func group(_ membership: String = "membership") throws -> Group {
         try Wire.decoder().decode(Group.self, from: Data("""
@@ -538,6 +579,7 @@ private actor WishlistTestTransport: HTTPTransport {
     func bodies() -> [Data] { writes }
     func requests() -> [String] { paths }
     func queries() -> [String] { requestedQueries }
+    func failPages() { failPage = true }
     func waitForHeldRequest() async {
         if gate != nil { return }
         await withCheckedContinuation { observer = $0 }
@@ -570,6 +612,7 @@ private actor WishlistTestTransport: HTTPTransport {
         }
         if denied { return response(Data(#"{"code":"forbidden","message":"No active membership"}"#.utf8), 403) }
         if url.lastPathComponent == "wishlist" {
+            if failPage { throw URLError(.notConnectedToInternet) }
             requestedQueries.append(url.query ?? "")
             if holdPage { holdPage = false; await hold() }
             let secondPage = url.query?.contains("cursor=page-two") == true
@@ -598,6 +641,13 @@ private actor WishlistTestTransport: HTTPTransport {
             if loseResponse { loseResponse = false; throw URLError(.networkConnectionLost) }
             return response(try Wire.encoder().encode(result))
         }
-        return response(try Wire.encoder().encode(current))
+        var state = current
+        state.movieId = Int(url.lastPathComponent) ?? 42
+        if state.movieId == 7 { state.shared = true }
+        if holdStateMovieId == state.movieId {
+            holdStateMovieId = nil
+            await hold()
+        }
+        return response(try Wire.encoder().encode(state))
     }
 }

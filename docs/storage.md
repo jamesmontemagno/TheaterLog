@@ -82,6 +82,8 @@ The private device wishlist is never uploaded implicitly. Sharing does not creat
 `{ "items": [{ "movie": { ... }, "members": [{ "identityId": "...", "displayName": "..." }] }], "nextCursor": null }`.
 Pages are ordered by ascending numeric movie ID. Each page fans out over at most 20 current member partitions, takes at most `limit + 1` active rows per member, merges distinct movie IDs, and point-reads every current member for the selected IDs. Consequently a movie appears once and contains every sharing member even when their independent pages differ. Cursors are scoped to the caller's circle and membership incarnation. Concurrent additions before an already-consumed cursor require refreshing from the start, as with the existing live feed.
 
+Fan-out queries and movie attribution/metadata work use bounded concurrency (at most eight operations at once), while preserving numeric result order and the final live-membership check. Active shares are re-read rather than trusting earlier query candidates, so a removal during pagination is not reintroduced from the candidate cache.
+
 `GET /groups/{groupId}/wishlist/{movieId}?membershipId={membershipId}` returns the caller's
 `{ "movieId": 42, "membershipId": "...", "shared": false, "version": null }` when never shared, or its current versioned state.
 `PUT /groups/{groupId}/wishlist/{movieId}` accepts

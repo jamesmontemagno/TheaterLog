@@ -80,4 +80,21 @@ struct WishlistTests {
         otherCircle.id = "other-circle"
         #expect(original != WishlistScope(identityId: "me", group: otherCircle))
     }
+
+    @Test func confirmedRemovalUpdatesCachedAttributionAndSurvivesPersistence() throws {
+        var snapshot = SharedWishlist(scope: WishlistScope(identityId: "me", group: try group()))
+        let members = try Wire.decoder().decode([Member].self, from: Data(#"""
+        [{"identityId":"me","displayName":"Me"},{"identityId":"friend","displayName":"Friend"}]
+        """#.utf8))
+        snapshot.apply(WishlistPage(items: [
+            WishlistItem(movie: Movie(id: 42, title: "Shared"), members: members),
+            WishlistItem(movie: Movie(id: 7, title: "Mine"), members: [members[0]])
+        ]), replacing: true)
+        snapshot.remember(WishlistState(movieId: 42, membershipId: "membership", shared: false, version: "removed"))
+        snapshot.remember(WishlistState(movieId: 7, membershipId: "membership", shared: false, version: "removed"))
+        let restored = try Wire.decoder().decode(SharedWishlist.self, from: Wire.encoder().encode(snapshot))
+        #expect(restored.items.map(\.id) == [42])
+        #expect(restored.items[0].members.map(\.identityId) == ["friend"])
+        #expect(restored.state(for: 42)?.shared == false)
+    }
 }

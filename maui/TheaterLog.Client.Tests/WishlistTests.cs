@@ -98,6 +98,60 @@ public sealed class WishlistTests
     }
 
     [Fact]
+    public async Task SupersededAddReceiptRemainsConflictUntilExplicitRetry()
+    {
+        await using var h = await Open();
+        await h.Session.SyncAsync();
+        await h.Session.ShareWishlistAsync(TestData.Film, true);
+        h.Server.LoseResponse = r => r.Method == HttpMethod.Put && r.Path.Contains("/wishlist/");
+        await h.Session.SyncAsync();
+        var original = Assert.Single(h.State.SharedWishlist.Pending);
+        h.Server.LoseResponse = null;
+        h.Server.OwnWishlist[TestData.Film.Id] = new(TestData.Film.Id, TestData.Circle.MembershipId, false, "remote-remove");
+        h.Server.Wishlist.Clear();
+        await h.RestartAsync();
+        await h.Session.SyncAsync();
+        var failed = Assert.Single(h.State.SharedWishlist.Pending);
+        Assert.True(failed.Conflict);
+        Assert.Equal(original.Prepared, failed.Prepared);
+        Assert.False(h.State.SharedWishlist.Own[TestData.Film.Id].Shared);
+        Assert.Equal("remote-remove", h.State.SharedWishlist.Own[TestData.Film.Id].Version);
+        Assert.Empty(h.State.SharedWishlist.Items);
+        await h.Session.SyncAsync();
+        var writes = h.Server.Requests(HttpMethod.Put, "groups/group-a/wishlist/").ToList();
+        Assert.Equal(2, writes.Count);
+        Assert.Equal(writes[0].Body, writes[1].Body);
+        await h.Session.RetryWishlistAsync(TestData.Film.Id);
+        Assert.Empty(h.State.SharedWishlist.Pending);
+        Assert.True(h.State.SharedWishlist.Own[TestData.Film.Id].Shared);
+    }
+
+    [Fact]
+    public async Task LostConfirmationReadKeepsPreparedIntentForExactRetry()
+    {
+        await using var h = await Open();
+        await h.Session.SyncAsync();
+        await h.Session.ShareWishlistAsync(TestData.Film, true);
+        h.Server.AfterResponse = r =>
+        {
+            if (r.Method == HttpMethod.Put && r.Path.Contains("/wishlist/")) h.Server.Offline = true;
+            return Task.CompletedTask;
+        };
+        await Assert.ThrowsAsync<HttpRequestException>(() => h.Session.SyncAsync());
+        var pending = Assert.Single(h.State.SharedWishlist.Pending);
+        Assert.NotNull(pending.Prepared);
+        Assert.False(pending.Conflict);
+        h.Server.AfterResponse = null;
+        h.Server.Offline = false;
+        await h.RestartAsync();
+        await h.Session.SyncAsync();
+        Assert.Empty(h.State.SharedWishlist.Pending);
+        var writes = h.Server.Requests(HttpMethod.Put, "groups/group-a/wishlist/").ToList();
+        Assert.Equal(2, writes.Count);
+        Assert.Equal(writes[0].Body, writes[1].Body);
+    }
+
+    [Fact]
     public async Task VersionConflictRefreshesButRequiresExplicitRetry()
     {
         await using var h = await Open();
@@ -235,6 +289,34 @@ public sealed class WishlistTests
         Assert.Empty(h.State.SharedWishlist.Items);
         Assert.Empty(h.State.SharedWishlist.Own);
         Assert.Contains(TestData.Film.Id, h.State.Wishlist);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedWithdrawalPreservesQueuedRemovalAcrossRelaunch(bool offline)
+    {
+        await using var h = await Open();
+        await h.Session.SyncAsync();
+        await h.Session.ToggleWishlistAsync(TestData.Film);
+        await h.Session.ShareWishlistAsync(TestData.Film, true);
+        await h.Session.SyncAsync();
+        await h.Session.ShareWishlistAsync(TestData.Film, false);
+        var removal = Assert.Single(h.State.SharedWishlist.Pending);
+        h.Server.Offline = offline;
+        h.Server.Intercept = r => r.Method == HttpMethod.Delete && r.Path.EndsWith("/shares")
+            ? TestData.Error(HttpStatusCode.ServiceUnavailable) : null;
+        await Assert.ThrowsAnyAsync<Exception>(() => h.Session.WithdrawSharesAsync());
+        await h.RestartAsync();
+        Assert.Equal(removal, Assert.Single(h.State.SharedWishlist.Pending));
+        Assert.True(h.State.SharedWishlist.Own[TestData.Film.Id].Shared);
+        Assert.NotEmpty(h.State.SharedWishlist.Items);
+        Assert.Contains(TestData.Film.Id, h.State.Wishlist);
+        h.Server.Offline = false;
+        h.Server.Intercept = null;
+        await h.Session.SyncAsync();
+        Assert.Empty(h.State.SharedWishlist.Pending);
+        Assert.False(h.Server.OwnWishlist[TestData.Film.Id].Shared);
     }
 
     [Theory]

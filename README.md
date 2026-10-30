@@ -27,6 +27,7 @@ No streaming integration, public profiles, followers, ads, GPS tracking, comment
 | `backend/TheaterLog.Api/` | Isolated Functions host, domain services, TMDB proxy, Table Storage |
 | `backend/TheaterLog.Tests/` | Backend behavior and Azurite integration tests |
 | `infra/main.bicep` | Flex Consumption, storage, managed identity, monitoring, optional budget |
+| `docs/favorites.md` | Proposed Favorites product definition and open decisions |
 | `docs/storage.md` | Storage architecture, Azure Table row layout, and local persistence |
 | `docs/android-design.md` | Android Material 3 design tokens, components, fonts, and icon subsetting |
 | `.github/workflows/` | Validation and manually approved Azure deployment |

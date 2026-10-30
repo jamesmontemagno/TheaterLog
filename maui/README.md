@@ -3,7 +3,7 @@
 The existing Circle screen has native Material **Watched | Wishlist** segments.
 Wishlist cards open the existing movie details and expose the title, year and all
 sharing members to TalkBack. Cards always use one column, with unlimited text.
-The personal save control uses add/check iconography, not a Favorites heart.
+The personal save control uses gift iconography (outlined/filled); the heart is reserved for Favorites.
 
 Saving privately never publishes anything. Movie details separately offer sharing
 with the current named circle, removal, textual pending/confirmed/failed states

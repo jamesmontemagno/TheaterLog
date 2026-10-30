@@ -651,7 +651,7 @@ import TheaterLogCore
             try reload()
         } catch { show(error) }
     }
-    func toggleFavorite(_ movieId: Int) {
+    func toggleFavorite(_ movie: Movie) {
         guard identityId != nil else {
             errorMessage = "Create or recover your identity before adding Favorites."
             return
@@ -661,12 +661,17 @@ import TheaterLogCore
             return
         }
         var updated = favorites
-        if !updated.insert(movieId).inserted { updated.remove(movieId) }
+        let adding = updated.insert(movie.id).inserted
+        if !adding { updated.remove(movie.id) }
         do {
             try store.setFavoriteMovieIDs(Array(updated))
+            // Favorites list rows need metadata even when the movie was never logged or searched.
+            if adding && movies[movie.id] == nil { try store.cache(movie) }
+            try store.context.save()
             try reload()
         } catch { show(error) }
     }
+    var favoriteMovies: [Movie] { FavoriteMovies.movies(ids: favorites, cache: movies) }
     func movie(_ id: Int) async -> Movie? {
         if isDemo { return movies[id] }
         do {

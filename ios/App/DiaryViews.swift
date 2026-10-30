@@ -22,6 +22,15 @@ struct DiaryView: View {
                         Spacer()
                     }.padding(.vertical, 12)
                 }.listRowBackground(Color.clear)
+                Section {
+                    NavigationLink { FavoritesView() } label: {
+                        Label("Favorites · \(model.favorites.count) \(model.favorites.count == 1 ? "film" : "films")",
+                              systemImage: "heart.fill")
+                    }
+                    .accessibilityIdentifier("openFavorites")
+                } footer: {
+                    Text("Every movie you've favorited, logged or not. The Favorites first sort only reorders visits.")
+                }
                 if !model.conflicts.isEmpty {
                     Section {
                         NavigationLink { ConflictView() } label: {
@@ -53,6 +62,7 @@ struct DiaryView: View {
             }
             .scrollContentBackground(.hidden).background(Color.cinemaBlack)
             .navigationTitle("Your diary")
+            .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .refreshable { await model.sync() }
             .onAppear { sort = model.store.diarySort }
             .onChange(of: sort) { _, value in model.store.diarySort = value }
@@ -112,6 +122,40 @@ struct DiaryView: View {
     }
 }
 
+struct FavoritesView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var columns: [GridItem] {
+        dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 18)]
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Private to you on this device. Favorites aren't shared with your circle.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if model.favoriteMovies.isEmpty {
+                    ContentUnavailableView("No Favorites yet", systemImage: "heart",
+                        description: Text("Open any movie and tap the heart to add it here, whether or not you've logged a visit."))
+                        .accessibilityIdentifier("favoritesEmpty")
+                }
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                    ForEach(model.favoriteMovies) { movie in
+                        NavigationLink(value: movie) { PosterCard(movie: movie) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("favorite-movie-\(movie.id)")
+                            .task(id: movie.id) {
+                                if model.movies[movie.id] == nil { _ = await model.movie(movie.id) }
+                            }
+                    }
+                }
+                TMDBAttribution()
+            }.padding(20)
+        }
+        .background(Color.cinemaBlack)
+        .navigationTitle("Favorites")
+    }
+}
+
 struct DiaryRow: View {
     let entry: Viewing
     let movie: Movie?
@@ -133,7 +177,7 @@ struct DiaryRow: View {
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     if isFavorite {
-                        Image(systemName: "bookmark.fill")
+                        Image(systemName: "heart.fill")
                             .accessibilityLabel("Favorite")
                     }
                     if let location = entry.location { Text(location).lineLimit(1) }

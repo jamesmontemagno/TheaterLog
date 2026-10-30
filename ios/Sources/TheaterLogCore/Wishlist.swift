@@ -122,10 +122,14 @@ public struct SharedWishlist: Codable, Sendable, Equatable {
         states.removeAll { $0.movieId == state.movieId }
         states.append(state)
         if !state.shared {
-            for index in items.indices where items[index].id == state.movieId {
-                items[index].members.removeAll { $0.identityId == scope.identityId }
+            // Read scope before mutating items; capturing self in removeAll violates exclusivity.
+            let identityId = scope.identityId
+            var updated = items
+            for index in updated.indices where updated[index].id == state.movieId {
+                updated[index].members.removeAll { $0.identityId == identityId }
             }
-            items.removeAll { $0.id == state.movieId && $0.members.isEmpty }
+            updated.removeAll { $0.id == state.movieId && $0.members.isEmpty }
+            items = updated
         }
     }
     public func state(for movieId: Int) -> WishlistState? { states.first { $0.movieId == movieId } }

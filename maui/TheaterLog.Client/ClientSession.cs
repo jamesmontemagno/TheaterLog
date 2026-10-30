@@ -66,8 +66,9 @@ public sealed partial class ClientSession : IAsyncDisposable
             AutomaticSync = automaticSync
         };
         await session.InitializeAsync();
-        await session.ToggleFavoriteAsync(329865);
-        await session.ToggleFavoriteAsync(129);
+        await session.store.SetFavoriteAsync(DemoCatalog.IdentityId, 329865, true);
+        await session.store.SetFavoriteAsync(DemoCatalog.IdentityId, 129, true);
+        await session.PublishAsync();
         await session.SyncAsync();
         return session;
     }

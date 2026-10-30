@@ -142,11 +142,11 @@ public sealed partial class ClientSession
         await PublishAsync();
     }
 
-    public async Task ToggleFavoriteAsync(int movieId)
+    public async Task ToggleFavoriteAsync(Movie movie)
     {
-        if (movieId <= 0) throw new ArgumentOutOfRangeException(nameof(movieId));
+        if (movie.Id <= 0) throw new ArgumentOutOfRangeException(nameof(movie));
         var identityId = RequireScope();
-        await store.SetFavoriteAsync(identityId, movieId, !State.Favorites.Contains(movieId));
+        await store.SetFavoriteAsync(identityId, movie.Id, !State.Favorites.Contains(movie.Id), movie);
         await PublishAsync();
     }
 

@@ -157,6 +157,13 @@ struct DiaryTests {
         #expect(DiarySort.favorites.sorted(entries).map(\.id) == ["d", "b", "a", "c"])
         #expect(DiarySort.favorites.groupsByYear)
     }
+    @Test func favoritesListIsUniqueMoviesIncludingUnloggedAndUncached() {
+        let cache = [5: Movie(id: 5, title: "beta"), 9: Movie(id: 9, title: "Alpha"), 1: Movie(id: 1, title: "Not favorited")]
+        let movies = FavoriteMovies.movies(ids: [5, 9, 77], cache: cache)
+        #expect(movies.map(\.id) == [9, 5, 77])
+        #expect(movies.last?.title == "Movie #77")
+        #expect(FavoriteMovies.movies(ids: [], cache: cache).isEmpty)
+    }
     @Test func durableRetryPreservesMutationPayload() throws {
         var mutation = Mutation(viewing: Viewing(movieId: 1, review: "Keep me"))
         mutation.prepare(serverVersion: nil)

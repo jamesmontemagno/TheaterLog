@@ -132,6 +132,27 @@ public sealed class PresentationTests
     }
 
     [Fact]
+    public void FavoritesListShowsUniqueMoviesByTitleWithUncachedMoviesLast()
+    {
+        var state = SessionState.Empty with
+        {
+            Favorites = [3, 99, 1, 3],
+            Movies = new Dictionary<int, Movie>
+            {
+                [1] = new(1, "Zodiac", "", null, null, null),
+                [3] = new(3, "arrival", "", null, null, null),
+                [4] = new(4, "Not a favorite", "", null, null, null)
+            }
+        };
+
+        var movies = FavoritesPresentation.Movies(state);
+
+        Assert.Equal([3, 1, 99], movies.Select(m => m.Id));
+        Assert.True(movies[2].IsPlaceholder());
+        Assert.Empty(FavoritesPresentation.Movies(SessionState.Empty));
+    }
+
+    [Fact]
     public void SeenDateKeepsTheOriginalInstantUntilTheDateChanges()
     {
         var original = new DateTimeOffset(2026, 5, 2, 3, 30, 0, TimeSpan.Zero);

@@ -143,7 +143,7 @@ public sealed class CirclePage : DestinationPage
         wishlist.EmptyView = !state.SharedWishlist.Loaded && (Session.WishlistLoading || Session.WishlistError is not null || !state.Sync.IsOnline)
             ? Ui.EmptyState(Icons.CloudOff, Session.WishlistLoading ? "Loading wishlist…" : "Wishlist unavailable",
                 "Your wishlist stays private. Connect or retry to see what your circle shared.")
-            : Ui.EmptyState(Icons.Lock, "Your circle's wishlist", SharedWishlistData.EmptyText);
+            : Ui.EmptyState(Icons.Gift, "Your circle's wishlist", SharedWishlistData.EmptyText);
         wishlistMore.IsVisible = state.SharedWishlist.Cursor is not null;
         wishlistRetry.IsVisible = Session.WishlistError is not null;
         wishlist.ItemsSource = state.SharedWishlist.Items;

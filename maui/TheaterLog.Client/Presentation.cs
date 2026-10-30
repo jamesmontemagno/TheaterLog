@@ -38,6 +38,20 @@ public sealed record DiaryYear(int Year, DiaryCounts Counts, IReadOnlyList<Diary
 
 public enum DiarySort { NewestSeen, OldestSeen, HighestRating, LowestRating, Favorites }
 
+/// <summary>
+/// The Favorites list: every favorited movie once, logged or not, by title. Unlike the diary's Favorites sort,
+/// this browses unique movies rather than reordering visits.
+/// </summary>
+public static class FavoritesPresentation
+{
+    public static IReadOnlyList<Movie> Movies(SessionState state) => state.Favorites.Distinct()
+        .Select(state.MovieOrPlaceholder)
+        .OrderBy(m => m.IsPlaceholder())
+        .ThenBy(m => m.Title, StringComparer.CurrentCultureIgnoreCase)
+        .ThenBy(m => m.Id)
+        .ToList();
+}
+
 public static class DiaryPresentation
 {
     public static string SortTitle(DiarySort sort) => sort switch

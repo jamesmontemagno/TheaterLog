@@ -20,8 +20,31 @@ enum AppConfiguration {
         for item in DemoCatalog.friendFeed() {
             store.context.insert(try CachedFeed(item: item, group: DemoCatalog.group))
         }
+        try seedWishlist(store)
         try rebuildOwnFeed(store)
         try store.context.save()
+    }
+
+    static func seedWishlist(_ store: LocalStore, fixture: String? = nil) throws {
+        var snapshot = SharedWishlist(scope: WishlistScope(identityId: DemoCatalog.identityId, group: DemoCatalog.group))
+        if fixture != "empty" {
+            snapshot.apply(WishlistPage(items: [
+                WishlistItem(movie: DemoCatalog.movies[0], members: Array(DemoCatalog.group.members.dropFirst())),
+                WishlistItem(movie: DemoCatalog.movies[1], members: Array(DemoCatalog.group.members.prefix(2)))
+            ]), replacing: true)
+        } else {
+            snapshot.apply(WishlistPage(items: []), replacing: true)
+        }
+        for movie in DemoCatalog.movies {
+            snapshot.remember(WishlistState(movieId: movie.id, membershipId: DemoCatalog.group.membershipId,
+                shared: movie.id == DemoCatalog.movies[1].id && fixture != "empty", version: nil))
+        }
+        if fixture == "pending" || fixture == "failed" {
+            var intent = WishlistIntent(movieId: DemoCatalog.movies[0].id, shared: true)
+            if fixture == "failed" { intent.failed("Couldn't connect. Your movie has not been shared.", retryable: false) }
+            snapshot.outbox.append(intent)
+        }
+        try store.saveSharedWishlist(snapshot)
     }
 
     static func save(_ viewing: Viewing, movie: Movie, in store: LocalStore) throws {

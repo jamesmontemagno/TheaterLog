@@ -86,7 +86,7 @@ struct RecoverIdentityView: View {
                         .accessibilityIdentifier("recoveryCodeInput")
                 }
                 Section {
-                    Text("Recovery replaces every local diary entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost. The old recovery code stops working.")
+                    Text("Recovery replaces every local diary entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost. Personal wishlists stay private and are kept separately for each identity on this device. The old recovery code stops working.")
                     if model.hasIdentity {
                         ShareLink("Export local diary first", item: model.diaryExport)
                     }

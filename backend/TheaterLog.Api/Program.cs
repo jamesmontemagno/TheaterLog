@@ -18,6 +18,7 @@ var host = new HostBuilder()
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 1_000_000 });
         services.AddSingleton<IMovies, TmdbMovies>();
         services.AddSingleton<GroupQueries>();
+        services.AddSingleton<WishlistService>();
         services.AddSingleton<MovieCacheMaintenance>();
         services.AddApplicationInsightsTelemetryWorkerService(options =>
         {

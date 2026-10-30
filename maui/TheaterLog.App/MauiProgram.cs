@@ -22,6 +22,7 @@ public static class MauiProgram
             })
             .UseBorderlessTextInputs()
             .UsePlainImageViews();
+        builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<CircleSections, CircleSectionsHandler>());
 
         builder.Services.AddSingleton<SessionHost>();
         builder.Services.AddSingleton<AppNavigator>();

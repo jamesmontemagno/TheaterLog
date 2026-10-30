@@ -92,10 +92,21 @@ typealias AccountState = TheaterSchemaV1.AccountState
     let state: AccountState
     private let defaults: UserDefaults?
     private var transientSearchIDs: [Int] = []
-    private var transientWishlistMovies: [Movie] = []
+    private var transientWishlists: [String: [Movie]] = [:]
+    private var transientSharedWishlist: Data?
+    private let sharedWishlistURL: URL?
 
-    init(inMemory: Bool = false) throws {
+    init(inMemory: Bool = false, wishlistURL: URL? = nil) throws {
         defaults = inMemory ? nil : .standard
+        if let wishlistURL {
+            sharedWishlistURL = wishlistURL
+        } else if inMemory {
+            sharedWishlistURL = nil
+        } else {
+            let directory = try FileManager.default.url(for: .applicationSupportDirectory,
+                in: .userDomainMask, appropriateFor: nil, create: true)
+            sharedWishlistURL = directory.appendingPathComponent("TheaterLog.shared-wishlist.json")
+        }
         let schema = Schema(versionedSchema: TheaterSchemaV1.self)
         container = try ModelContainer(for: schema, migrationPlan: TheaterMigrationPlan.self,
                                        configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)])
@@ -140,13 +151,13 @@ typealias AccountState = TheaterSchemaV1.AccountState
         }
     }
     func wishlistMovies() throws -> [Movie] {
-        guard let defaults else { return transientWishlistMovies }
+        guard let defaults else { return transientWishlists[state.identityId ?? "unscoped"] ?? [] }
         guard let wishlistKey, let data = defaults.data(forKey: wishlistKey) else { return [] }
         return try Wire.decoder().decode([Movie].self, from: data)
     }
     func setWishlistMovies(_ movies: [Movie]) throws {
         guard let defaults else {
-            transientWishlistMovies = movies
+            transientWishlists[state.identityId ?? "unscoped"] = movies
             return
         }
         guard let wishlistKey else { return }
@@ -154,6 +165,32 @@ typealias AccountState = TheaterSchemaV1.AccountState
     }
     func removeWishlistMovie(_ id: Int) throws {
         try setWishlistMovies(wishlistMovies().filter { $0.id != id })
+    }
+    func sharedWishlist(scope: WishlistScope) throws -> SharedWishlist {
+        let data: Data?
+        if let sharedWishlistURL {
+            data = FileManager.default.fileExists(atPath: sharedWishlistURL.path) ?
+                try Data(contentsOf: sharedWishlistURL) : nil
+        } else { data = transientSharedWishlist }
+        guard let data else { return SharedWishlist(scope: scope) }
+        let saved = try Wire.decoder().decode(SharedWishlist.self, from: data)
+        guard saved.scope == scope else {
+            try clearSharedWishlist()
+            return SharedWishlist(scope: scope)
+        }
+        return saved
+    }
+    func saveSharedWishlist(_ snapshot: SharedWishlist) throws {
+        let data = try Wire.encoder().encode(snapshot)
+        if let sharedWishlistURL {
+            try data.write(to: sharedWishlistURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } else { transientSharedWishlist = data }
+    }
+    func clearSharedWishlist() throws {
+        if let sharedWishlistURL, FileManager.default.fileExists(atPath: sharedWishlistURL.path) {
+            try FileManager.default.removeItem(at: sharedWishlistURL)
+        }
+        transientSharedWishlist = nil
     }
     func feed() throws -> [CachedFeed] {
         try context.fetch(FetchDescriptor<CachedFeed>(sortBy: [
@@ -180,6 +217,10 @@ typealias AccountState = TheaterSchemaV1.AccountState
     func pruneMetadata(limit: Int = MetadataCachePolicy.nonDiaryLimit) throws {
         var protected = Set(try entries().filter { !$0.deleted }.map(\.movieId))
         for pendingRow in try pending() { protected.insert(try pendingRow.value().write.movieId) }
+        if let identityId = state.identityId, let group = try group() {
+            let snapshot = try sharedWishlist(scope: WishlistScope(identityId: identityId, group: group))
+            protected.formUnion(snapshot.outbox.map(\.movieId))
+        }
         let cached = try movies()
         let records = cached.map { MetadataCacheRecord(movieId: $0.id, expiresAt: $0.expiresAt) }
         let evictions = MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: protected, limit: limit)
@@ -200,16 +241,19 @@ typealias AccountState = TheaterSchemaV1.AccountState
     func clearFeed() throws {
         for row in try feed() { context.delete(row) }
     }
-    func clearPrivateData() throws {
+    func clearPrivateData(preservingWishlist: Bool = false) throws {
         do {
             for row in try entries() { context.delete(row) }
             for row in try pending() { context.delete(row) }
             for row in try movies() { context.delete(row) }
             try clearFeed()
+            try clearSharedWishlist()
             if let recentSearchKey { defaults?.removeObject(forKey: recentSearchKey) }
-            if let wishlistKey { defaults?.removeObject(forKey: wishlistKey) }
+            if !preservingWishlist {
+                if let wishlistKey { defaults?.removeObject(forKey: wishlistKey) }
+                transientWishlists.removeValue(forKey: state.identityId ?? "unscoped")
+            }
             transientSearchIDs = []
-            transientWishlistMovies = []
             state.identityId = nil; state.groupData = nil; state.cursor = nil
             try context.save()
         } catch { context.rollback(); throw error }

@@ -54,6 +54,11 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Identity UUID | `m_<mutationId>` | Idempotency record, so a retry of the same mutation can return its prior result. |
 | Identity UUID | `a_<viewingId>_<sequence>` | References to that viewing's history and mutation rows, used to scrub copies after deletion. |
 | Identity UUID | `s_...`, `t_...`, `r_...` | Denormalized viewing rows indexed for group feeds, per-movie seen/review queries, and latest ratings. Keys include the group and membership incarnation. |
+| Identity UUID | `w_<groupId>_<membershipId>_s_<10-digit-movieId>` | Versioned shared-wishlist state, including unshared tombstones. Independent of private wishlist and viewing data. |
+| Identity UUID | `w_<groupId>_<membershipId>_a_<10-digit-movieId>` | Active wishlist index; removed atomically with unsharing. |
+| Identity UUID | `w_<groupId>_<membershipId>_m_<mutationId>` | Exact wishlist mutation fingerprint and original result for safe lost-response retries. |
+| Identity UUID | `wf_<groupId>_<membershipId>` | Small permanent retirement fence blocking late writes during bounded cleanup. |
+| `directory` | `wc_<identityId>_<membershipId>` | Retired wishlist-incarnation cleanup job, committed with membership revocation. |
 | `movies` | `movie_<id>`, `upcoming_us_<page>`, `search_<hash>` | TMDB response cache entries with expiration times. Oversized responses are not cached. |
 | `throttle` | `<category>_<keyHash>` | Rate-limit counter and time window. |
 | `maintenance` | `movieCache` | Cursor checkpoint for the bounded movie-cache expiration sweep. |
@@ -68,11 +73,30 @@ Transactions cannot span partitions. Group membership and invite data are kept t
 
 Membership incarnations are part of share-index keys. Leaving and rejoining creates a new incarnation, so old shared rows are not returned as part of the new membership. Group queries read member partitions and recheck the live roster before returning results.
 
+## Circle wishlist API
+
+The private device wishlist is never uploaded implicitly. Sharing does not create a viewing or affect statistics.
+
+`GET /groups/{groupId}/wishlist?membershipId={membershipId}&limit=30&cursor=...` returns
+`{ "items": [{ "movie": { ... }, "members": [{ "identityId": "...", "displayName": "..." }] }], "nextCursor": null }`.
+Pages are ordered by ascending numeric movie ID. Each page fans out over at most 20 current member partitions, takes at most `limit + 1` active rows per member, merges distinct movie IDs, and point-reads every current member for the selected IDs. Consequently a movie appears once and contains every sharing member even when their independent pages differ. Cursors are scoped to the caller's circle and membership incarnation. Concurrent additions before an already-consumed cursor require refreshing from the start, as with the existing live feed.
+
+`GET /groups/{groupId}/wishlist/{movieId}?membershipId={membershipId}` returns the caller's
+`{ "movieId": 42, "membershipId": "...", "shared": false, "version": null }` when never shared, or its current versioned state.
+`PUT /groups/{groupId}/wishlist/{movieId}` accepts
+`{ "membershipId": "...", "shared": true, "expectedVersion": null, "mutationId": "<UUID>" }`
+and returns that state with a new UUID version. Unsharing uses the same route with `shared: false`.
+Clients must persist and replay the exact prepared payload until confirmed; a version conflict requires an explicit refresh/retry, not overwriting another device's changes. Reusing an ID with a different payload is a conflict. Replaying a successful add after a later removal returns the original receipt without resurrecting the share.
+
+Every wishlist read/write reauthorizes the active incarnation, including receipt replay. Membership withdrawal rotates the incarnation; leave, removal, deletion, and identity deletion revoke the roster first. Their atomic directory writes queue bounded cleanup. Maintenance fences the old incarnation in the identity partition, serialized with writers through the identity head ETag, then removes up to 100 old rows per job per tick and finally removes the job. Only the small fence remains; stale requests cannot recreate retired data. Shared-wishlist writes do not advance the diary change sequence.
+
 ## iOS local persistence
 
 `LocalStore` in `ios/App/Persistence.swift` uses SwiftData for viewing drafts, cached movie metadata, cached feed items, pending writes, and account state. The pending write is saved with the local draft, allowing changes to survive offline periods and app restarts. Prepared mutations retain the exact payload, `mutationId`, and expected version when retried.
 
 The device credential is kept separately in Keychain. The wishlist and recent search IDs are stored in identity-scoped `UserDefaults` entries. Resetting private identity data clears local diary, pending writes, movie/feed caches, wishlist, recent searches, group state, and sync cursor. Demo mode uses an in-memory store and does not use real credentials or the network.
+
+Circle wishlist data is separate from the viewing outbox. `LocalStore` atomically persists a protected JSON snapshot containing the identity/circle/membership scope, paged movie/member cache, caller states and pending share intents. An unprepared offline intent obtains the current server version before preparing its mutation; prepared requests retain the exact payload and mutation ID until confirmed. Conflicts require an explicit retry. Membership changes and withdrawal invalidate shared snapshots and intents without removing the private wishlist. Identity and membership guards prevent stale requests from adopting another scope's results; demo snapshots remain in memory.
 
 ## Android local persistence
 
@@ -89,6 +113,8 @@ The device credential is kept separately in Keychain. The wishlist and recent se
 | `feed` | Cached circle feed pages for the current sharing signature. |
 | `wishlist`, `recent_results` | Wishlist and recently opened search results. |
 | `drafts` | Unsaved editor drafts, restored after the app is killed. |
+
+Schema 2 also persists the circle wishlist in its own scoped state, page cache and outbox, independent of viewing mutations. Explicit share/remove intents commit locally before networking. Prepared payloads and mutation IDs survive relaunch and lost responses; pending state is not confirmation. Membership-incarnation changes invalidate the shared cache and outbox, preserve private saves and guard delayed responses. Native Circle pages consume grouped movie/member results instead of interpreting them as watched activity.
 
 A visit and its outbox entry commit together, so every change works offline. The sync worker sends entries in order, reuses the stored `mutationId` on retries, and applies the server's change feed through the sync cursor. A version conflict, or an edit to a visit deleted elsewhere, keeps both values and appears under **Resolve changes**; nothing is silently overwritten.
 

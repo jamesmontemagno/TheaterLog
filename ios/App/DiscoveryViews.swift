@@ -4,6 +4,7 @@ import TheaterLogCore
 struct FeedView: View {
     @Environment(AppModel.self) private var model
     @State private var setup = false
+    @State private var section = "Watched"
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -14,16 +15,26 @@ struct FeedView: View {
                             Text(group.name).font(.system(.largeTitle, design: .serif).bold())
                             Text("\(group.members.count) people · a shared love of the big screen").foregroundStyle(.secondary)
                         }.padding(.vertical)
-                        if model.feed.isEmpty {
-                            ContentUnavailableView("The first ticket is yours", systemImage: "ticket",
-                                description: Text("Search for a film and log a visit. Shared visits from your circle appear here."))
+                        Picker("Circle content", selection: $section) {
+                            Text("Watched").tag("Watched")
+                            Text("Wishlist").tag("Wishlist")
                         }
-                        ForEach(model.feed) { item in
-                            NavigationLink(value: item.movie) { FeedCard(item: item) }.buttonStyle(.plain)
-                        }
-                        if model.feedCursor != nil {
-                            Button("Load earlier visits") { Task { await model.loadMoreFeed() } }
-                                .buttonStyle(.glass).frame(maxWidth: .infinity)
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("circleSection")
+                        if section == "Wishlist" {
+                            CircleWishlistView()
+                        } else {
+                            if model.feed.isEmpty {
+                                ContentUnavailableView("The first ticket is yours", systemImage: "ticket",
+                                    description: Text("Search for a film and log a visit. Shared visits from your circle appear here."))
+                            }
+                            ForEach(model.feed) { item in
+                                NavigationLink(value: item.movie) { FeedCard(item: item) }.buttonStyle(.plain)
+                            }
+                            if model.feedCursor != nil {
+                                Button("Load earlier visits") { Task { await model.loadMoreFeed() } }
+                                    .buttonStyle(.glass).frame(maxWidth: .infinity)
+                            }
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 18) {
@@ -39,7 +50,11 @@ struct FeedView: View {
                 }.padding(20)
             }
             .background(Color.cinemaBlack).navigationTitle("Your circle").navigationBarTitleDisplayMode(.inline)
-            .refreshable { await model.sync() }
+            .refreshable {
+                if section == "Wishlist" { await model.syncWishlist() }
+                else { await model.sync() }
+            }
+            .task(id: section) { if section == "Wishlist" { await model.syncWishlist() } }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -49,11 +64,171 @@ struct FeedView: View {
                     .accessibilityIdentifier("openSettings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.sync() } }
-                        .disabled(model.isSyncing)
+                    Button("Refresh", systemImage: "arrow.clockwise") {
+                        Task {
+                            if section == "Wishlist" { await model.syncWishlist() }
+                            else { await model.sync() }
+                        }
+                    }
+                    .disabled(model.isSyncing || model.isWishlistSyncing)
                 }
             }
             .sheet(isPresented: $setup) { GroupSetupView() }
+        }
+    }
+}
+
+struct CircleWishlistView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var items: [WishlistItem] { model.sharedWishlist?.items ?? [] }
+    private var pendingMovies: [Int] {
+        var seen = Set(items.map(\.id))
+        return (model.sharedWishlist?.outbox ?? []).compactMap {
+            seen.insert($0.movieId).inserted ? $0.movieId : nil
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Shared one film at a time. Your personal wishlist stays private.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            if !model.isOnline || (model.wishlistError != nil && model.sharedWishlist?.fetchedAt != nil) {
+                Label(model.isOnline ? "Cached wishlist · couldn't refresh" :
+                        (model.sharedWishlist?.fetchedAt == nil ? "Offline · wishlist not loaded" : "Cached wishlist · offline"),
+                      systemImage: model.isOnline ? "clock.arrow.circlepath" : "wifi.slash")
+                    .accessibilityIdentifier("wishlistCachedOffline")
+            }
+            if model.isWishlistSyncing {
+                ProgressView("Updating shared wishlist…").accessibilityIdentifier("wishlistLoading")
+            }
+            if let error = model.wishlistError {
+                Text(error).font(.subheadline).accessibilityIdentifier("wishlistError")
+                Button("Retry loading wishlist") { Task { await model.syncWishlist() } }
+                    .frame(minHeight: 44).accessibilityIdentifier("retryCircleWishlist")
+            }
+            if items.isEmpty && !model.isWishlistSyncing && model.sharedWishlist?.fetchedAt != nil {
+                Text("Nothing shared yet. Your wishlist stays private until you share a movie.")
+                    .font(.title3).accessibilityIdentifier("circleWishlistEmpty")
+            } else if items.isEmpty && !model.isWishlistSyncing && model.wishlistError == nil {
+                Text(model.isOnline ? "Refresh to see your circle's wishlist." : "No cached wishlist. Connect to load your circle.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(items) { item in
+                VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink(value: item.movie) {
+                        let layout = dynamicTypeSize.isAccessibilitySize ?
+                            AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) :
+                            AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                        layout {
+                            MovieArtwork(movie: item.movie)
+                                .frame(width: dynamicTypeSize.isAccessibilitySize ? 120 : 82,
+                                       height: dynamicTypeSize.isAccessibilitySize ? 180 : 123)
+                                .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(item.movie.title).font(.system(.title3, design: .serif).bold())
+                                Text(item.movie.year).foregroundStyle(.secondary)
+                                Text("Shared by \(item.members.map(\.displayName).joined(separator: ", "))")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("circle-wishlist-movie-\(item.id)")
+                    WishlistPendingView(movieId: item.id)
+                }
+                .padding(16).background(.white.opacity(0.04), in: .rect(cornerRadius: 18))
+            }
+            ForEach(pendingMovies, id: \.self) { movieId in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(model.wishlist.first(where: { $0.id == movieId })?.title ??
+                         model.movies[movieId]?.title ?? "Movie #\(movieId)").font(.headline)
+                    WishlistPendingView(movieId: movieId)
+                }
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(0.04), in: .rect(cornerRadius: 18))
+            }
+            if model.sharedWishlist?.nextCursor != nil {
+                Button("Load more wishlist movies") { Task { await model.syncWishlist(loadMore: true) } }
+                    .buttonStyle(.glass).frame(minHeight: 44)
+                    .disabled(model.isWishlistSyncing || !model.isOnline)
+                    .accessibilityIdentifier("loadMoreWishlist")
+            }
+        }
+    }
+}
+
+struct WishlistPendingView: View {
+    @Environment(AppModel.self) private var model
+    let movieId: Int
+    var body: some View {
+        if let intent = model.sharedWishlist?.intent(for: movieId) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(intent.label, systemImage: intent.status == .queued ? "clock" : "exclamationmark.triangle")
+                    .foregroundStyle(Color.cinemaGold)
+                    .accessibilityIdentifier("wishlistStatus-\(movieId)")
+                if let last = model.sharedWishlist?.outbox.last(where: { $0.movieId == movieId }), last.id != intent.id {
+                    Text("\(last.label) next").font(.footnote)
+                }
+                if let error = intent.error { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                if intent.status != .queued {
+                    Button(intent.status == .conflict ? "Retry my choice" : "Retry") {
+                        Task { await model.retryWishlistShare(movieId) }
+                    }
+                    .frame(minHeight: 44).disabled(model.isWishlistSyncing || model.isBusy)
+                    .accessibilityIdentifier("retryWishlist-\(movieId)")
+                }
+            }
+        }
+    }
+}
+
+struct WishlistSharingView: View {
+    @Environment(AppModel.self) private var model
+    let movie: Movie
+    private var state: WishlistState? { model.sharedWishlist?.state(for: movie.id) }
+    private var pending: WishlistIntent? { model.sharedWishlist?.intent(for: movie.id) }
+    private var desiredShared: Bool {
+        model.sharedWishlist?.outbox.last(where: { $0.movieId == movie.id })?.shared ?? state?.shared ?? false
+    }
+    var body: some View {
+        if let group = model.group {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Wishlist sharing").font(.title2.bold())
+                Text("Saving a movie to your personal wishlist never shares it.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if pending != nil {
+                    WishlistPendingView(movieId: movie.id)
+                } else if let state {
+                    Label(state.shared ? "Shared with \(group.name)" : "Private · not shared with \(group.name)",
+                          systemImage: state.shared ? "person.3" : "lock")
+                        .accessibilityIdentifier("wishlistShareState")
+                    if !model.isOnline {
+                        Text("Last confirmed on this device · offline").font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("wishlistShareStateCached")
+                    }
+                } else {
+                    Label(model.isOnline ? "Circle share status not checked yet" : "Circle share status unavailable offline",
+                          systemImage: "questionmark.circle")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Button {
+                    Task { await model.setWishlistShare(movie, shared: !desiredShared) }
+                } label: {
+                    Label(desiredShared ? "Remove from \(group.name)'s wishlist" : "Share with \(group.name)",
+                          systemImage: desiredShared ? "bookmark.slash" : "person.badge.plus")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.glass).disabled(model.isBusy || !model.isAuthenticated)
+                .accessibilityIdentifier("toggleCircleWishlist")
+                Text("Removal takes effect after confirmation. Other devices may keep downloaded copies until they reconnect.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .task(id: model.wishlistScope) { await model.loadWishlistState(movie.id) }
+        } else {
+            Label("Your wishlist is private. Join a circle to share a movie explicitly.", systemImage: "lock")
+                .font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }
@@ -68,6 +243,7 @@ struct SearchView: View {
         let section: BrowseSection
     }
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var loggingMode = false
     @State private var query = ""
     @State private var section: BrowseSection = .upcoming
@@ -77,7 +253,9 @@ struct SearchView: View {
     @State private var page = 1
     @State private var message: String?
     @State private var showingSavedUpcomingFallback = false
-    private let columns = [GridItem(.adaptive(minimum: 140), spacing: 18)]
+    private var columns: [GridItem] {
+        dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 18)]
+    }
     private var displayedMovies: [Movie] {
         if query.trimmed.isEmpty {
             if loggingMode { return model.wishlist }
@@ -121,7 +299,7 @@ struct SearchView: View {
                     }
                     if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
                     if loggingMode && query.trimmed.isEmpty && displayedMovies.isEmpty {
-                        ContentUnavailableView("Nothing on your radar yet", systemImage: "heart",
+                        ContentUnavailableView("Nothing on your radar yet", systemImage: "bookmark",
                             description: Text("Search for a movie, open its details, and tap Wishlist to save it here."))
                     }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
@@ -268,6 +446,7 @@ struct MovieDetailView: View {
                         Text("Movie details")
                             .accessibilityIdentifier("movie-details-disclosure")
                     }
+                    WishlistSharingView(movie: displayed)
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("In \(group.name)").font(.title2.bold())
@@ -300,7 +479,7 @@ struct MovieDetailView: View {
                 Button {
                     model.toggleWishlist(displayed)
                 } label: {
-                    Label(isWishlisted ? "Saved" : "Wishlist", systemImage: isWishlisted ? "heart.fill" : "heart")
+                    Label(isWishlisted ? "Saved" : "Wishlist", systemImage: isWishlisted ? "bookmark.fill" : "bookmark")
                 }
                 .accessibilityLabel(isWishlisted ? "Remove from wishlist" : "Save to wishlist")
                 .accessibilityIdentifier("toggleWishlist")

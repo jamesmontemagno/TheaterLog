@@ -29,10 +29,10 @@ struct SettingsView: View {
         }
         var explanation: String {
             switch self {
-            case .leave: "Your diary stays private. Your circle shares are removed. Previously downloaded copies may remain on other devices until they reconnect."
-            case .deleteGroup: "Permanently delete the circle and its feed for everyone. Members keep their private diaries."
-            case .withdraw: "Remove all your current shares. Pending shares are blocked until you choose whether to keep them private. Future new visits can still be shared."
-            case .identity: "Permanently delete your server identity and diary, then erase this device’s private cache and pending work. This cannot be undone. Owners must transfer ownership or delete their circle first."
+            case .leave: "Your diary and personal wishlist stay private. Your circle shares are removed. Previously downloaded copies may remain on other devices until they reconnect."
+            case .deleteGroup: "Permanently delete the circle, its feed, and its shared wishlist for everyone. Members keep their private diaries and personal wishlists."
+            case .withdraw: "Remove all your current visit and wishlist shares. Pending wishlist shares are discarded; pending visit shares need your decision. Your personal wishlist stays private. Future movies and visits can still be shared explicitly."
+            case .identity: "Permanently delete your server identity and diary, then erase this identity’s private cache, personal wishlist, and pending work. This cannot be undone. Owners must transfer ownership or delete their circle first."
             case .remove: "This person loses circle access and their shares are removed. Their private diary is not deleted."
             }
         }
@@ -112,7 +112,7 @@ struct SettingsView: View {
                         Text("Your credential is stored only in this device’s Keychain. The app never stores your recovery code; save it in a password manager when it is shown.")
                         Text("Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.")
                         Text("Sync runs while the app is active and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.")
-                        Text("Recovery replaces all private local data, including unsynced entries. A revoked credential does not erase your unsynced diary: export it before recovering.")
+                        Text("Recovery replaces local diary data, including unsynced entries. Personal wishlists stay private and are kept separately for each identity on this device. A revoked credential does not erase your unsynced diary: export it before recovering.")
                     }
                 }.font(.footnote).foregroundStyle(.secondary)
                 Section { TMDBAttribution() }.listRowBackground(Color.clear)

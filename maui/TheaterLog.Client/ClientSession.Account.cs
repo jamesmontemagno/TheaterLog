@@ -57,10 +57,11 @@ public sealed partial class ClientSession
         await AdoptAsync(identityId, null);
     });
 
-    /// <summary>Stops sharing every visit with the circle. The visits stay in the private diary.</summary>
+    /// <summary>Withdraws visit and wishlist shares. The private diary and personal wishlist stay on this device.</summary>
     public Task WithdrawSharesAsync(CancellationToken cancellation = default) => AdministerAsync(async identityId =>
     {
         var group = RequireGroup();
+        await store.ClearSharedWishlistAsync(identityId);
         await api.DeleteAsync(GroupPath(group, "shares"), cancellation);
         var me = await api.GetAsync("me", ClientJson.Default.Me, cancellation);
         if (me.IdentityId != identityId)

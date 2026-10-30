@@ -147,6 +147,7 @@ public sealed record SessionState
     public IReadOnlyList<FeedItem> Feed { get; init; } = [];
     public bool FeedHasMore { get; init; }
     public IReadOnlyList<int> Wishlist { get; init; } = [];
+    public SharedWishlistData SharedWishlist { get; init; } = new();
     public IReadOnlyList<int> RecentResults { get; init; } = [];
     public IReadOnlyList<OrphanedDiary> OrphanedDiaries { get; init; } = [];
     public SyncStatus Sync { get; init; } = SyncStatus.Initial;
@@ -189,4 +190,9 @@ public sealed record SessionState
 [JsonSerializable(typeof(EmptyRequest))]
 [JsonSerializable(typeof(EditorDraft))]
 [JsonSerializable(typeof(DiaryExport))]
+[JsonSerializable(typeof(WishlistState))]
+[JsonSerializable(typeof(WishlistItem))]
+[JsonSerializable(typeof(PutWishlist))]
+[JsonSerializable(typeof(Page<WishlistItem>), TypeInfoPropertyName = "WishlistPage")]
+[JsonSerializable(typeof(SharedWishlistData))]
 public partial class ClientJson : JsonSerializerContext;

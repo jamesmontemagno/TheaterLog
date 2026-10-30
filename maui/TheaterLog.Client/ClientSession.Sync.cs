@@ -111,6 +111,8 @@ public sealed partial class ClientSession
                     pendingDeletionId = null;
                 }
                 await store.AdoptGroupAsync(identityId, me.Group);
+                if (me.Group is not null)
+                    await DrainWishlistAsync(identityId, me.Group, epoch, cancellation);
                 Interlocked.Exchange(ref lastPullGeneration, -1);
                 await PullAsync(identityId, epoch, cancellation);
                 Interlocked.Exchange(ref lastPullGeneration, epoch);
@@ -123,6 +125,7 @@ public sealed partial class ClientSession
                     try
                     {
                         await RefreshFeedCoreAsync(identityId, me.Group, epoch, cancellation);
+                        await RefreshWishlistCoreAsync(identityId, me.Group, epoch, false, cancellation);
                         sync = sync with { FeedError = null };
                     }
                     catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)

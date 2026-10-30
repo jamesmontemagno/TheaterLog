@@ -113,4 +113,23 @@ struct DemoModeTests {
             #expect(error.code == "demo_mode")
         }
     }
+
+    @Test func explicitWishlistSharingDoesNotPublishPersonalSavesOrEraseOtherMembers() async throws {
+        let model = try AppModel.demo()
+        await model.start()
+        let movie = DemoCatalog.movies[1]
+        model.toggleWishlist(movie)
+        #expect(model.wishlist == [movie])
+        #expect(model.sharedWishlist?.items.first(where: { $0.id == movie.id })?.members.count == 2)
+        await model.setWishlistShare(movie, shared: false)
+        let remaining = try #require(model.sharedWishlist?.items.first(where: { $0.id == movie.id }))
+        #expect(remaining.members.map(\.displayName) == ["Sam"])
+        #expect(model.sharedWishlist?.state(for: movie.id)?.shared == false)
+        #expect(model.wishlist == [movie])
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        await model.setWishlistShare(movie, shared: true)
+        #expect(model.sharedWishlist?.items.filter { $0.id == movie.id }.count == 1)
+        #expect(model.sharedWishlist?.items.first(where: { $0.id == movie.id })?.members.count == 2)
+        #expect(model.errorMessage == nil)
+    }
 }

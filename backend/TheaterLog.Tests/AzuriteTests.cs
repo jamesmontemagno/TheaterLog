@@ -32,6 +32,17 @@ public sealed class AzuriteTests
             var feed = await f.Groups.Feed(user.IdentityId, group.Id, null, 1);
             Assert.NotNull(feed.NextCursor);
             Assert.Single((await f.Groups.Feed(user.IdentityId, group.Id, feed.NextCursor, 1)).Items);
+            var wishlist = new WishlistService(store, f.Directory, new FakeMovies());
+            var share = new PutWishlist(group.MembershipId, true, null, Security.Id());
+            var wishlistRetries = await Task.WhenAll(
+                wishlist.Put(user.IdentityId, group.Id, 42, share),
+                wishlist.Put(user.IdentityId, group.Id, 42, share));
+            Assert.Equal(wishlistRetries[0], wishlistRetries[1]);
+            await wishlist.Put(user.IdentityId, group.Id, 43, share with { MutationId = Security.Id() });
+            var wishlistPage = await wishlist.Page(user.IdentityId, group.Id, group.MembershipId, null, 1);
+            Assert.Single(wishlistPage.Items);
+            Assert.NotNull(wishlistPage.NextCursor);
+            Assert.Equal(43, Assert.Single((await wishlist.Page(user.IdentityId, group.Id, group.MembershipId, wishlistPage.NextCursor, 1)).Items).Movie.Id);
             var staleHead = await store.Get(user.IdentityId, "h");
             var updated = await f.Diary.Put(user.IdentityId, first.Id, f.Input(group, 10, first.Version));
             var stats = await f.Groups.Stats(user.IdentityId, group.Id, 42);

@@ -10,6 +10,90 @@ import XCTest
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<12 {
+            if element.isHittable { return }
+            app.swipeUp()
+        }
+    }
+
+    func testCircleWishlistPrivateSaveExplicitShareAndRemove() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        let sections = app.segmentedControls["circleSection"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 10))
+        sections.buttons["Wishlist"].tap()
+        let arrival = app.buttons["circle-wishlist-movie-329865"]
+        XCTAssertTrue(arrival.waitForExistence(timeout: 5))
+        XCTAssertTrue(arrival.label.contains("Sam"))
+        XCTAssertTrue(arrival.label.contains("Priya"))
+        XCTAssertTrue(arrival.label.contains("Jordan"))
+        arrival.tap()
+        app.buttons["toggleWishlist"].tap()
+        XCTAssertEqual(app.buttons["toggleWishlist"].label, "Remove from wishlist")
+        let state = app.descendants(matching: .any)["wishlistShareState"]
+        reveal(state, in: app)
+        XCTAssertTrue(state.label.contains("Private"))
+        let share = app.buttons["toggleCircleWishlist"]
+        reveal(share, in: app)
+        XCTAssertTrue(share.label.contains("Movie Night Crew"))
+        share.tap()
+        let shared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Shared with Movie Night Crew"),
+                                               object: state)
+        XCTAssertEqual(XCTWaiter.wait(for: [shared], timeout: 5), .completed)
+        share.tap()
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Private"), object: state)
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 5), .completed)
+        XCTAssertEqual(app.buttons["toggleWishlist"].label, "Remove from wishlist")
+    }
+
+    func testCircleWishlistExactEmptyCopy() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-ui-testing-wishlist-empty"]
+        app.launch()
+        let sections = app.segmentedControls["circleSection"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 10))
+        sections.buttons["Wishlist"].tap()
+        XCTAssertEqual(app.staticTexts["circleWishlistEmpty"].label,
+                       "Nothing shared yet. Your wishlist stays private until you share a movie.")
+        sections.buttons["Watched"].tap()
+        XCTAssertFalse(app.staticTexts["circleWishlistEmpty"].exists)
+    }
+
+    func testWishlistCachedOfflineAndPendingRemainExplicitAtLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-ui-testing-wishlist-pending",
+                               "-ui-testing-wishlist-offline", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let sections = app.segmentedControls["circleSection"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 10))
+        sections.buttons["Wishlist"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["wishlistCachedOffline"].label.contains("Cached"))
+        let status = app.descendants(matching: .any)["wishlistStatus-329865"]
+        reveal(status, in: app)
+        XCTAssertEqual(status.label, "Waiting to share")
+        let movie = app.buttons["circle-wishlist-movie-329865"]
+        XCTAssertTrue(movie.label.contains("Jordan"))
+        XCTAssertGreaterThanOrEqual(movie.frame.height, 44)
+    }
+
+    func testFailedWishlistActionHasAccessibleRetry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-ui-testing-wishlist-failed"]
+        app.launch()
+        let sections = app.segmentedControls["circleSection"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 10))
+        sections.buttons["Wishlist"].tap()
+        let retry = app.buttons["retryWishlist-329865"]
+        reveal(retry, in: app)
+        XCTAssertTrue(retry.exists)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 5))
+    }
+
     func testOnboardingAndRecoveryConsent() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"]
@@ -82,6 +166,7 @@ import XCTest
         XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["expand-review-demo-alex-arrival-rewatch"].exists)
         XCTAssertEqual(expandButton.label, "Read full review")
+        reveal(expandButton, in: app)
         expandButton.tap()
         XCTAssertEqual(expandButton.label, "Show less")
         expandButton.tap()

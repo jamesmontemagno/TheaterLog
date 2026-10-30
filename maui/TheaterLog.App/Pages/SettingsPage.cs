@@ -86,7 +86,7 @@ public sealed class SettingsPage : AppPage
         }
         rows.Add(Enabled(Ui.ActionItem("Withdraw all my shares", null, Icons.VisibilityOff, async (_, _) => await Destructive(
             "Withdraw all my shares",
-            "Remove all your current shares. Pending shares are blocked until you choose whether to keep them private. Future new visits can still be shared.",
+            "Remove all your current visit and wishlist shares. Pending wishlist actions are cleared; your private wishlist stays on this device. Pending visit shares are blocked until you choose whether to keep them private. Other devices may keep downloaded copies until reconnecting.",
             () => Session.WithdrawSharesAsync(), "Your shares were withdrawn"), destructive: true), admin));
         if (!state.IsOwner)
         {

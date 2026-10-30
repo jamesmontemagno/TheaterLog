@@ -30,6 +30,9 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private MovieStats? stats;
     private string? statsMessage;
     private bool detailsOpen;
+    private readonly VerticalStackLayout wishlistSharing = new() { Spacing = 8 };
+    private string? wishlistKey;
+    private string? wishlistStateError;
 
     public MovieDetailPage(SessionHost host) : base(host, "Movie", showStatus: false)
     {
@@ -67,7 +70,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         {
             Spacing = 20,
             Padding = new Thickness(Theme.PagePadding, 0, Theme.PagePadding, 32),
-            Children = { heading, log, overview, seen, details, circle, Ui.Attribution() }
+            Children = { heading, log, wishlistSharing, overview, seen, details, circle, Ui.Attribution() }
         };
         var scroll = new ScrollView
         {
@@ -76,7 +79,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         };
 
         var back = Ui.IconButton(Icons.ArrowBack, "Back", async (_, _) => await Nav.Back(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
-        wishlist = Ui.IconButton(Icons.Favorite, "Save to wishlist", async (_, _) => await ToggleWishlist(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
+        wishlist = Ui.IconButton(Icons.AddCircle, "Save to private wishlist", async (_, _) => await ToggleWishlist(), Palette.OnSurface, background: Palette.Canvas.WithAlpha(0.6f));
         wishlist.AutomationId = "ToggleWishlist";
         barTitle.LineBreakMode = LineBreakMode.TailTruncation;
         barTitle.VerticalOptions = LayoutOptions.Center;
@@ -128,6 +131,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
 
     protected override void OnAppearing()
     {
+        wishlistKey = null;
         base.OnAppearing();
         _ = LoadDetails();
     }
@@ -149,10 +153,11 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         }
         log.IsEnabled = state.CanEdit;
         var saved = state.Wishlist.Contains(movie.Id);
-        wishlist.Source = Icons.Source(Icons.Favorite, saved ? Palette.Gold : Palette.OnSurface, 24, saved);
-        SemanticProperties.SetDescription(wishlist, saved ? "Remove from wishlist" : "Save to wishlist");
+        wishlist.Source = Icons.Source(saved ? Icons.CheckCircle : Icons.AddCircle, saved ? Palette.Gold : Palette.OnSurface, 24, saved);
+        SemanticProperties.SetDescription(wishlist, saved ? "Remove from private wishlist" : "Save to private wishlist");
         ToolTipProperties.SetText(wishlist, saved ? "Saved" : "Wishlist");
         wishlist.IsEnabled = state.CanEdit;
+        RenderWishlistSharing(state);
 
         var visits = state.Diary.Count(e => e.Value.MovieId == movie.Id && !e.Value.Deleted);
         seen.IsVisible = visits > 0;
@@ -289,6 +294,51 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         var saved = State.Wishlist.Contains(movie.Id);
         if (await Run(() => Session.ToggleWishlistAsync(movie)))
             Toast(saved ? "Removed from your wishlist" : "Saved to your wishlist");
+    }
+
+    private void RenderWishlistSharing(SessionState state)
+    {
+        wishlistSharing.Clear();
+        var known = state.SharedWishlist.Own.ContainsKey(movie.Id) || state.SharedWishlist.Pending.Any(p => p.MovieId == movie.Id);
+        wishlistSharing.Add(Ui.Secondary(state.Group is not null && !known
+            ? wishlistStateError ?? (state.Sync.IsOnline ? "Checking circle sharing…" : "Private on this device · Connect to check circle sharing")
+            : state.SharedWishlist.Status(movie.Id), TextRole.BodyMedium));
+        if (state.Group is not { } group || !state.CanEdit) return;
+        var key = $"{state.IdentityId}|{group.Id}|{group.MembershipId}|{movie.Id}";
+        if (wishlistKey != key)
+        {
+            wishlistKey = key;
+            wishlistStateError = null;
+            _ = LoadWishlistSharing(key, movie.Id);
+        }
+        var shared = state.SharedWishlist.Desired(movie.Id);
+        var share = Ui.Button(shared ? $"Remove from {group.Name}'s wishlist" : $"Share wishlist movie with {group.Name}",
+            ButtonKind.Tonal, shared ? Icons.LinkOff : Icons.Share,
+            async (_, _) => await Run(() => Session.ShareWishlistAsync(movie, !shared)));
+        share.AutomationId = "ToggleCircleWishlist";
+        share.LineBreakMode = LineBreakMode.WordWrap;
+        wishlistSharing.Add(share);
+        if (state.SharedWishlist.Pending.Any(p => p.MovieId == movie.Id && p.Error is not null))
+        {
+            var error = state.SharedWishlist.Pending.First(p => p.MovieId == movie.Id && p.Error is not null).Error;
+            wishlistSharing.Add(Ui.Text(error, TextRole.BodyMedium, Palette.Error));
+            var retry = Ui.Button("Retry wishlist action", ButtonKind.Tonal, Icons.Refresh,
+                async (_, _) => await Run(() => Session.RetryWishlistAsync(movie.Id)));
+            retry.AutomationId = "RetryWishlistAction";
+            wishlistSharing.Add(retry);
+        }
+        wishlistSharing.Add(Ui.Secondary("Your personal wishlist stays private. Removing a share takes effect after confirmation; other devices may keep downloaded copies until reconnecting.", TextRole.BodySmall));
+    }
+
+    private async Task LoadWishlistSharing(string key, int movieId)
+    {
+        try { await Session.LoadWishlistStateAsync(movieId); }
+        catch (Exception error)
+        {
+            if (wishlistKey != key) return;
+            wishlistStateError = ClientSession.Describe(error);
+            RenderWishlistSharing(State);
+        }
     }
 
     private void SetDetails(bool open)

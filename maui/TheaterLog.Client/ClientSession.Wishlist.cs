@@ -1,0 +1,246 @@
+using System.Net;
+
+namespace TheaterLog.Client;
+
+public sealed partial class ClientSession
+{
+    private bool wishlistLoading;
+    private string? wishlistError;
+    public bool WishlistLoading => wishlistLoading;
+    public string? WishlistError => wishlistError;
+
+    public async Task ShareWishlistAsync(Movie movie, bool shared)
+    {
+        var id = RequireActive();
+        var group = RequireGroup();
+        if (movie.Id <= 0) throw new ArgumentException("Choose a valid movie.");
+        await store.CacheMoviesAsync(id, [movie]);
+        await store.ChangeSharedWishlistAsync(id, group, data =>
+        {
+            if (data.Pending.Any(p => p.MovieId == movie.Id && p.Conflict))
+                throw new InvalidOperationException("This share changed elsewhere. Retry the failed action first.");
+            data.Pending.Add(new WishlistIntent(movie.Id, shared, Guid.NewGuid().ToString()));
+            return data;
+        });
+        await PublishAsync();
+        RequestSync();
+    }
+
+    public async Task RetryWishlistAsync(int movieId)
+    {
+        await operation.WaitAsync();
+        try
+        {
+            var id = RequireActive();
+            var group = RequireGroup();
+            await store.ChangeSharedWishlistAsync(id, group, data =>
+            {
+                // A definitive version conflict requires an explicit new intent. Lost responses keep the exact payload.
+                data.Pending.ReplaceAll(p => p.MovieId != movieId ? p : p.Conflict
+                    ? p with { MutationId = Guid.NewGuid().ToString(), Prepared = null, Conflict = false, Error = null }
+                    : p with { Error = null });
+                return data;
+            });
+        }
+        finally { operation.Release(); }
+        await SyncAsync();
+    }
+
+    public async Task RefreshWishlistAsync(bool more = false, CancellationToken cancellation = default)
+    {
+        await operation.WaitAsync(cancellation);
+        try
+        {
+            wishlistLoading = true;
+            wishlistError = null;
+            await PublishSafelyAsync();
+            var id = RequireActive();
+            var epoch = Interlocked.Read(ref generation);
+            var group = await RefreshWishlistMembershipAsync(id, epoch, cancellation);
+            if (group is not null) await RefreshWishlistCoreAsync(id, group, epoch, more, cancellation);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            wishlistError = Describe(error);
+            if (error is HttpRequestException) sync = sync with { IsOnline = false };
+            if (error is ApiException { Status: HttpStatusCode.Unauthorized }) await RevokeAsync();
+            throw;
+        }
+        finally { wishlistLoading = false; operation.Release(); await PublishSafelyAsync(); }
+    }
+
+    public async Task LoadWishlistStateAsync(int movieId, CancellationToken cancellation = default)
+    {
+        await operation.WaitAsync(cancellation);
+        try
+        {
+            var id = RequireActive();
+            var epoch = Interlocked.Read(ref generation);
+            var group = await RefreshWishlistMembershipAsync(id, epoch, cancellation);
+            if (group is null) return;
+            var own = await api.GetAsync(WishlistPath(group, movieId), ClientJson.Default.WishlistState, cancellation);
+            Guard(epoch);
+            ValidateWishlistState(own, group, movieId);
+            await store.ChangeSharedWishlistAsync(id, group, data => { data.Own[movieId] = own; return data; });
+        }
+        catch (ApiException error) when (error.Status == HttpStatusCode.Unauthorized)
+        {
+            await RevokeAsync();
+            throw;
+        }
+        catch (ApiException error) when (error.Status is HttpStatusCode.Forbidden or HttpStatusCode.Conflict)
+        {
+            await RefreshWishlistMembershipAsync(RequireActive(), Interlocked.Read(ref generation), cancellation);
+            throw;
+        }
+        finally { operation.Release(); await PublishSafelyAsync(); }
+    }
+
+    private async Task<Group?> RefreshWishlistMembershipAsync(string id, long epoch, CancellationToken cancellation)
+    {
+        var me = await api.GetAsync("me", ClientJson.Default.Me, cancellation);
+        Guard(epoch);
+        if (me.IdentityId != id) throw new ApiException(HttpStatusCode.Unauthorized, "identity_changed", "Recover your diary to continue.");
+        await store.AdoptGroupAsync(id, me.Group);
+        return me.Group;
+    }
+
+    private async Task DrainWishlistAsync(string id, Group group, long epoch, CancellationToken cancellation)
+    {
+        var blocked = new HashSet<int>();
+        foreach (var intent in (await store.SharedWishlistAsync(id)).Pending)
+        {
+            if (blocked.Contains(intent.MovieId)) continue;
+            if (intent.Conflict) { blocked.Add(intent.MovieId); continue; }
+            var current = intent;
+            try
+            {
+                var data = await store.SharedWishlistAsync(id);
+                if (current.Prepared is null)
+                {
+                    if (!data.Own.TryGetValue(current.MovieId, out var own))
+                    {
+                        own = await api.GetAsync(WishlistPath(group, current.MovieId), ClientJson.Default.WishlistState, cancellation);
+                        Guard(epoch);
+                        ValidateWishlistState(own, group, current.MovieId);
+                    }
+                    current = current with { Prepared = new PutWishlist(group.MembershipId, current.Shared, own.Version, current.MutationId) };
+                    await store.ChangeSharedWishlistAsync(id, group, value =>
+                    {
+                        value.Own[current.MovieId] = own;
+                        value.Pending.ReplaceAll(p => p.MutationId == current.MutationId ? current : p);
+                        return value;
+                    });
+                }
+                var result = await api.PutAsync(WishlistPath(group, current.MovieId).Split('?')[0], current.Prepared,
+                    ClientJson.Default.PutWishlist, ClientJson.Default.WishlistState, cancellation);
+                Guard(epoch);
+                ValidateWishlistState(result, group, current.MovieId);
+                await store.ChangeSharedWishlistAsync(id, group, value =>
+                {
+                    value.Own[current.MovieId] = result;
+                    value.Pending.RemoveAll(p => p.MutationId == current.MutationId);
+                    if (!result.Shared)
+                        value = value with
+                        {
+                            Items = value.Items.Select(item => item.Movie.Id != current.MovieId ? item :
+                                    item with { Members = item.Members.Where(member => member.IdentityId != id).ToList() })
+                                .Where(item => item.Members.Count > 0).ToList()
+                        };
+                    return value;
+                });
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                if (error is ApiException { Status: HttpStatusCode.Unauthorized }) throw;
+                var conflict = error is ApiException { Status: HttpStatusCode.Conflict or HttpStatusCode.Forbidden };
+                if (conflict)
+                {
+                    await store.ChangeSharedWishlistAsync(id, group, value =>
+                    {
+                        value.Own.Remove(current.MovieId);
+                        value.Pending.ReplaceAll(p => p.MutationId == current.MutationId
+                            ? p with { Error = "Couldn't confirm this action. Reconnect and retry.", Conflict = true } : p);
+                        return value;
+                    });
+                    var refreshed = await RefreshWishlistMembershipAsync(id, epoch, cancellation);
+                    if (refreshed?.Id != group.Id || refreshed.MembershipId != group.MembershipId) return;
+                    try
+                    {
+                        var own = await api.GetAsync(WishlistPath(group, current.MovieId), ClientJson.Default.WishlistState, cancellation);
+                        Guard(epoch);
+                        ValidateWishlistState(own, group, current.MovieId);
+                        await store.ChangeSharedWishlistAsync(id, group, value => { value.Own[current.MovieId] = own; return value; });
+                    }
+                    catch (Exception refreshError) when (refreshError is not OperationCanceledException &&
+                        refreshError is not ApiException { Status: HttpStatusCode.Unauthorized })
+                    {
+                        // The definitive rejection remains failed even if its follow-up read is unavailable.
+                        await store.ChangeSharedWishlistAsync(id, group, value => { value.Own.Remove(current.MovieId); return value; });
+                    }
+                }
+                Guard(epoch);
+                await store.ChangeSharedWishlistAsync(id, group, value =>
+                {
+                    value.Pending.ReplaceAll(p => p.MutationId == current.MutationId
+                        ? p with { Error = conflict ? "Changed on another device. Retry to use the current version." : Describe(error), Conflict = conflict } : p);
+                    return value;
+                });
+                blocked.Add(current.MovieId);
+                if (ApiClient.IsTransient(error)) return;
+            }
+        }
+    }
+
+    private async Task RefreshWishlistCoreAsync(string id, Group group, long epoch, bool more, CancellationToken cancellation)
+    {
+        wishlistLoading = true;
+        wishlistError = null;
+        await PublishSafelyAsync();
+        try
+        {
+            var data = await store.SharedWishlistAsync(id);
+            if (more && data.Cursor is null) return;
+            var path = WishlistPath(group) + "&limit=30";
+            if (more) path += "&cursor=" + Uri.EscapeDataString(data.Cursor!);
+            var page = await api.GetAsync(path, ClientJson.Default.WishlistPage, cancellation);
+            Guard(epoch);
+            await store.ChangeSharedWishlistAsync(id, group, value => value with
+            {
+                Items = (more ? value.Items.Concat(page.Items) : page.Items)
+                    .GroupBy(i => i.Movie.Id).OrderBy(g => g.Key)
+                    .Select(g => new WishlistItem(g.Last().Movie, g.SelectMany(i => i.Members)
+                        .DistinctBy(m => m.IdentityId).ToList())).ToList(),
+                Cursor = page.NextCursor, Loaded = true
+            }, requireCurrentRoster: true);
+            sync = sync with { IsOnline = true };
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            wishlistError = Describe(error);
+            if (error is HttpRequestException) sync = sync with { IsOnline = false };
+            if (error is ApiException { Status: HttpStatusCode.Unauthorized }) { await RevokeAsync(); throw; }
+            if (error is ApiException { Status: HttpStatusCode.Conflict or HttpStatusCode.Forbidden })
+                await RefreshWishlistMembershipAsync(id, epoch, cancellation);
+        }
+        finally { wishlistLoading = false; }
+    }
+
+    private static string WishlistPath(Group group, int? movieId = null) =>
+        GroupPath(group, "wishlist") + (movieId is null ? "" : "/" + movieId.Value) +
+        "?membershipId=" + Uri.EscapeDataString(group.MembershipId);
+
+    private static void ValidateWishlistState(WishlistState value, Group group, int movieId)
+    {
+        if (value.MembershipId != group.MembershipId || value.MovieId != movieId)
+            throw new InvalidOperationException("The server returned a different wishlist membership or movie.");
+    }
+}
+
+internal static class WishlistListExtensions
+{
+    public static void ReplaceAll<T>(this List<T> list, Func<T, T> replace)
+    {
+        for (var i = 0; i < list.Count; i++) list[i] = replace(list[i]);
+    }
+}

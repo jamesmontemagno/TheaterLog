@@ -71,10 +71,12 @@ struct RootView: View {
                     } else if !model.isAuthenticated {
                         StatusStrip(text: "Credential revoked · diary kept on this device", icon: "lock.trianglebadge.exclamationmark")
                     } else if !model.isOnline {
-                        StatusStrip(text: "Offline · saved visits will sync when connected", icon: "wifi.slash")
-                    } else if !model.pending.isEmpty {
-                        StatusStrip(text: "\(model.pending.count) changes \(model.isSyncing ? "syncing" : "saved on device")",
-                                    icon: model.isSyncing ? "arrow.triangle.2.circlepath" : "externaldrive")
+                        StatusStrip(text: "Offline · saved changes will sync when connected", icon: "wifi.slash")
+                    } else if !model.pending.isEmpty || model.sharedWishlist?.outbox.isEmpty == false {
+                        let count = model.pending.count + (model.sharedWishlist?.outbox.count ?? 0)
+                        let syncing = model.isSyncing || model.isWishlistSyncing
+                        StatusStrip(text: "\(count) changes \(syncing ? "syncing" : "saved on device")",
+                                    icon: syncing ? "arrow.triangle.2.circlepath" : "externaldrive")
                     }
                 }
             } else { WelcomeView() }

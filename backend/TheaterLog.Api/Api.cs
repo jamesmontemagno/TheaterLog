@@ -5,7 +5,7 @@ using Microsoft.Azure.Functions.Worker.Http;
 
 namespace TheaterLog;
 
-public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, IAppEvents? events = null)
+public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null)
 {
     [Function("TheaterLog")]
     public async Task<HttpResponseData> Run(
@@ -98,6 +98,18 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         }
         if (method == "DELETE" && path is ["groups", var group, "members", var member])
         { await directory.Leave(user.Id, group, member); return null; }
+        if (path is ["groups", var wishlistGroup, "wishlist"])
+        {
+            await throttle.Check("movies", user.Id, 60);
+            if (method == "GET") return await wishlist.Page(user.Id,
+                wishlistGroup, request.Query["membershipId"] ?? "", request.Query["cursor"], Number(request.Query["limit"], 30));
+        }
+        if (path is ["groups", var shareGroup, "wishlist", var wishlistMovie])
+        {
+            await throttle.Check("movies", user.Id, 60);
+            if (method == "GET") return await wishlist.Get(user.Id, shareGroup, Number(wishlistMovie), request.Query["membershipId"] ?? "");
+            if (method == "PUT") return await wishlist.Put(user.Id, shareGroup, Number(wishlistMovie), await Body<PutWishlist>(request));
+        }
         if (method == "GET" && path is ["groups", var statsGroup, "movies", var movie, "stats"])
         {
             await throttle.Check("movies", user.Id, 60);

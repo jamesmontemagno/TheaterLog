@@ -288,11 +288,31 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         circle.Add(Members("Not seen yet", Icons.VisibilityOff, stats.NotSeen));
         foreach (var review in stats.Reviews)
         {
-            var card = new FeedCard(expandable: true);
+            var card = new FeedCard(expandable: true, () => State.IdentityId, ReactToReview);
             card.Show(review);
             circle.Add(card);
         }
     }
+
+    /// <summary>Reactions on circle reviews update in place, then settle to the server's list or revert on failure.</summary>
+    private async Task ReactToReview(FeedItem review, string kind)
+    {
+        if (stats is null || State.IdentityId is not { } me) return;
+        var name = State.Group?.Members.FirstOrDefault(m => m.IdentityId == me)?.DisplayName ?? "You";
+        var original = stats;
+        var optimistic = WithReactions(original, review.Id,
+            ReactionPresentation.Apply(review.Reactions, me, name, ReactionPresentation.Toggle(review.Reactions, me, kind)));
+        stats = optimistic;
+        RenderCircle(State);
+        IReadOnlyList<FeedReaction>? settled = null;
+        await Run(async () => settled = await Session.ReactAsync(review, kind));
+        if (!ReferenceEquals(stats, optimistic)) return;
+        stats = settled is null ? original : WithReactions(optimistic, review.Id, settled);
+        RenderCircle(State);
+    }
+
+    private static MovieStats WithReactions(MovieStats value, string reviewId, IReadOnlyList<FeedReaction> reactions) =>
+        value with { Reviews = value.Reviews.Select(r => r.Id == reviewId ? r with { Reactions = reactions } : r).ToList() };
 
     private async Task ToggleWishlist()
     {

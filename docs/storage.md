@@ -59,6 +59,7 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Identity UUID | `w_<groupId>_<membershipId>_m_<mutationId>` | Exact wishlist mutation fingerprint and original result for safe lost-response retries. |
 | Identity UUID | `wf_<groupId>_<membershipId>` | Small permanent retirement fence blocking late writes during bounded cleanup. |
 | `directory` | `wc_<identityId>_<membershipId>` | Retired wishlist-incarnation cleanup job, committed with membership revocation. |
+| Identity UUID | `k_<viewingId>_<reactorIdentityId>` | A circle member's emoji reaction to this identity's shared viewing (one per reactor), with the reactor's and owner's membership incarnations. Lives in the **owner's** partition. |
 | `movies` | `movie_<id>`, `upcoming_us_<page>`, `search_<hash>` | TMDB response cache entries with expiration times. Oversized responses are not cached. |
 | `throttle` | `<category>_<keyHash>` | Rate-limit counter and time window. |
 | `maintenance` | `movieCache` | Cursor checkpoint for the bounded movie-cache expiration sweep. |
@@ -89,6 +90,10 @@ and returns that state with a new UUID version. Unsharing uses the same route wi
 Clients must persist and replay the exact prepared payload until confirmed; a version conflict requires an explicit refresh/retry, not overwriting another device's changes. Reusing an ID with a different payload is a conflict. Replaying a successful add after a later removal returns the original receipt without resurrecting the share.
 
 Every wishlist read/write reauthorizes the active incarnation, including receipt replay. Membership withdrawal rotates the incarnation; leave, removal, deletion, and identity deletion revoke the roster first. Their atomic directory writes queue bounded cleanup. Maintenance fences the old incarnation in the identity partition, serialized with writers through the identity head ETag, then removes up to 100 old rows per job per tick and finally removes the job. Only the small fence remains; stale requests cannot recreate retired data. Shared-wishlist writes do not advance the diary change sequence.
+
+## Viewing reactions
+
+Emoji reactions (`k_` rows) are written by another member into the log owner's partition, in one transaction with a conditional, unchanged rewrite of the owner's `v_<viewingId>` row. That ETag guard makes a reaction fail if it races an edit, unshare, deletion, or identity purge, and reactions never touch the owner's `h` sequence or sync history. A reaction is returned only while the reactor's membership incarnation is live and its recorded owner incarnation and group match the viewing's current share; display names come from the live roster. A viewing mutation that deletes the log or changes its share target removes its `k_` rows in the same transaction, and viewing-deletion jobs sweep any remainder.
 
 ## iOS local persistence
 

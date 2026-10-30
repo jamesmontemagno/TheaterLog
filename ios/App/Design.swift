@@ -116,6 +116,8 @@ private struct ReviewTextHeightsPreferenceKey: PreferenceKey {
 struct FeedCard: View {
     let item: FeedItem
     var allowsReviewExpansion = false
+    /// When false the caller supplies the card background, so reactions can sit outside a navigation link.
+    var framed = true
     @State private var isReviewExpanded = false
     @State private var reviewHeights: [ReviewMeasurementKey: CGFloat] = [:]
     private var reviewIsTruncated: Bool {
@@ -184,8 +186,108 @@ struct FeedCard: View {
         }
         .onPreferenceChange(ReviewTextHeightsPreferenceKey.self) { reviewHeights = $0 }
         .padding(16)
-        .background(.white.opacity(0.045), in: .rect(cornerRadius: 22))
+        .background(.white.opacity(framed ? 0.045 : 0), in: .rect(cornerRadius: 22))
         .foregroundStyle(.primary)
+    }
+}
+
+/// A shared visit with the circle's emoji reactions beneath it. Reactions stay outside any navigation link.
+struct CircleFeedCard<Header: View>: View {
+    let item: FeedItem
+    var onReactionsChange: (([FeedReaction]) -> Void)? = nil
+    @ViewBuilder var header: () -> Header
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header()
+            ReactionBar(item: item, onChange: onReactionsChange)
+        }
+        .background(.white.opacity(0.045), in: .rect(cornerRadius: 22))
+    }
+}
+
+/// One chip per emoji with its count, the names of everyone who reacted, and a picker on friends' visits.
+/// Tapping your current emoji clears it; tapping another swaps to it.
+struct ReactionBar: View {
+    @Environment(AppModel.self) private var model
+    let item: FeedItem
+    var onChange: (([FeedReaction]) -> Void)? = nil
+    @State private var isSending = false
+
+    var body: some View {
+        let me = model.identityId
+        let groups = FeedReactions.groups(item.reactions, me: me)
+        let canReact = me != nil && item.identityId != me && model.group != nil && model.isAuthenticated
+        if !groups.isEmpty || canReact {
+            VStack(alignment: .leading, spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(groups) { group in chip(group, canReact: canReact) }
+                        if canReact { picker(mine: FeedReactions.mine(item.reactions, me: me), compact: !groups.isEmpty) }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                if !groups.isEmpty {
+                    Text(groups.map { "\($0.kind.emoji) \($0.names.joined(separator: ", "))" }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 14)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Reactions")
+        }
+    }
+
+    @ViewBuilder private func chip(_ group: ReactionGroup, canReact: Bool) -> some View {
+        let label = Text("\(group.kind.emoji) \(group.count)").font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(group.isMine ? Color.cinemaGold.opacity(0.25) : Color.white.opacity(0.06), in: .capsule)
+            .overlay(Capsule().strokeBorder(group.isMine ? Color.cinemaGold : Color.white.opacity(0.12)))
+        let description = group.isMine ? "\(group.accessibilityLabel). Your reaction" : group.accessibilityLabel
+        if canReact {
+            Button { send(group.kind) } label: { label }
+                .buttonStyle(.plain).disabled(isSending)
+                .accessibilityLabel(description)
+                .accessibilityHint(group.isMine ? "Removes your reaction" : "Reacts with \(group.kind.title)")
+                .accessibilityIdentifier("reaction-\(item.id)-\(group.kind.rawValue)")
+        } else {
+            label.accessibilityElement(children: .ignore).accessibilityLabel(description)
+        }
+    }
+
+    private func picker(mine: ReactionKind?, compact: Bool) -> some View {
+        Menu {
+            ForEach(ReactionKind.allCases) { kind in
+                Button { send(kind) } label: {
+                    if kind == mine { Label("\(kind.emoji) \(kind.title)", systemImage: "checkmark") }
+                    else { Text("\(kind.emoji) \(kind.title)") }
+                }
+            }
+        } label: {
+            SwiftUI.Group {
+                if compact { Image(systemName: "face.smiling") }
+                else { Label("React", systemImage: "face.smiling") }
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Color.white.opacity(0.06), in: .capsule)
+        }
+        .disabled(isSending)
+        .accessibilityLabel("React to \(item.displayName)'s visit")
+        .accessibilityIdentifier("react-\(item.id)")
+    }
+
+    private func send(_ kind: ReactionKind) {
+        guard !isSending, let me = model.identityId else { return }
+        isSending = true
+        let original = item.reactions
+        let name = model.group?.members.first { $0.identityId == me }?.displayName ?? "You"
+        onChange?(FeedReactions.applying(FeedReactions.toggle(original, me: me, kind: kind), to: original, me: me, displayName: name))
+        Task {
+            let result = await model.react(to: item, with: kind)
+            onChange?(result ?? original)
+            isSending = false
+        }
     }
 }
 

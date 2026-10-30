@@ -35,7 +35,8 @@ public sealed class CirclePage : DestinationPage
             ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 },
             ItemTemplate = new DataTemplate(() =>
             {
-                var card = new FeedCard { Margin = new Thickness(Theme.PagePadding, 0) };
+                var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)))
+                    { Margin = new Thickness(Theme.PagePadding, 0) };
                 card.Clicked += async (_, _) => { if (card.Item is { } item) await Nav.OpenMovie(item.Movie); };
                 return card;
             }),

@@ -21,6 +21,7 @@ public sealed class DemoBackend : HttpMessageHandler
     private readonly Dictionary<string, Viewing> viewings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Viewing> mutations = new(StringComparer.Ordinal);
     private readonly List<Viewing> events = [];
+    private readonly Dictionary<string, List<FeedReaction>> reactions = new(StringComparer.Ordinal);
     private IReadOnlyList<FeedItem> friends = [];
     private readonly Dictionary<int, WishlistState> wishlist = [];
     private readonly Dictionary<string, WishlistState> wishlistMutations = [];
@@ -50,6 +51,8 @@ public sealed class DemoBackend : HttpMessageHandler
                 events.Add(viewing);
             }
             friends = DemoCatalog.FriendFeed(now);
+            reactions.Clear();
+            foreach (var (itemId, list) in DemoCatalog.SampleReactions) reactions[itemId] = [.. list];
         }
     }
 
@@ -152,6 +155,13 @@ public sealed class DemoBackend : HttpMessageHandler
             return Ok(Put(putId, JsonSerializer.Deserialize(body, ClientJson.Default.PutViewing)!), ClientJson.Default.Viewing);
         if (method == HttpMethod.Delete && path is ["viewings", var deleteId])
             return Ok(Delete(deleteId, JsonSerializer.Deserialize(body, ClientJson.Default.DeleteViewing)!), ClientJson.Default.Viewing);
+        if (path is ["groups", var reactGroup, "viewings", var owner, var logId, "reaction"] &&
+            (method == HttpMethod.Put || method == HttpMethod.Delete))
+        {
+            RequireGroup(reactGroup);
+            var kind = method == HttpMethod.Put ? JsonSerializer.Deserialize(body, ClientJson.Default.ReactionInput)!.Kind : null;
+            return Ok(React(owner, logId, kind), ClientJson.Default.ReactionsResult);
+        }
         if (path is ["identity", ..] or ["me"] or ["groups", ..])
             throw new DemoError(HttpStatusCode.Forbidden, "demo_mode", AdministrationMessage);
         throw new DemoError(HttpStatusCode.NotFound, "not_found", "The requested resource was not found.");
@@ -208,6 +218,20 @@ public sealed class DemoBackend : HttpMessageHandler
         return viewing;
     }
 
+    private ReactionsResult React(string owner, string logId, string? kind)
+    {
+        if (kind is not null && !ReactionKinds.All.Contains(kind))
+            throw new DemoError(HttpStatusCode.BadRequest, "invalid_request", "Invalid reaction.");
+        if (owner == DemoCatalog.IdentityId)
+            throw new DemoError(HttpStatusCode.Forbidden, "forbidden", "This operation is not permitted.");
+        if (!AllFeed().Any(f => f.Id == logId && f.IdentityId == owner))
+            throw new DemoError(HttpStatusCode.NotFound, "not_found", "Resource not found.");
+        var list = reactions.TryGetValue(logId, out var existing) ? existing : reactions[logId] = [];
+        list.RemoveAll(r => r.IdentityId == DemoCatalog.IdentityId);
+        if (kind is not null) list.Add(new FeedReaction(DemoCatalog.IdentityId, "Alex", kind));
+        return new ReactionsResult([.. list]);
+    }
+
     private Page<FeedItem> Feed(Dictionary<string, string> query)
     {
         var offset = query.TryGetValue("cursor", out var cursor) && int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
@@ -223,6 +247,7 @@ public sealed class DemoBackend : HttpMessageHandler
         .Where(v => !v.Deleted && v.GroupId == DemoCatalog.Group.Id && v.MembershipId == DemoCatalog.Group.MembershipId)
         .Select(v => DemoCatalog.FeedItem(v, DemoCatalog.Movies.FirstOrDefault(m => m.Id == v.MovieId) ?? MoviePresentation.Placeholder(v.MovieId)))
         .Concat(friends)
+        .Select(f => reactions.TryGetValue(f.Id, out var list) ? f with { Reactions = [.. list] } : f)
         .OrderByDescending(f => f.UpdatedAt).ThenBy(f => f.Id, StringComparer.Ordinal)
         .ToList();
 

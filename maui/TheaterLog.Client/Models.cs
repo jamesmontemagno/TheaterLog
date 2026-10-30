@@ -190,6 +190,8 @@ public sealed record SessionState
 [JsonSerializable(typeof(InviteInput))]
 [JsonSerializable(typeof(ApiError))]
 [JsonSerializable(typeof(EmptyRequest))]
+[JsonSerializable(typeof(ReactionInput))]
+[JsonSerializable(typeof(ReactionsResult))]
 [JsonSerializable(typeof(EditorDraft))]
 [JsonSerializable(typeof(DiaryExport))]
 [JsonSerializable(typeof(WishlistState))]

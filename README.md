@@ -252,6 +252,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | GET | `/sync?cursor=...&limit=...` | Incremental changes, including tombstones |
 | GET | `/groups/{id}/feed?cursor=...&limit=...` | Paginated current group activity |
 | GET | `/groups/{id}/movies/{movieId}/stats` | Ratings, reviews, seen/not-seen |
+| PUT / DELETE | `/groups/{id}/viewings/{ownerId}/{viewingId}/reaction` | Set (`{"kind":"popcorn"}`), swap, or clear your emoji reaction on a friend's shared visit; returns its `reactions` |
 
 Each visit has a client-generated ID. Writes carry a stable `mutationId`; edits/deletions also carry `expectedVersion`. Reusing a mutation identifier with different content is invalid. A version conflict must be resolved explicitly, not silently overwritten. Deleted entries cannot be resurrected; another visit needs a new ID.
 

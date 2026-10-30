@@ -40,9 +40,11 @@ public static class DeviceServices
     public static bool CopySensitive(string label, string text)
     {
         var context = Android.App.Application.Context;
-        if (context.GetSystemService(Context.ClipboardService) is not ClipboardManager clipboard) return false;
+        if (context.GetSystemService(Context.ClipboardService) is not ClipboardManager clipboard)
+            throw new InvalidOperationException("The clipboard is unavailable. Save your recovery code in a password manager before continuing.");
         var clip = ClipData.NewPlainText(label, text);
-        if (clip is null) return false;
+        if (clip is null)
+            throw new InvalidOperationException("The recovery code could not be copied. Save it in a password manager before continuing.");
         if (OperatingSystem.IsAndroidVersionAtLeast(33))
         {
             var extras = new PersistableBundle();

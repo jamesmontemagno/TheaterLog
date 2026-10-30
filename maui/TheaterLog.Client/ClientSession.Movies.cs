@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Runtime.ExceptionServices;
 
 namespace TheaterLog.Client;
 
@@ -116,23 +117,52 @@ public sealed partial class ClientSession
     /// <summary>Circle statistics for a movie, or null when there is no circle (or membership was just lost).</summary>
     public async Task<MovieStats?> StatsAsync(int movieId, CancellationToken cancellation = default)
     {
-        var identityId = RequireActive();
-        if (State.Group is not { } group) return null;
+        string identityId;
+        Group? group;
+        var expected = State;
         var epoch = Interlocked.Read(ref generation);
+        await operation.WaitAsync(cancellation);
         try
         {
-            var stats = await api.GetAsync($"groups/{Uri.EscapeDataString(group.Id)}/movies/{movieId.ToString(CultureInfo.InvariantCulture)}/stats",
-                ClientJson.Default.MovieStats, cancellation);
             Guard(epoch);
-            return stats;
+            identityId = RequireActive();
+            group = (await store.ScopeAsync(identityId)).Group;
+            if (expected.IdentityId != identityId || DiaryMath.SharingSignature(expected.Group) != DiaryMath.SharingSignature(group))
+                throw new OperationCanceledException("Your circle changed.");
         }
-        catch (ApiException error) when (error.Status == HttpStatusCode.Forbidden)
+        finally { operation.Release(); }
+        if (group is null) return null;
+        var signature = DiaryMath.SharingSignature(group);
+        MovieStats? stats = null;
+        Exception? failure = null;
+        try
+        {
+            stats = await api.GetAsync($"groups/{Uri.EscapeDataString(group.Id)}/movies/{movieId.ToString(CultureInfo.InvariantCulture)}/stats",
+                ClientJson.Default.MovieStats, cancellation);
+        }
+        catch (Exception error) { failure = error; }
+
+        // The network must not block identity/circle changes. Apply both data and authorization failures only
+        // after checking the committed membership again, serialized with those changes.
+        await operation.WaitAsync(cancellation);
+        try
         {
             Guard(epoch);
-            await store.AdoptGroupAsync(identityId, null);
-            await PublishAsync();
-            return null;
+            if (scopeIdentityId != identityId || status != AccountStatus.Active ||
+                DiaryMath.SharingSignature((await store.ScopeAsync(identityId)).Group) != signature)
+                throw new OperationCanceledException("Your circle changed.");
+            if (failure is ApiException { Status: HttpStatusCode.Forbidden })
+            {
+                await store.AdoptGroupAsync(identityId, null);
+                await PublishAsync();
+                return null;
+            }
+            if (failure is ApiException { Status: HttpStatusCode.Unauthorized })
+                await RevokeAndPublishAsync();
+            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+            return stats;
         }
+        finally { operation.Release(); }
     }
 
     public async Task ToggleWishlistAsync(Movie movie)

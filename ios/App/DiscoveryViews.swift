@@ -257,6 +257,7 @@ struct SearchView: View {
     @State private var page = 1
     @State private var message: String?
     @State private var showingSavedUpcomingFallback = false
+    @State private var crewRefresh = UUID()
     private var columns: [GridItem] {
         dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 18)]
     }
@@ -308,8 +309,16 @@ struct SearchView: View {
                     }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                         ForEach(displayedMovies) { movie in
-                            NavigationLink(value: movie) { PosterCard(movie: movie) }
+                            NavigationLink(value: movie) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    PosterCard(movie: movie)
+                                    if loggingMode && query.trimmed.isEmpty {
+                                        WishlistCrewStatus(movie: movie, refresh: crewRefresh)
+                                    }
+                                }
+                            }
                                 .buttonStyle(.plain)
+                                .accessibilityElement(children: .combine)
                                 .accessibilityIdentifier("\(loggingMode ? "log-movie" : "movie")-\(movie.id)")
                         }
                     }
@@ -332,6 +341,12 @@ struct SearchView: View {
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .task(id: SearchRequest(query: query, section: section)) { await search() }
+            .refreshable {
+                if loggingMode && query.trimmed.isEmpty {
+                    await model.sync()
+                    crewRefresh = UUID()
+                } else { await search() }
+            }
         }
     }
     private func search() async {
@@ -379,6 +394,82 @@ struct SearchView: View {
             message = error.localizedDescription
         }
         loading = false
+    }
+}
+
+private struct WishlistCrewStatus: View {
+    private struct Request: Hashable {
+        let movieId: Int
+        let identityId: String?
+        let group: GroupAccessSignature
+        let isOnline: Bool
+        let isAuthenticated: Bool
+        let isBusy: Bool
+        let isSyncing: Bool
+        let demoRevision: Int
+        let refresh: UUID
+    }
+
+    @Environment(AppModel.self) private var model
+    let movie: Movie
+    let refresh: UUID
+    @State private var summary: CrewViewingSummary?
+    @State private var loading = false
+    @State private var error: String?
+
+    private var request: Request {
+        Request(movieId: movie.id, identityId: model.identityId, group: GroupAccessSignature(model.group),
+                isOnline: model.isOnline, isAuthenticated: model.isAuthenticated, isBusy: model.isBusy,
+                isSyncing: model.isSyncing, demoRevision: model.isDemo ? model.revision : 0, refresh: refresh)
+    }
+    private var currentSummary: CrewViewingSummary? {
+        summary?.isCurrent(identityId: model.identityId, group: model.group) == true ? summary : nil
+    }
+    private var isCached: Bool { !model.isOnline || loading || model.isSyncing || model.isBusy || error != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if model.group != nil {
+                if model.isAuthenticated {
+                    if let summary = currentSummary, let label = summary.label {
+                        Label(isCached ? "Cached · \(label)" : label, systemImage: "person.2.fill")
+                            .foregroundStyle(Color.cinemaGold)
+                            .accessibilityLabel("\(isCached ? "Cached. " : "")\(summary.accessibilityLabel ?? label)")
+                            .accessibilityIdentifier("crew-viewed-\(movie.id)")
+                    }
+                    if !model.isOnline && currentSummary?.label == nil {
+                        Label("Crew viewing status unavailable offline", systemImage: "wifi.slash")
+                    } else if let error {
+                        Label("Couldn't refresh crew viewings. \(error) Pull to retry.", systemImage: "exclamationmark.triangle")
+                    } else if (loading || model.isSyncing || model.isBusy) && currentSummary == nil {
+                        Label("Checking crew viewings…", systemImage: "clock")
+                    }
+                } else {
+                    Label("Recover your identity to check crew viewings", systemImage: "lock")
+                }
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .task(id: request) { await load() }
+    }
+
+    private func load() async {
+        let key = request
+        error = nil
+        guard model.isAuthenticated, model.group != nil, model.isOnline,
+              !model.isBusy, !model.isSyncing else { loading = false; return }
+        loading = true
+        defer { if key == request { loading = false } }
+        do {
+            let stats = try await model.stats(for: movie)
+            guard !Task.isCancelled, key == request, let identityId = model.identityId,
+                  let group = model.group else { return }
+            summary = stats.map { CrewViewingSummary(stats: $0, identityId: identityId, group: group) }
+        } catch {
+            guard !Task.isCancelled, key == request else { return }
+            self.error = error.localizedDescription
+        }
     }
 }
 

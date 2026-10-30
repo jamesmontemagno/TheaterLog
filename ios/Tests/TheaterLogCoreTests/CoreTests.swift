@@ -5,6 +5,89 @@ import Testing
 import FoundationNetworking
 #endif
 
+@Suite("Background sync failure classification")
+struct SyncFailurePolicyTests {
+    @Test(arguments: [
+        URLError.Code.timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+        .dnsLookupFailed, .notConnectedToInternet, .internationalRoamingOff, .callIsActive, .dataNotAllowed
+    ])
+    func interruptedConnectionsAreRetryable(_ code: URLError.Code) {
+        #expect(SyncFailurePolicy.isTransient(URLError(code)))
+    }
+
+    @Test(arguments: [429, 500, 502, 503])
+    func serverFailuresAreRetryable(_ status: Int) {
+        #expect(SyncFailurePolicy.isTransient(APIError(status: status, code: "retry", message: "Try again.")))
+    }
+
+    @Test(arguments: [400, 401, 403, 404, 409, 422])
+    func permanentAndAuthenticationErrorsAreNotConnectivityFailures(_ status: Int) {
+        #expect(!SyncFailurePolicy.isTransient(APIError(status: status, code: "failure", message: "Rejected.")))
+    }
+
+    @Test func cancellationAndSecurityFailuresAreNotRetriedAsDisconnections() {
+        #expect(!SyncFailurePolicy.isTransient(CancellationError()))
+        #expect(!SyncFailurePolicy.isTransient(URLError(.cancelled)))
+        #expect(!SyncFailurePolicy.isTransient(URLError(.serverCertificateUntrusted)))
+        #expect(!SyncFailurePolicy.isTransient(URLError(.badURL)))
+        #expect(!SyncFailurePolicy.isTransient(ConfigurationError.missingAPI))
+    }
+}
+
+@Suite("Wishlist crew viewing summaries")
+struct CrewViewingSummaryTests {
+    private let me = Member(identityId: "me", displayName: "Me")
+    private let friend = Member(identityId: "friend", displayName: "Friend")
+    private let other = Member(identityId: "other", displayName: "Other")
+    private var group: Group {
+        Group(id: "circle", name: "Crew", ownerId: "me", joinCode: nil, membershipId: "membership",
+              members: [me, friend, other])
+    }
+    private func summary(_ seen: [Member]) -> CrewViewingSummary {
+        CrewViewingSummary(stats: MovieStats(averageRating: nil, seen: seen, notSeen: [], reviews: []),
+                           identityId: "me", group: group)
+    }
+
+    @Test func zeroViewersAndSelfOnlyDoNotShowPositiveIndicator() {
+        #expect(summary([]).label == nil)
+        #expect(summary([me]).viewers.isEmpty)
+        #expect(summary([me]).accessibilityLabel == nil)
+    }
+
+    @Test func countsActualOtherMembersOnceWithoutNeedingFeedOrReviewItems() {
+        let value = summary([me, friend, friend, other, Member(identityId: "outsider", displayName: "Outside")])
+        #expect(value.viewers.map(\.identityId) == ["friend", "other"])
+        #expect(value.label == "Seen by 2 crew members")
+        #expect(value.accessibilityLabel == "Seen by 2 crew members: Friend, Other")
+        #expect(summary([friend]).label == "Seen by 1 crew member")
+    }
+
+    @Test func refreshedStatisticsRemoveDeletedViewings() {
+        #expect(summary([friend]).label != nil)
+        #expect(summary([]).label == nil)
+    }
+
+    @Test func cachedSummaryCannotCrossIdentityCircleMembershipOrRosterBoundaries() {
+        let value = summary([friend])
+        #expect(value.isCurrent(identityId: "me", group: group))
+        #expect(!value.isCurrent(identityId: "another-identity", group: group))
+        #expect(!value.isCurrent(identityId: nil, group: group))
+        #expect(!value.isCurrent(identityId: "me", group: nil))
+        var changed = group
+        changed.membershipId = "rejoined"
+        #expect(!value.isCurrent(identityId: "me", group: changed))
+        changed = group
+        changed.id = "another-circle"
+        #expect(!value.isCurrent(identityId: "me", group: changed))
+        changed = group
+        changed.members.removeAll { $0.identityId == friend.identityId }
+        #expect(!value.isCurrent(identityId: "me", group: changed))
+        changed = group
+        changed.members.reverse()
+        #expect(value.isCurrent(identityId: "me", group: changed))
+    }
+}
+
 @Suite("Wire contract")
 struct WireTests {
     @Test(arguments: ["2026-01-02T15:04:05Z", "2026-01-02T15:04:05.123Z"])

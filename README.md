@@ -6,7 +6,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
-- Save films to a private local wishlist under On Your Radar in Log, then explicitly share individual movies with your named circle. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them. Open a film's details before recording each viewing.
+- Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them. Open a film's details before recording each viewing.
 - Mark movies as private Favorites independently of wishlist intent, viewings, and ratings; sort diary visits by date, rating, or Favorite status.
 - Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
@@ -18,6 +18,10 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
 
 No streaming integration, public profiles, followers, ads, GPS tracking, comments, or recommendations.
+
+Wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
+
+On iOS, temporary connectivity and server failures during automatic sync appear inline with a retry action rather than interrupting app resume with a disconnected alert. Changes remain saved locally and retry automatically. Actual credential revocation still opens the recovery guidance.
 
 ## Repository
 

@@ -202,6 +202,50 @@ import XCTest
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
+    func testLogWishlistShowsOtherCrewViewersAtLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        let arrival = app.buttons[DemoArrivalFixture.buttonIdentifier]
+        XCTAssertTrue(arrival.waitForExistence(timeout: 10))
+        reveal(arrival, in: app)
+        arrival.tap()
+        let save = app.buttons["toggleWishlist"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        app.tabBars.buttons["Log"].tap()
+        let saved = app.buttons["log-movie-329865"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        reveal(saved, in: app)
+        let viewers = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "Seen by 2 crew members: Sam, Priya"), object: saved)
+        XCTAssertEqual(XCTWaiter.wait(for: [viewers], timeout: 5), .completed)
+        XCTAssertGreaterThanOrEqual(saved.frame.height, 44)
+        saved.tap()
+        XCTAssertTrue(app.buttons["logVisit"].waitForExistence(timeout: 5))
+    }
+
+    func testLogWishlistDoesNotClaimUnseenWhenCrewDataIsUnavailableOffline() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-ui-testing-wishlist-offline"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        let arrival = app.buttons[DemoArrivalFixture.buttonIdentifier]
+        XCTAssertTrue(arrival.waitForExistence(timeout: 10))
+        arrival.tap()
+        let save = app.buttons["toggleWishlist"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        app.tabBars.buttons["Log"].tap()
+        let saved = app.buttons["log-movie-329865"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.label.contains("Crew viewing status unavailable offline"))
+        XCTAssertFalse(saved.label.contains("Seen by"))
+        XCTAssertFalse(app.alerts["TheaterLog"].exists)
+    }
+
     func testFavoritesListShowsFavoritedMoviesAndOpensDetails() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]

@@ -5,6 +5,22 @@ Wishlist cards open the existing movie details and expose the title, year and al
 sharing members to TalkBack. Cards always use one column, with unlimited text.
 The personal save control uses gift iconography (outlined/filled); the heart is reserved for Favorites.
 
+On Log's **On Your Radar**, realized personal-wishlist cards check the full
+authorized movie statistics (not the paged activity feed). A wrapping text
+indicator counts the distinct other current-circle members who have actually
+seen the film; TalkBack includes the count and names in the card's movie-details action.
+Shared wishlist intentions and your own visits do not count.
+
+Checks run only for visible wishlist cards, with at most three requests in
+flight. They refresh on return, sync completion, wishlist/visit changes and
+circle/membership/roster changes. In-memory positive results are explicitly
+marked **cached** while refreshing, offline or after errors; unknown and failed
+checks never claim that nobody has seen a movie. Stale responses and authorization
+failures cannot update a reused card or a newer identity/membership. These reads
+never publish personal saves or create visits; demo checks use the isolated demo API.
+With a circle, Log's **Refresh crew viewings** action refreshes membership/session
+state and explicitly retries the visible wishlist checks, without leaving the page.
+
 Saving privately never publishes anything. Movie details separately offer sharing
 with the current named circle, removal, textual pending/confirmed/failed states
 and failed-action retry. An unknown remote state is checked before preparing the
@@ -44,6 +60,9 @@ Client tests cover privacy, explicit sharing/removal, complete attribution acros
 pages, restart/paging persistence, ordered offline intentions, lost responses,
 conflicts, transactional failure, schema migration, revocation, withdrawal,
 identity replacement and stale membership responses.
+Crew-viewing tests additionally cover zero/one/multiple viewers, deduplication,
+self/current-roster filtering, partial-feed independence, unknown/offline/error
+states, deletion on refresh, bounded visible requests and stale binding/scope races.
 
 For the device UI smoke test, build and install a **separate demo package**:
 

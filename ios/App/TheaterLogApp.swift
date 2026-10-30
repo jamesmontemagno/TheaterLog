@@ -81,6 +81,19 @@ struct RootView: View {
                             .accessibilityIdentifier("demoModeBanner")
                     } else if model.isAuthenticated && !model.isOnline {
                         StatusStrip(text: "Offline · saved changes will sync when connected", icon: "wifi.slash")
+                    } else if model.isAuthenticated, let syncError = model.syncError {
+                        HStack(spacing: 12) {
+                            Label(syncError, systemImage: "arrow.triangle.2.circlepath")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Retry") { Task { await model.sync() } }
+                                .frame(minWidth: 44, minHeight: 44)
+                                .disabled(model.isSyncing || model.isBusy)
+                                .accessibilityLabel("Retry sync")
+                                .accessibilityIdentifier("retrySync")
+                        }
+                        .font(.caption).foregroundStyle(Color.cinemaGold)
+                        .padding(.horizontal, 12).background(.ultraThinMaterial)
+                        .accessibilityIdentifier("syncRetryStatus")
                     } else if model.isAuthenticated && (!model.pending.isEmpty || model.sharedWishlist?.outbox.isEmpty == false) {
                         let count = model.pending.count + (model.sharedWishlist?.outbox.count ?? 0)
                         let syncing = model.isSyncing || model.isWishlistSyncing

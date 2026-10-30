@@ -18,6 +18,15 @@
     <!-- dotnet build -p:TheaterLogDemoMode=true produces a build that always runs the in-memory demo. -->
     <TheaterLogDemoMode Condition="'$(TheaterLogDemoMode)' == ''">false</TheaterLogDemoMode>
   </PropertyGroup>
+  <!-- dotnet build -c Release -p:TheaterLogCompileCheck=true type-checks the shared app code against plain net10.0
+       (no Android SDK, Java or device needed). It produces no runnable app; Platforms/Android is swapped for CompileCheck stubs. -->
+  <PropertyGroup Condition="'$(TheaterLogCompileCheck)' == 'true'">
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TheaterLogCompileCheck)' != 'true'">
+    <Compile Remove="CompileCheck\**" />
+  </ItemGroup>
   <ItemGroup>
     <MauiIcon Include="..\..\ios\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png" Link="Resources\AppIcon\appicon.png" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#090A0F" BaseSize="128,128" />

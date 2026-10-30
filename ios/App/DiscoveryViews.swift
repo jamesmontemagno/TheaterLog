@@ -500,7 +500,7 @@ struct MovieDetailView: View {
     private struct StatsRequestKey: Hashable {
         let movieId: Int
         let group: GroupAccessSignature
-        let isSyncing: Bool
+        let completedSyncs: Int
         let demoRevision: Int
     }
     var body: some View {
@@ -597,22 +597,24 @@ struct MovieDetailView: View {
                 .accessibilityIdentifier("toggleWishlist")
             }
         }
-        .task(id: StatsRequestKey(movieId: movie.id, group: groupSignature, isSyncing: model.isSyncing,
-                                 demoRevision: model.isDemo ? model.revision : 0)) {
-            stats = nil
-            statsSignature = nil
-            statsError = nil
-            let signature = groupSignature
+        .task(id: movie.id) {
             fullMovie = await model.movie(movie.id)
-            guard !Task.isCancelled else { return }
+        }
+        // Refreshes after each completed sync keep the current reviews on screen until the new ones arrive,
+        // so background syncs never flash the circle section back to its loading state.
+        .task(id: StatsRequestKey(movieId: movie.id, group: groupSignature, completedSyncs: model.completedSyncs,
+                                 demoRevision: model.isDemo ? model.revision : 0)) {
+            let signature = groupSignature
+            if statsSignature != signature { stats = nil; statsSignature = nil; statsError = nil }
             do {
-                let result = try await model.stats(for: displayed)
+                let result = try await model.stats(for: movie)
                 guard !Task.isCancelled, signature == groupSignature else { return }
                 statsSignature = signature
                 stats = result
+                statsError = nil
             } catch {
                 guard !Task.isCancelled, signature == groupSignature else { return }
-                statsError = error.localizedDescription
+                if stats == nil { statsError = error.localizedDescription }
             }
         }
         .onChange(of: groupSignature) { _, _ in

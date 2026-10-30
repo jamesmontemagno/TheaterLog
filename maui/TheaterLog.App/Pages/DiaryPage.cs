@@ -4,12 +4,12 @@ using TheaterLog.Client;
 
 namespace TheaterLog.App.Pages;
 
-public sealed class DiaryYearGroup(DiaryYear year) : List<DiaryEntry>(year.Entries)
+public sealed class DiaryDisplayGroup(string heading, IReadOnlyList<DiaryEntry> entries) : List<DiaryEntry>(entries)
 {
-    public DiaryYear Year { get; } = year;
+    public string Heading { get; } = heading;
 }
 
-/// <summary>Every cinema visit, newest first, grouped by year with visit and film counts.</summary>
+/// <summary>Every cinema visit, sorted by date or rating, with visit and film counts.</summary>
 public sealed class DiaryPage : DestinationPage
 {
     private readonly CollectionView list;
@@ -20,6 +20,10 @@ public sealed class DiaryPage : DestinationPage
     private IReadOnlyList<DiaryEntry>? shownDiary;
     private IReadOnlyDictionary<int, Movie>? shownMovies;
     private Group? shownGroup;
+    private readonly ImageButton sortButton;
+    private DiarySort sort = DiarySort.NewestSeen;
+    private string? sortIdentity;
+    private DiarySort? shownSort;
 
     public DiaryPage(SessionHost host) : base(host, "Diary")
     {
@@ -44,34 +48,71 @@ public sealed class DiaryPage : DestinationPage
             IsGrouped = true,
             SelectionMode = SelectionMode.None,
             Header = new VerticalStackLayout { Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8), Spacing = 16, Children = { stats, attention } },
-            GroupHeaderTemplate = new DataTemplate(() => new YearHeader()),
-            ItemTemplate = new DataTemplate(() => new DiaryRow(() => Host.State, Edit, entry => _ = Menu(entry))),
+            GroupHeaderTemplate = new DataTemplate(() => new SectionHeader()),
+            ItemTemplate = new DataTemplate(() => new DiaryRow(() => Host.State, Edit, entry => _ = Menu(entry),
+                () => sort is DiarySort.HighestRating or DiarySort.LowestRating)),
             Footer = new BoxView { HeightRequest = 24, Color = Colors.Transparent },
             EmptyView = Ui.EmptyState(Icons.Ticket, "Your opening night awaits",
                 "Find a film in Discover, then log your first cinema visit. Repeat visits get their own ticket.")
         };
         var export = Ui.IconButton(Icons.Share, "Export diary", async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export())));
         export.AutomationId = "ExportDiary";
+        sortButton = Ui.IconButton(Icons.Swap, "Sort diary", async (_, _) => await Run(ChooseSort));
+        sortButton.AutomationId = "SortDiary";
         Body = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
-            Children = { Header("Your diary", export), Row(list) }
+            Children = { Header("Your diary", sortButton, export), Row(list) }
         };
     }
 
     protected override void Render(SessionState state)
     {
+        if (sortIdentity != state.IdentityId)
+        {
+            sortIdentity = state.IdentityId;
+            var saved = state.IsDemo ? null : Preferences.Default.Get($"theaterlog.diarySort.{sortIdentity}", "");
+            sort = Enum.TryParse<DiarySort>(saved, out var value) && Enum.IsDefined(value) ? value : DiarySort.NewestSeen;
+        }
+        var sortDescription = $"Sort diary: {DiaryPresentation.SortTitle(sort)}";
+        SemanticProperties.SetDescription(sortButton, sortDescription);
+        ToolTipProperties.SetText(sortButton, sortDescription);
         var counts = DiaryPresentation.Counts(state.Diary.Select(e => e.Value));
         visits.Text = counts.Visits.ToString(System.Globalization.CultureInfo.CurrentCulture);
         films.Text = counts.Films.ToString(System.Globalization.CultureInfo.CurrentCulture);
         attention.IsVisible = state.AttentionCount > 0;
         attentionText.Text = state.AttentionCount == 1 ? "1 change needs your decision" : $"{state.AttentionCount} changes need your decision";
         if (attention is Border { Content: PressableView pressable }) pressable.Description = attentionText.Text;
-        if (ReferenceEquals(shownDiary, state.Diary) && ReferenceEquals(shownMovies, state.Movies) && shownGroup == state.Group) return;
+        if (ReferenceEquals(shownDiary, state.Diary) && ReferenceEquals(shownMovies, state.Movies) && shownGroup == state.Group && shownSort == sort) return;
         shownDiary = state.Diary;
         shownMovies = state.Movies;
         shownGroup = state.Group;
-        list.ItemsSource = DiaryPresentation.Years(state.Diary, TimeZoneInfo.Local).Select(y => new DiaryYearGroup(y)).ToList();
+        shownSort = sort;
+        if (sort is DiarySort.NewestSeen or DiarySort.OldestSeen)
+        {
+            list.ItemsSource = DiaryPresentation.Years(state.Diary, TimeZoneInfo.Local, sort)
+                .Select(y => new DiaryDisplayGroup(
+                    $"{y.Year} · {Formats.Plural(y.Counts.Visits, "visit", "visits")} · {Formats.Plural(y.Counts.Films, "film", "films")}", y.Entries)).ToList();
+        }
+        else
+        {
+            var entries = DiaryPresentation.Sort(state.Diary, sort);
+            list.ItemsSource = entries.Count == 0 ? new List<DiaryDisplayGroup>() :
+                [new DiaryDisplayGroup($"{DiaryPresentation.SortTitle(sort)} · unrated last", entries)];
+        }
+    }
+
+    private async Task ChooseSort()
+    {
+        var options = Enum.GetValues<DiarySort>();
+        var choice = await DisplayActionSheetAsync($"Sort diary · {DiaryPresentation.SortTitle(sort)}", "Cancel", null,
+            options.Select(DiaryPresentation.SortTitle).ToArray());
+        var selected = Array.FindIndex(options, value => DiaryPresentation.SortTitle(value) == choice);
+        if (selected < 0) return;
+        var next = options[selected];
+        if (!State.IsDemo && State.IdentityId is { } identity)
+            Preferences.Default.Set($"theaterlog.diarySort.{identity}", next.ToString());
+        sort = next;
     }
 
     private void Edit(DiaryEntry entry) => _ = Nav.OpenEditor(State.MovieOrPlaceholder(entry.Value.MovieId), entry.Id);
@@ -130,11 +171,11 @@ public sealed class DiaryPage : DestinationPage
         return view;
     }
 
-    private sealed class YearHeader : ContentView
+    private sealed class SectionHeader : ContentView
     {
         private readonly Label label = Ui.Text(null, TextRole.TitleSmall, Palette.OnSurfaceVariant);
 
-        public YearHeader()
+        public SectionHeader()
         {
             SemanticProperties.SetHeadingLevel(label, SemanticHeadingLevel.Level2);
             Padding = new Thickness(Theme.PagePadding, 20, Theme.PagePadding, 6);
@@ -144,9 +185,8 @@ public sealed class DiaryPage : DestinationPage
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            if (BindingContext is not DiaryYearGroup group) return;
-            var counts = group.Year.Counts;
-            label.Text = $"{group.Year.Year} · {Formats.Plural(counts.Visits, "visit", "visits")} · {Formats.Plural(counts.Films, "film", "films")}";
+            if (BindingContext is not DiaryDisplayGroup group) return;
+            label.Text = group.Heading;
         }
     }
 }

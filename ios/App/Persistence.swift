@@ -95,6 +95,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
     private var transientWishlists: [String: [Movie]] = [:]
     private var transientSharedWishlist: Data?
     private let sharedWishlistURL: URL?
+    private var transientDiarySort = DiarySort.newestSeen
 
     init(inMemory: Bool = false, wishlistURL: URL? = nil) throws {
         defaults = inMemory ? nil : .standard
@@ -133,6 +134,24 @@ typealias AccountState = TheaterSchemaV1.AccountState
     }
     private var wishlistKey: String? {
         state.identityId.map { "theaterlog.wishlistMovies.\($0)" }
+    }
+    private var diarySortKey: String? {
+        state.identityId.map { "theaterlog.diarySort.\($0)" }
+    }
+    var diarySort: DiarySort {
+        get {
+            guard let defaults else { return transientDiarySort }
+            guard let diarySortKey, let value = defaults.string(forKey: diarySortKey) else { return .newestSeen }
+            return DiarySort(rawValue: value) ?? .newestSeen
+        }
+        set {
+            guard let defaults else {
+                transientDiarySort = newValue
+                return
+            }
+            guard let diarySortKey else { return }
+            defaults.set(newValue.rawValue, forKey: diarySortKey)
+        }
     }
     func recentSearchIDs() -> [Int] {
         guard let defaults else { return transientSearchIDs }
@@ -253,7 +272,9 @@ typealias AccountState = TheaterSchemaV1.AccountState
                 if let wishlistKey { defaults?.removeObject(forKey: wishlistKey) }
                 transientWishlists.removeValue(forKey: state.identityId ?? "unscoped")
             }
+            if let diarySortKey { defaults?.removeObject(forKey: diarySortKey) }
             transientSearchIDs = []
+            transientDiarySort = .newestSeen
             state.identityId = nil; state.groupData = nil; state.cursor = nil
             try context.save()
         } catch { context.rollback(); throw error }

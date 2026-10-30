@@ -6,6 +6,17 @@ import TheaterLogCore
 
 @Suite("Local-first persistence") @MainActor
 struct PersistenceTests {
+    @Test func diarySortIsTransientForIsolatedAndDemoStores() throws {
+        let first = try LocalStore(inMemory: true)
+        let second = try LocalStore(inMemory: true)
+        #expect(first.diarySort == .newestSeen)
+        first.diarySort = .lowestRating
+        #expect(first.diarySort == .lowestRating)
+        #expect(second.diarySort == .newestSeen)
+        try first.clearPrivateData()
+        #expect(first.diarySort == .newestSeen)
+    }
+
     @Test func draftAndMutationAreCommittedTogether() throws {
         let store = try LocalStore(inMemory: true)
         let visit = Viewing(movieId: 42, ratingHalfStars: 7, reaction: .liked, review: "Lovely.")

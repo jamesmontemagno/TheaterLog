@@ -3,6 +3,7 @@ import TheaterLogCore
 
 struct FeedView: View {
     @Environment(AppModel.self) private var model
+    @Binding var showSettings: Bool
     @State private var setup = false
     @State private var section = "Watched"
     var body: some View {
@@ -56,9 +57,10 @@ struct FeedView: View {
             }
             .task(id: section) { if section == "Wishlist" { await model.syncWishlist() } }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
+            .navigationDestination(isPresented: $showSettings) { SettingsView() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { SettingsView() } label: {
+                    Button { showSettings = true } label: {
                         Label("Settings", systemImage: "gearshape")
                     }
                     .accessibilityIdentifier("openSettings")

@@ -101,6 +101,31 @@ struct WireTests {
 
 @Suite("Diary and durable mutation rules")
 struct DiaryTests {
+    @Test func diarySortsAllVisitsWithUnratedLastAndDeterministicTies() {
+        func visit(_ id: String, _ day: Double, _ rating: Int?, deleted: Bool = false) -> Viewing {
+            Viewing(id: id, movieId: 1, seenDate: Date(timeIntervalSince1970: day * 86_400),
+                    ratingHalfStars: rating, deleted: deleted)
+        }
+        let entries = [
+            visit("unrated", 6, nil), visit("low", 1, 1), visit("high-old", 0, 10),
+            visit("b", 3, 10), visit("a", 3, 10), visit("zero", 5, 0), visit("invalid", 4, 11),
+            visit("deleted", 7, 10, deleted: true)
+        ]
+        #expect(DiarySort.newestSeen.sorted(entries).map(\.id) == ["unrated", "zero", "invalid", "a", "b", "low", "high-old"])
+        #expect(DiarySort.oldestSeen.sorted(entries).map(\.id) == ["high-old", "low", "a", "b", "invalid", "zero", "unrated"])
+        #expect(DiarySort.highestRating.sorted(entries).map(\.id) == ["a", "b", "high-old", "low", "unrated", "zero", "invalid"])
+        #expect(DiarySort.lowestRating.sorted(entries).map(\.id) == ["low", "a", "b", "high-old", "unrated", "zero", "invalid"])
+        #expect(entries[0].id == "unrated")
+        #expect(DiarySort.newestSeen.groupsByYear)
+        #expect(DiarySort.oldestSeen.groupsByYear)
+        #expect(!DiarySort.highestRating.groupsByYear)
+        #expect(!DiarySort.lowestRating.groupsByYear)
+        for sort in DiarySort.allCases {
+            #expect(sort.sorted([]).isEmpty)
+            #expect(sort.sorted([visit("deleted", 7, 10, deleted: true)]).isEmpty)
+        }
+    }
+
     @Test(arguments: Array(1...10)) func halfStars(_ value: Int) {
         #expect(DiaryMath.stars(value) == Double(value) / 2)
     }

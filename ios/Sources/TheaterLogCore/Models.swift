@@ -156,17 +156,6 @@ public struct MovieStats: Codable, Sendable {
     public var reviews: [FeedItem]
 }
 
-public enum DiarySort: String, Sendable, CaseIterable {
-    case date, rating, favorites
-    public var title: String {
-        switch self {
-        case .date: "Date"
-        case .rating: "Rating"
-        case .favorites: "Favorites"
-        }
-    }
-}
-
 public struct SearchPage: Codable, Sendable {
     public var items: [Movie]
     public var page: Int
@@ -239,6 +228,46 @@ public struct DeleteWrite: Codable, Sendable {
     }
 }
 
+public enum DiarySort: String, CaseIterable, Sendable {
+    case newestSeen, oldestSeen, highestRating, lowestRating, favorites
+
+    public var title: String {
+        switch self {
+        case .newestSeen: "Date seen: newest first"
+        case .oldestSeen: "Date seen: oldest first"
+        case .highestRating: "Rating: highest first"
+        case .lowestRating: "Rating: lowest first"
+        case .favorites: "Favorites first"
+        }
+    }
+
+    public var groupsByYear: Bool { self == .newestSeen || self == .oldestSeen || self == .favorites }
+
+    public func sorted(_ entries: [Viewing], favoriteMovieIDs: Set<Int> = []) -> [Viewing] {
+        entries.filter { !$0.deleted }.sorted { left, right in
+            if self == .favorites {
+                let leftFavorite = favoriteMovieIDs.contains(left.movieId)
+                let rightFavorite = favoriteMovieIDs.contains(right.movieId)
+                if leftFavorite != rightFavorite { return leftFavorite }
+            }
+            if !groupsByYear {
+                let leftRating = DiaryMath.stars(left.ratingHalfStars)
+                let rightRating = DiaryMath.stars(right.ratingHalfStars)
+                if leftRating != rightRating {
+                    guard let leftRating else { return false }
+                    guard let rightRating else { return true }
+                    return self == .highestRating ? leftRating > rightRating : leftRating < rightRating
+                }
+            }
+            if left.seenDate != right.seenDate {
+                return self == .oldestSeen ? left.seenDate < right.seenDate : left.seenDate > right.seenDate
+            }
+            if self == .favorites && left.updatedAt != right.updatedAt { return left.updatedAt > right.updatedAt }
+            return left.id < right.id
+        }
+    }
+}
+
 public enum DiaryMath {
     public static func stars(_ halfStars: Int?) -> Double? {
         guard let halfStars, (1...10).contains(halfStars) else { return nil }
@@ -247,30 +276,5 @@ public enum DiaryMath {
     public static func counts(_ entries: [Viewing]) -> (visits: Int, movies: Int) {
         let live = entries.filter { !$0.deleted }
         return (live.count, Set(live.map(\.movieId)).count)
-    }
-    public static func sorted(_ entries: [Viewing], favoriteMovieIDs: Set<Int>,
-                              sort: DiarySort) -> [Viewing] {
-        entries.sorted { lhs, rhs in
-            switch sort {
-            case .date:
-                if lhs.seenDate != rhs.seenDate { return lhs.seenDate > rhs.seenDate }
-            case .rating:
-                if lhs.ratingHalfStars != rhs.ratingHalfStars {
-                    if let left = lhs.ratingHalfStars {
-                        guard let right = rhs.ratingHalfStars else { return true }
-                        return left > right
-                    }
-                    if rhs.ratingHalfStars != nil { return false }
-                }
-                if lhs.seenDate != rhs.seenDate { return lhs.seenDate > rhs.seenDate }
-            case .favorites:
-                let leftFavorite = favoriteMovieIDs.contains(lhs.movieId)
-                let rightFavorite = favoriteMovieIDs.contains(rhs.movieId)
-                if leftFavorite != rightFavorite { return leftFavorite }
-                if lhs.seenDate != rhs.seenDate { return lhs.seenDate > rhs.seenDate }
-            }
-            if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
-            return lhs.id < rhs.id
-        }
     }
 }

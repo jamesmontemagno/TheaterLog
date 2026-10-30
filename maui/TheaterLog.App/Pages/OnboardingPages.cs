@@ -121,9 +121,10 @@ public sealed class RecoverPage : AppPage
                         Spacing = 12,
                         Children =
                         {
-                            Ui.Text("Recovering this diary’s identity keeps its visits and unsynced changes on this device and syncs them afterwards. Recovering a different identity moves the current diary to “Other diaries on this device”, where it stays private until you remove it. Recovery issues a new recovery code; the old one stops working.", TextRole.BodyMedium),
+                            Ui.Text("Recovering this diary’s identity keeps its visits and unsynced changes on this device and syncs them afterwards. Recovering a different identity moves the current diary to “Other diaries on this device”, where it stays private until you remove it.", TextRole.BodyMedium),
+                            Ui.Text("Importing this recovery code deactivates the previous device credential for this identity. Other devices using it will no longer be able to sync until recovered again. The code you import will stop working immediately and will be replaced by a new recovery code. Save the new code before continuing.", TextRole.BodyMedium),
                             export.WithMargin(new Thickness(-16, 0)),
-                            SwitchRow("I understand my old recovery code will stop working", confirmed)
+                            SwitchRow("I understand the old code and device credential will stop working", confirmed)
                         }
                     }),
                     submit
@@ -183,7 +184,6 @@ public sealed class RecoveryCodePage : AppPage
     private readonly Border codeCard;
     private readonly Label codeText;
     private readonly Button reveal;
-    private readonly Button copy;
     private IDisposable? protection;
 
     public RecoveryCodePage(SessionHost host, AppNavigator navigator) : this(host, navigator, host.Session.Identity, acknowledge: false) { }
@@ -200,16 +200,19 @@ public sealed class RecoveryCodePage : AppPage
         codeText.FontFamily = Fonts.Mono;
         codeText.HorizontalTextAlignment = TextAlignment.Center;
         codeText.AutomationId = "RecoveryCode";
-        codeCard = Ui.Card(codeText, new Thickness(16, 20), Palette.SurfaceHigh, 16);
-        codeCard.IsVisible = false;
         reveal = Ui.Button("Reveal recovery code", ButtonKind.Tonal, Icons.Visibility, (_, _) => Reveal());
         reveal.AutomationId = "RevealRecoveryCode";
-        copy = Ui.Button("Copy code", ButtonKind.Text, Icons.Copy, (_, _) =>
+        var copy = Ui.IconButton(Icons.Copy, "Copy recovery code", async (_, _) => await Run(() =>
         {
             if (!DeviceServices.CopySensitive("TheaterLog recovery code", code)) Toast("Recovery code copied. Clear your clipboard after saving it.");
-        });
-        copy.HorizontalOptions = LayoutOptions.Start;
-        copy.IsVisible = false;
+            return Task.CompletedTask;
+        }));
+        copy.AutomationId = "CopyRecoveryCode";
+        var codeRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 12 };
+        codeRow.Add(codeText, 0);
+        codeRow.Add(copy, 1);
+        codeCard = Ui.Card(codeRow, new Thickness(16, 20), Palette.SurfaceHigh, 16);
+        codeCard.IsVisible = false;
 
         var stack = new VerticalStackLayout
         {
@@ -224,7 +227,6 @@ public sealed class RecoveryCodePage : AppPage
                     : "This code stays in this device's encrypted credential store so you can view it again. Recovery rotates your credentials and generates a new recovery code.", TextRole.BodyLarge),
                 reveal,
                 codeCard,
-                copy,
                 Ui.Secondary("Keep it private. Anyone with this code can take over your identity. Avoid screenshots or shared clipboards.", TextRole.BodySmall)
             }
         };
@@ -267,14 +269,14 @@ public sealed class RecoveryCodePage : AppPage
 
     private void Reveal()
     {
-        codeCard.IsVisible = copy.IsVisible = true;
+        codeCard.IsVisible = true;
         reveal.IsVisible = false;
         SemanticScreenReader.Default.Announce("Recovery code revealed");
     }
 
     private void Hide()
     {
-        codeCard.IsVisible = copy.IsVisible = false;
+        codeCard.IsVisible = false;
         reveal.IsVisible = true;
     }
 }

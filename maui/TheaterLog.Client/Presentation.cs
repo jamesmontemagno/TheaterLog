@@ -36,8 +36,39 @@ public sealed record DiaryCounts(int Visits, int Films);
 
 public sealed record DiaryYear(int Year, DiaryCounts Counts, IReadOnlyList<DiaryEntry> Entries);
 
+public enum DiarySort { NewestSeen, OldestSeen, HighestRating, LowestRating, Favorites }
+
 public static class DiaryPresentation
 {
+    public static string SortTitle(DiarySort sort) => sort switch
+    {
+        DiarySort.NewestSeen => "Date seen: newest first",
+        DiarySort.OldestSeen => "Date seen: oldest first",
+        DiarySort.HighestRating => "Rating: highest first",
+        DiarySort.LowestRating => "Rating: lowest first",
+        DiarySort.Favorites => "Favorites first",
+        _ => throw new ArgumentOutOfRangeException(nameof(sort))
+    };
+
+    public static IReadOnlyList<DiaryEntry> Sort(IEnumerable<DiaryEntry> diary, DiarySort sort,
+        IReadOnlySet<int>? favorites = null)
+    {
+        var live = diary.Where(e => !e.Value.Deleted);
+        IOrderedEnumerable<DiaryEntry> ordered = sort switch
+        {
+            DiarySort.NewestSeen => live.OrderByDescending(e => e.Value.SeenDate),
+            DiarySort.OldestSeen => live.OrderBy(e => e.Value.SeenDate),
+            DiarySort.HighestRating => live.OrderBy(e => DiaryMath.Stars(e.Value.RatingHalfStars) is null)
+                .ThenByDescending(e => DiaryMath.Stars(e.Value.RatingHalfStars)).ThenByDescending(e => e.Value.SeenDate),
+            DiarySort.LowestRating => live.OrderBy(e => DiaryMath.Stars(e.Value.RatingHalfStars) is null)
+                .ThenBy(e => DiaryMath.Stars(e.Value.RatingHalfStars)).ThenByDescending(e => e.Value.SeenDate),
+            DiarySort.Favorites => live.OrderByDescending(e => favorites?.Contains(e.Value.MovieId) == true)
+                .ThenByDescending(e => e.Value.SeenDate).ThenByDescending(e => e.Value.UpdatedAt),
+            _ => throw new ArgumentOutOfRangeException(nameof(sort))
+        };
+        return ordered.ThenBy(e => e.Id, StringComparer.Ordinal).ToList();
+    }
+
     public static DiaryCounts Counts(IEnumerable<Viewing> viewings)
     {
         var live = viewings.Where(v => !v.Deleted).ToList();
@@ -46,12 +77,12 @@ public static class DiaryPresentation
 
     /// <summary>Groups diary visits into calendar years and applies the selected order within each year.</summary>
     public static IReadOnlyList<DiaryYear> Years(IReadOnlyList<DiaryEntry> diary, TimeZoneInfo zone,
-        IReadOnlySet<int>? favorites = null, DiarySort sort = DiarySort.Date) => diary
+        DiarySort sort = DiarySort.NewestSeen, IReadOnlySet<int>? favorites = null) => diary
         .Where(e => !e.Value.Deleted)
         .GroupBy(e => TimeZoneInfo.ConvertTime(e.Value.SeenDate, zone).Year)
-        .OrderByDescending(g => g.Key)
+        .OrderBy(g => sort == DiarySort.OldestSeen ? g.Key : -g.Key)
         .Select(g => new DiaryYear(g.Key, Counts(g.Select(e => e.Value)),
-            DiaryMath.Sort(g, favorites ?? new HashSet<int>(), sort, e => e.Value)))
+            Sort(g, sort, favorites)))
         .ToList();
 
     /// <summary>

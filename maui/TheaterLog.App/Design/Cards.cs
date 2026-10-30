@@ -194,10 +194,12 @@ public sealed class DiaryRow : PressableView
     private readonly Label sync = Icons.Glyph(Icons.Sync, Palette.Gold, 16);
     private readonly Label status = Ui.Text(null, TextRole.LabelSmall, Palette.Gold);
     private readonly ImageButton more;
+    private readonly Func<bool>? showYear;
 
-    public DiaryRow(Func<SessionState> state, Action<DiaryEntry> edit, Action<DiaryEntry> menu) : base(16)
+    public DiaryRow(Func<SessionState> state, Action<DiaryEntry> edit, Action<DiaryEntry> menu, Func<bool>? showYear = null) : base(16)
     {
         State = state;
+        this.showYear = showYear;
         more = Ui.IconButton(Icons.MoreVert, "More actions");
         more.VerticalOptions = LayoutOptions.Center;
         more.Clicked += (_, _) => { if (Entry is { } entry) menu(entry); };
@@ -243,7 +245,7 @@ public sealed class DiaryRow : PressableView
         reaction.Text = Formats.Reaction(viewing.Reaction);
         reaction.IsVisible = viewing.Reaction is not null;
         stars.Content = viewing.RatingHalfStars is null ? null : Ui.Stars(viewing.RatingHalfStars, 14);
-        date.Text = Formats.Date(viewing.SeenDate, year: false);
+        date.Text = Formats.Date(viewing.SeenDate, year: showYear?.Invoke() ?? false);
         var shared = viewing.IsShared(state.Group);
         favorite.IsVisible = state.Favorites.Contains(viewing.MovieId);
         sharing.Text = shared ? Icons.Group : Icons.Lock;

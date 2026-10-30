@@ -12,6 +12,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
+- Sort the diary by date seen (newest or oldest first), your rating (highest or lowest first), or Favorites on iOS and Android. Date and Favorites sorts keep year sections; rating sorts rank all visits, with unrated visits last and newest-seen tie-breaks. Favorites puts visits for favorited movies first within each year. The choice is saved on this device for your identity; demo mode keeps it in memory only.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
 - Rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
@@ -270,8 +271,8 @@ The initial service bounds groups to 20 members and pages to 100 items. Movie st
 - Private caches are scoped to identity/group and cleared on identity changes or detected membership loss.
 - Wishlist movies are saved locally with the identity and cleared when private identity data is reset.
 - Removal cannot remotely erase content from a device while that device remains offline.
-- Recovery restores **server-synced** data, not unsynced edits on a lost phone. It revokes the previous device credential and rotates the recovery code.
-- Save the recovery code somewhere private. Losing both it and the device credential means losing access; there is no email-based reset.
+- Recovery restores **server-synced** data, not unsynced edits on a lost phone. Both clients require acknowledgment that importing a code invalidates it and deactivates the previous device credential; other devices using that credential cannot sync until recovered again. Save the replacement recovery code.
+- Save the recovery code somewhere private. Reveal it to use the adjacent copy icon; iOS limits the clipboard copy to this device and expires it after two minutes, while Android marks it sensitive to hide clipboard previews. Losing both it and the device credential means losing access; there is no email-based reset.
 - An owner must transfer ownership or delete the group before leaving/deleting their identity.
 - Viewing location is a home/cinema choice with an optional cinema name; the app does not track precise location.
 

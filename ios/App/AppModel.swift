@@ -4,6 +4,7 @@ import Observation
 import TheaterLogCore
 
 @MainActor @Observable final class AppModel {
+    static let revokedCredentialMessage = "Your credential was revoked. Your private diary and unsynced visits remain on this device. Open Settings to export any unsynced work before recovering; recovery replaces all local data."
     let store: LocalStore
     let api: APIClient
     private(set) var isDemo = false
@@ -103,6 +104,9 @@ import TheaterLogCore
             try store.context.save()
             try reload()
             if !isolated {
+                if hasIdentity && !isAuthenticated {
+                    errorMessage = Self.revokedCredentialMessage
+                }
                 monitor.pathUpdateHandler = { [weak self] path in
                     let connected = path.status == .satisfied
                     Task { @MainActor [weak self] in
@@ -713,7 +717,7 @@ import TheaterLogCore
                     isAuthenticated = false
                     try KeychainVault.remove("credential")
                     try adopt(nil)
-                    errorMessage = "Your credential was revoked. Your private diary and unsynced visits remain on this device. Export any unsynced work before recovering; recovery replaces all local data."
+                    errorMessage = Self.revokedCredentialMessage
                     return
                 }
                 if apiError.status == 403 {

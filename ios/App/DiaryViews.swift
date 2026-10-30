@@ -5,9 +5,11 @@ struct DiaryView: View {
     @Environment(AppModel.self) private var model
     @State private var editing: Viewing?
     @State private var deleting: Viewing?
-    @State private var sort: DiarySort = .date
+    @State private var sort = DiarySort.newestSeen
+    private var sortedEntries: [Viewing] { sort.sorted(model.entries, favoriteMovieIDs: model.favorites) }
     private var years: [Int] {
-        Array(Set(model.liveEntries.map { Calendar.current.component(.year, from: $0.seenDate) })).sorted(by: >)
+        let values = Array(Set(sortedEntries.map { Calendar.current.component(.year, from: $0.seenDate) }))
+        return values.sorted { sort == .oldestSeen ? $0 < $1 : $0 > $1 }
     }
     var body: some View {
         NavigationStack {
@@ -19,13 +21,6 @@ struct DiaryView: View {
                         countLabel(counts.movies, label: "unique films")
                         Spacer()
                     }.padding(.vertical, 12)
-                    Picker("Sort diary", selection: $sort) {
-                        ForEach(DiarySort.allCases, id: \.self) { value in
-                            Text(value.title).tag(value)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("diarySort")
                 }.listRowBackground(Color.clear)
                 if !model.conflicts.isEmpty {
                     Section {
@@ -40,38 +35,41 @@ struct DiaryView: View {
                         description: Text("Find a film in Discover, then log your first cinema visit. Repeat visits get their own ticket."))
                         .listRowBackground(Color.clear)
                 }
-                ForEach(years, id: \.self) { year in
-                    let visits = DiaryMath.sorted(
-                        model.liveEntries.filter { Calendar.current.component(.year, from: $0.seenDate) == year },
-                        favoriteMovieIDs: model.favorites,
-                        sort: sort)
-                    Section {
-                        ForEach(visits) { entry in
-                            Button { editing = entry } label: {
-                                DiaryRow(entry: entry, movie: model.movies[entry.movieId],
-                                         pending: model.pending.contains { $0.entryId == entry.id },
-                                         isFavorite: model.favorites.contains(entry.movieId))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("diary-entry-\(entry.id)")
-                            .task(id: entry.movieId) {
-                                if model.movies[entry.movieId] == nil { _ = await model.movie(entry.movieId) }
-                            }
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { deleting = entry }
-                                Button("Edit") { editing = entry }.tint(.cinemaGold)
-                            }
+                if sort.groupsByYear {
+                    ForEach(years, id: \.self) { year in
+                        let visits = sortedEntries.filter { Calendar.current.component(.year, from: $0.seenDate) == year }
+                        Section {
+                            diaryRows(visits)
+                        } header: {
+                            let counts = DiaryMath.counts(visits)
+                            Text("\(String(year)) · \(counts.visits) visits · \(counts.movies) films")
                         }
-                    } header: {
-                        let counts = DiaryMath.counts(visits)
-                        Text("\(String(year)) · \(counts.visits) visits · \(counts.movies) films")
                     }
+                } else if !sortedEntries.isEmpty {
+                    Section {
+                        diaryRows(sortedEntries)
+                    } header: { Text("\(sort.title) · unrated last") }
                 }
             }
             .scrollContentBackground(.hidden).background(Color.cinemaBlack)
             .navigationTitle("Your diary")
             .refreshable { await model.sync() }
+            .onAppear { sort = model.store.diarySort }
+            .onChange(of: sort) { _, value in model.store.diarySort = value }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort diary", selection: $sort) {
+                            ForEach(DiarySort.allCases, id: \.self) { value in
+                                Text(value.title).tag(value)
+                            }
+                        }
+                    } label: {
+                        Label("Sort diary", systemImage: "arrow.up.arrow.down")
+                    }
+                    .accessibilityIdentifier("sortDiary")
+                    .accessibilityValue(sort.title)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: model.diaryExport) { Label("Export diary", systemImage: "square.and.arrow.up") }
                 }
@@ -87,6 +85,25 @@ struct DiaryView: View {
             } message: { Text("It will be removed from your diary and your circle after syncing. Deletion cannot be undone.") }
         }
     }
+    private func diaryRows(_ entries: [Viewing]) -> some View {
+        ForEach(entries) { entry in
+            Button { editing = entry } label: {
+                DiaryRow(entry: entry, movie: model.movies[entry.movieId],
+                         pending: model.pending.contains { $0.entryId == entry.id },
+                         isFavorite: model.favorites.contains(entry.movieId),
+                         showYear: !sort.groupsByYear)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("diary-entry-\(entry.id)")
+            .task(id: entry.movieId) {
+                if model.movies[entry.movieId] == nil { _ = await model.movie(entry.movieId) }
+            }
+            .swipeActions {
+                Button("Delete", role: .destructive) { deleting = entry }
+                Button("Edit") { editing = entry }.tint(.cinemaGold)
+            }
+        }
+    }
     private func countLabel(_ count: Int, label: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(count.formatted()).font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(Color.cinemaGold)
@@ -100,6 +117,7 @@ struct DiaryRow: View {
     let movie: Movie?
     let pending: Bool
     let isFavorite: Bool
+    var showYear = false
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             if let movie {
@@ -111,7 +129,8 @@ struct DiaryRow: View {
                     if let reaction = entry.reaction { Text("\(reaction.symbol) \(reaction.title)").font(.subheadline) }
                     RatingLabel(halfStars: entry.ratingHalfStars)
                 }
-                Text(entry.seenDate, format: .dateTime.month(.abbreviated).day()).font(.caption).foregroundStyle(.secondary)
+                Text(entry.seenDate, format: showYear ? .dateTime.month(.abbreviated).day().year() : .dateTime.month(.abbreviated).day())
+                    .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     if isFavorite {
                         Image(systemName: "bookmark.fill")

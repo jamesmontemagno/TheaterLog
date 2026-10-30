@@ -42,7 +42,7 @@ Use a bookmark instead of the Wishlist's heart or the rating's star. iOS uses th
 
 The diary currently presents individual visits newest first, grouped by year. The Favorites sort should remain a sort of diary visits, not silently convert the diary into a unique-movie list.
 
-The diary remains a list of individual visits grouped by year. Date sorts newest first. Rating sorts rated visits first by rating descending, then by visit date descending; unrated visits follow. Favorites sorts visits for favorited movies before other visits, then by visit date descending. Ties use last update and stable visit ID ordering. Sorting does not group repeat visits or change visit counts. Date is the default, and sort selection is temporary for the current diary screen.
+The diary remains a list of individual visits. Date seen supports newest-first and oldest-first ordering with year sections. Rating supports highest-first and lowest-first ordering across all years; unrated visits follow, with newest-seen and stable visit ID tie-breaks. Favorites keeps newest-first year sections and puts visits for favorited movies first within each year, then orders by visit date descending, last update, and stable visit ID. Sorting does not group repeat visits or change visit counts. Newest seen is the default. Sort selection is saved on the device per identity; demo mode keeps it in memory only.
 
 ## Acceptance criteria
 
@@ -52,12 +52,12 @@ Implemented contract:
 - Favorites are private and device-local; they do not follow identity recovery to another device.
 - Favorite state is independent of diary-entry creation, editing, deletion, ratings, wishlist operations, and circle membership.
 - A dedicated add/remove interaction, terminology, initial surfaces, and distinct accessible icon treatment are present.
-- The #11 sort modes and tie-breakers are as described above; sort selection is not persisted.
+- The #11 sort modes and tie-breakers are as described above; sort selection is persisted per identity on the device.
 - The main diary visit row shows a bookmark marker for favorited movies.
 
 ## Implementation notes
 
-Favorites are persisted locally per identity in both clients. No backend endpoint or sync behavior is added. Android's SQLite schema upgrades from version 1 by creating the new `favorites` table; iOS uses the identity-keyed local preferences store. Both apps expose the control on movie details and the three diary sort modes, with tests for independent favorite state and ordering. The demo seeds sample Favorites.
+Favorites are persisted locally per identity in both clients. No backend endpoint or sync behavior is added. Android's SQLite schema upgrades from version 1 by creating the new `favorites` table; iOS uses the identity-keyed local preferences store. Both apps expose the control on movie details and five options in the diary sort menu, with tests for independent favorite state and ordering. The demo seeds sample Favorites.
 
 ## Existing behavior and references
 

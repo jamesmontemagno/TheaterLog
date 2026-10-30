@@ -94,6 +94,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
     private var transientSearchIDs: [Int] = []
     private var transientWishlistMovies: [Movie] = []
     private var transientFavoriteMovieIDs: [Int] = []
+    private var transientDiarySort = DiarySort.newestSeen
 
     init(inMemory: Bool = false) throws {
         defaults = inMemory ? nil : .standard
@@ -126,6 +127,24 @@ typealias AccountState = TheaterSchemaV1.AccountState
     }
     private var favoritesKey: String? {
         state.identityId.map { "theaterlog.favoriteMovieIDs.\($0)" }
+    }
+    private var diarySortKey: String? {
+        state.identityId.map { "theaterlog.diarySort.\($0)" }
+    }
+    var diarySort: DiarySort {
+        get {
+            guard let defaults else { return transientDiarySort }
+            guard let diarySortKey, let value = defaults.string(forKey: diarySortKey) else { return .newestSeen }
+            return DiarySort(rawValue: value) ?? .newestSeen
+        }
+        set {
+            guard let defaults else {
+                transientDiarySort = newValue
+                return
+            }
+            guard let diarySortKey else { return }
+            defaults.set(newValue.rawValue, forKey: diarySortKey)
+        }
     }
     func recentSearchIDs() -> [Int] {
         guard let defaults else { return transientSearchIDs }
@@ -228,9 +247,11 @@ typealias AccountState = TheaterSchemaV1.AccountState
             if let recentSearchKey { defaults?.removeObject(forKey: recentSearchKey) }
             if let wishlistKey { defaults?.removeObject(forKey: wishlistKey) }
             if let favoritesKey { defaults?.removeObject(forKey: favoritesKey) }
+            if let diarySortKey { defaults?.removeObject(forKey: diarySortKey) }
             transientSearchIDs = []
             transientWishlistMovies = []
             transientFavoriteMovieIDs = []
+            transientDiarySort = .newestSeen
             state.identityId = nil; state.groupData = nil; state.cursor = nil
             try context.save()
         } catch { context.rollback(); throw error }

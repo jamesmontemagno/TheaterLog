@@ -17,6 +17,39 @@ import XCTest
         }
     }
 
+    /// Adding from the toolbar asks whether to share with the crew; keep the movie private when it appears.
+    private func keepNewWishlistMoviePrivate(in app: XCUIApplication) {
+        let keep = app.buttons["Keep private"]
+        if keep.waitForExistence(timeout: 2) { keep.tap() }
+    }
+
+    func testToolbarWishlistAddOffersExplicitCrewShare() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        let arrival = app.buttons[DemoArrivalFixture.buttonIdentifier]
+        XCTAssertTrue(arrival.waitForExistence(timeout: 10))
+        arrival.tap()
+        let save = app.buttons["toggleWishlist"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        let share = app.buttons["Share with crew"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        let state = app.descendants(matching: .any)["wishlistShareState"]
+        reveal(state, in: app)
+        let shared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Shared with Movie Night Crew"),
+                                               object: state)
+        XCTAssertEqual(XCTWaiter.wait(for: [shared], timeout: 5), .completed)
+        // Removing never prompts, and re-adding while still shared does not prompt again.
+        save.tap()
+        XCTAssertFalse(app.buttons["Share with crew"].waitForExistence(timeout: 1))
+        save.tap()
+        XCTAssertFalse(app.buttons["Share with crew"].waitForExistence(timeout: 1))
+        XCTAssertEqual(save.label, "Remove from wishlist")
+    }
+
     func testCircleWishlistPrivateSaveExplicitShareAndRemove() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
@@ -31,6 +64,7 @@ import XCTest
         XCTAssertTrue(arrival.label.contains("Jordan"))
         arrival.tap()
         app.buttons["toggleWishlist"].tap()
+        keepNewWishlistMoviePrivate(in: app)
         XCTAssertEqual(app.buttons["toggleWishlist"].label, "Remove from wishlist")
         let state = app.descendants(matching: .any)["wishlistShareState"]
         reveal(state, in: app)
@@ -183,6 +217,7 @@ import XCTest
         let wishlistButton = app.buttons["toggleWishlist"]
         XCTAssertTrue(wishlistButton.waitForExistence(timeout: 5))
         wishlistButton.tap()
+        keepNewWishlistMoviePrivate(in: app)
         XCTAssertEqual(wishlistButton.label, "Remove from wishlist")
         app.buttons["logVisit"].tap()
         let locationMode = app.segmentedControls["viewingLocationMode"]
@@ -215,6 +250,7 @@ import XCTest
         let save = app.buttons["toggleWishlist"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
+        keepNewWishlistMoviePrivate(in: app)
         app.tabBars.buttons["Log"].tap()
         let saved = app.buttons["log-movie-329865"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
@@ -238,6 +274,7 @@ import XCTest
         let save = app.buttons["toggleWishlist"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
+        keepNewWishlistMoviePrivate(in: app)
         app.tabBars.buttons["Log"].tap()
         let saved = app.buttons["log-movie-329865"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
@@ -287,21 +324,12 @@ import XCTest
         app.tabBars.buttons["Discover"].tap()
         app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
 
-        let detailsButton = app.buttons["movie-details-disclosure"]
-        XCTAssertTrue(detailsButton.waitForExistence(timeout: 10))
         let releaseDate = app.descendants(matching: .any)["movieReleaseDate"]
-        XCTAssertFalse(releaseDate.exists)
-        detailsButton.tap()
-        XCTAssertTrue(releaseDate.waitForExistence(timeout: 5))
+        XCTAssertTrue(releaseDate.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["movie-details-disclosure"].exists)
         XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
         XCTAssertEqual(app.descendants(matching: .any)["movieRuntime"].label, "Runtime: \(DemoArrivalFixture.runtime)")
         XCTAssertEqual(app.descendants(matching: .any)["movieGenres"].label, "Genres: \(DemoArrivalFixture.genres)")
-
-        detailsButton.tap()
-        XCTAssertTrue(releaseDate.waitForNonExistence(timeout: 5))
-        detailsButton.tap()
-        XCTAssertTrue(releaseDate.waitForExistence(timeout: 5))
-        XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
     }
 
     func testExtendedDetailsRemainCollapsedUntilRequested() {

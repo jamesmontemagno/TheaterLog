@@ -134,4 +134,10 @@ public struct SharedWishlist: Codable, Sendable, Equatable {
     }
     public func state(for movieId: Int) -> WishlistState? { states.first { $0.movieId == movieId } }
     public func intent(for movieId: Int) -> WishlistIntent? { outbox.first { $0.movieId == movieId } }
+    /// The latest pending decision wins over the confirmed server state.
+    public func desiredShared(for movieId: Int) -> Bool {
+        outbox.last(where: { $0.movieId == movieId })?.shared ?? state(for: movieId)?.shared ?? false
+    }
+    /// Offer sharing only when the movie is neither shared nor waiting to be shared.
+    public func shouldOfferShare(for movieId: Int) -> Bool { !desiredShared(for: movieId) }
 }

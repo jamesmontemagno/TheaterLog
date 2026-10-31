@@ -547,6 +547,22 @@ struct SharedWishlistAppTests {
         #expect(model.sharedWishlist?.outbox.isEmpty == true)
     }
 
+    @Test func shareConfirmationRejectsChangedCrewScope() async throws {
+        let transport = WishlistTestTransport()
+        let model = try makeModel(transport: transport)
+        model.toggleWishlist(movie)
+        let offered = try #require(model.wishlistScope)
+        try model.store.setGroup(WishlistTestTransport.group("other-crew"))
+        try model.reload()
+        let current = try #require(model.wishlistScope)
+        #expect(current != offered)
+        await model.setWishlistShare(movie, shared: true, expectedScope: offered)
+        #expect(await transport.bodies().isEmpty)
+        #expect(model.sharedWishlist?.outbox.isEmpty ?? true)
+        #expect(model.sharedWishlist?.state(for: movie.id) == nil)
+        #expect(model.wishlist == [movie])
+    }
+
     @Test func offlineAddThenRemoveSerializesAndKeepsPersonalWishlist() async throws {
         let transport = WishlistTestTransport()
         let model = try makeModel(transport: transport)

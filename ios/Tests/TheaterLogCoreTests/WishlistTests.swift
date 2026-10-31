@@ -81,6 +81,21 @@ struct WishlistTests {
         #expect(original != WishlistScope(identityId: "me", group: otherCircle))
     }
 
+    @Test func shareOfferSkipsSharedAndPendingShareButNeverQueuesAnything() throws {
+        var snapshot = SharedWishlist(scope: WishlistScope(identityId: "me", group: try group()))
+        #expect(snapshot.shouldOfferShare(for: 42))
+        snapshot.remember(WishlistState(movieId: 42, membershipId: "membership", shared: true))
+        #expect(!snapshot.shouldOfferShare(for: 42))
+        snapshot.outbox.append(WishlistIntent(movieId: 42, shared: false))
+        #expect(snapshot.shouldOfferShare(for: 42))
+        snapshot.outbox.append(WishlistIntent(movieId: 42, shared: true))
+        #expect(!snapshot.shouldOfferShare(for: 42))
+        snapshot.outbox.removeAll()
+        snapshot.remember(WishlistState(movieId: 42, membershipId: "membership", shared: false))
+        #expect(snapshot.shouldOfferShare(for: 42))
+        #expect(snapshot.outbox.isEmpty)
+    }
+
     @Test func confirmedRemovalUpdatesCachedAttributionAndSurvivesPersistence() throws {
         var snapshot = SharedWishlist(scope: WishlistScope(identityId: "me", group: try group()))
         let members = try Wire.decoder().decode([Member].self, from: Data(#"""

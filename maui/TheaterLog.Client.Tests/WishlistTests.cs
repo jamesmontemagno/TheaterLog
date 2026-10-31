@@ -26,6 +26,28 @@ public sealed class WishlistTests
     }
 
     [Fact]
+    public async Task ShareOfferSkipsSharedAndPendingShareAndNeverQueuesByItself()
+    {
+        await using var h = await Open();
+        await h.Session.SyncAsync();
+        await h.Session.ToggleWishlistAsync(TestData.Film);
+        Assert.True(h.State.SharedWishlist.ShouldOfferShare(TestData.Film.Id));
+        Assert.Empty(h.State.SharedWishlist.Pending);
+        h.Server.Offline = true;
+        h.Session.SetOnline(false);
+        await h.Session.ShareWishlistAsync(TestData.Film, true);
+        Assert.False(h.State.SharedWishlist.ShouldOfferShare(TestData.Film.Id));
+        await h.Session.ShareWishlistAsync(TestData.Film, false);
+        Assert.True(h.State.SharedWishlist.ShouldOfferShare(TestData.Film.Id));
+        h.Server.Offline = false;
+        h.Session.SetOnline(true);
+        await h.Session.ShareWishlistAsync(TestData.Film, true);
+        await h.Session.SyncAsync();
+        Assert.True(h.State.SharedWishlist.Own[TestData.Film.Id].Shared);
+        Assert.False(h.State.SharedWishlist.ShouldOfferShare(TestData.Film.Id));
+    }
+
+    [Fact]
     public async Task OfflineAddThenRemovePersistsAndSerializesVersionsAfterRelaunch()
     {
         await using var h = await Open();

@@ -10,9 +10,10 @@ public interface IMovies
     Task<MoviePage> Search(string query, int page);
     Task<MoviePage> Upcoming(int page);
     Task<Movie> Get(int id);
+    Task<MovieDetails> Details(int id);
 }
 
-public sealed class TmdbMovies(HttpClient http, IStore store, Throttle throttle, TimeProvider clock) : IMovies
+public sealed partial class TmdbMovies(HttpClient http, IStore store, Throttle throttle, TimeProvider clock, IAppEvents? events = null) : IMovies
 {
     public async Task<MoviePage> Search(string query, int page)
     {

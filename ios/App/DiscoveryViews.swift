@@ -551,6 +551,8 @@ struct MovieDetailView: View {
                         Text("Movie details")
                             .accessibilityIdentifier("movie-details-disclosure")
                     }
+                    MovieExtendedDetailsView(movieId: movie.id)
+                        .id("\(model.identityId ?? "")/\(movie.id)")
                     WishlistSharingView(movie: displayed)
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 16) {

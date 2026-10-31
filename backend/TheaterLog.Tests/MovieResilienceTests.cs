@@ -160,6 +160,7 @@ public sealed class MovieResilienceTests
 
     private sealed class SwitchableMovies : IMovies
     {
+        public Task<MovieDetails> Details(int id) => throw new NotSupportedException();
         public int? Error { get; set; }
         public Task<Movie> Get(int id) => Error is int status
             ? Task.FromException<Movie>(new ApiException(status, "movies_unavailable", "Unavailable"))

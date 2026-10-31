@@ -304,6 +304,22 @@ import XCTest
         XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
     }
 
+    func testExtendedDetailsRemainCollapsedUntilRequested() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
+        let disclosure = app.buttons["extendedDetailsDisclosure"]
+        for _ in 0..<4 where !disclosure.isHittable { app.swipeUp() }
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Sample actor"].exists)
+        disclosure.tap()
+        XCTAssertTrue(app.staticTexts["Sample actor"].waitForExistence(timeout: 5))
+        disclosure.tap()
+        XCTAssertTrue(app.staticTexts["Sample actor"].waitForNonExistence(timeout: 5))
+    }
+
     func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]

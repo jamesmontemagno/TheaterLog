@@ -57,7 +57,7 @@ public sealed class StoreTests
             var snapshot = await store.SnapshotAsync("viewer", "");
             Assert.Equal([42], snapshot.Wishlist);
             Assert.Equal([42], snapshot.Favorites);
-            Assert.Equal(2, store.SchemaVersion);
+            Assert.Equal(LocalStore.CurrentSchemaVersion, store.SchemaVersion);
         }
         finally
         {

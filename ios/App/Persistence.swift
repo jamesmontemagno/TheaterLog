@@ -5,7 +5,7 @@ import TheaterLogCore
 enum TheaterSchemaV1: VersionedSchema {
     static var versionIdentifier: Schema.Version { .init(1, 0, 0) }
     static var models: [any PersistentModel.Type] {
-        [LocalEntry.self, CachedMovie.self, CachedFeed.self, PendingWrite.self, AccountState.self]
+        [LocalEntry.self, CachedMovie.self, CachedExtendedDetails.self, CachedFeed.self, PendingWrite.self, AccountState.self]
     }
 
     @Model final class LocalEntry {
@@ -38,6 +38,22 @@ enum TheaterSchemaV1: VersionedSchema {
             expiresAt = .now.addingTimeInterval(86_400)
         }
         func value() throws -> Movie { try Wire.decoder().decode(Movie.self, from: data) }
+    }
+
+    @Model final class CachedExtendedDetails {
+        @Attribute(.unique) var key: String
+        var identityId: String
+        var movieId: Int
+        var schemaVersion: Int
+        var data: Data
+        var lastAccessAt: Date
+        init(identityId: String, movieId: Int, value: CachedMovieDetails, now: Date) throws {
+            key = "\(identityId)/\(movieId)"; self.identityId = identityId; self.movieId = movieId
+            schemaVersion = 1; data = try Wire.encoder().encode(value); lastAccessAt = now
+        }
+        func value() throws -> CachedMovieDetails {
+            try Wire.decoder().decode(CachedMovieDetails.self, from: data)
+        }
     }
 
     @Model final class CachedFeed {
@@ -82,6 +98,7 @@ enum TheaterMigrationPlan: SchemaMigrationPlan {
 
 typealias LocalEntry = TheaterSchemaV1.LocalEntry
 typealias CachedMovie = TheaterSchemaV1.CachedMovie
+typealias CachedExtendedDetails = TheaterSchemaV1.CachedExtendedDetails
 typealias CachedFeed = TheaterSchemaV1.CachedFeed
 typealias PendingWrite = TheaterSchemaV1.PendingWrite
 typealias AccountState = TheaterSchemaV1.AccountState
@@ -121,6 +138,8 @@ typealias AccountState = TheaterSchemaV1.AccountState
             context.insert(state)
             try context.save()
         }
+        try pruneMovieDetails()
+        try context.save()
     }
 
     func entries() throws -> [LocalEntry] {
@@ -263,6 +282,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
         let records = cached.map { MetadataCacheRecord(movieId: $0.id, expiresAt: $0.expiresAt) }
         let evictions = MetadataCachePolicy.evictionIDs(records: records, protectedMovieIDs: protected, limit: limit)
         for row in cached where evictions.contains(row.id) { context.delete(row) }
+        try pruneMovieDetails()
     }
     func saveDraft(_ viewing: Viewing, movie: Movie, deleting: Bool = false) throws {
         do {
@@ -284,6 +304,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
             for row in try entries() { context.delete(row) }
             for row in try pending() { context.delete(row) }
             for row in try movies() { context.delete(row) }
+            for row in try context.fetch(FetchDescriptor<CachedExtendedDetails>()) { context.delete(row) }
             try clearFeed()
             try clearSharedWishlist()
             if let recentSearchKey { defaults?.removeObject(forKey: recentSearchKey) }

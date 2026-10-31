@@ -8,6 +8,19 @@ namespace TheaterLog.Tests;
 
 public sealed class TelemetryTests
 {
+    [Theory]
+    [InlineData("movies.details")]
+    [InlineData("movies.details.upstream")]
+    public void ExtendedDetailsEventsAreAllowed(string operation)
+    {
+        Assert.Equal("movies.details", SafeTelemetryProcessor.Operation("GET", ["movies", "42", "details"]));
+        var sink = new Sink();
+        var telemetry = new EventTelemetry("theaterlog.request");
+        telemetry.Properties["operation"] = operation;
+        telemetry.Properties["status"] = "200";
+        new SafeTelemetryProcessor(sink).Process(telemetry);
+        Assert.Single(sink.Items);
+    }
     [Fact]
     public void AutomaticTelemetryAndUnknownEventsAreDiscarded()
     {

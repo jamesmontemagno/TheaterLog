@@ -481,7 +481,7 @@ public sealed class WishlistTests
             db.Execute("DROP TABLE shared_wishlist");
         }
         await h.OpenAsync();
-        Assert.Equal(2, h.Session.Store.SchemaVersion);
+        Assert.Equal(LocalStore.CurrentSchemaVersion, h.Session.Store.SchemaVersion);
         Assert.Contains(TestData.Film.Id, h.State.Wishlist);
         Assert.Empty(h.State.SharedWishlist.Pending);
     }

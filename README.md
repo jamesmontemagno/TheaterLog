@@ -6,6 +6,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
+- Expand **More details** to load tagline, original title/language, US certification, directors, up to 10 cast members and a YouTube trailer. Extended details are saved locally for offline return visits; browsing, opening a movie and background hydration never fetch them.
 - Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them. Open a film's details before recording each viewing.
 - Mark movies as private Favorites independently of wishlist intent, viewings, and ratings; sort diary visits by date, rating, or Favorite status.
 - Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
@@ -254,6 +255,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | GET | `/movies/search?q=...&page=1` | Paginated TMDB search |
 | GET | `/movies/upcoming?page=1` | Upcoming US theatrical releases from TMDB, cached for 24 hours per page |
 | GET | `/movies/{movieId}` | Movie metadata |
+| GET | `/movies/{movieId}/details` | On-demand extended details, shared seven-day backend cache |
 | GET / PUT / DELETE | `/viewings/{id}` | Read current viewing, create/update, or delete with tombstone |
 | GET | `/diary?cursor=...&limit=...` | Paginated personal diary |
 | GET | `/sync?cursor=...&limit=...` | Incremental changes, including tombstones |
@@ -264,6 +266,8 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 Each visit has a client-generated ID. Writes carry a stable `mutationId`; edits/deletions also carry `expectedVersion`. Reusing a mutation identifier with different content is invalid. A version conflict must be resolved explicitly, not silently overwritten. Deleted entries cannot be resurrected; another visit needs a new ID.
 
 Upcoming pages refresh independently, so adjacent pages can briefly reflect different TMDB update times.
+
+Extended movie details use a separate version-1 contract (`movieId`, `schemaVersion`, `tagline`, `originalTitle`, `originalLanguage`, `usCertification`, `directors`, `cast`, `youtubeTrailerKey`, `fetchedAt`). Optional fields may be null; cast and directors may be empty. Only expanding **More details** or tapping its retry button can request this endpoint. Both apps show identity-scoped saved details immediately, reuse fresh details without networking for 30 days from `fetchedAt`, and refresh stale data on demand. A failed refresh keeps saved details visible with an inline retry; a 404 is cached as unavailable for one day without automatic retries. Extended data has a hard 180-day retention limit, including saved movies, to remain within TMDB's six-month caching restriction; expired content is removed on startup/cache access without fetching anything. Basic movie lookup, feed/list loading and hydration remain separate.
 
 Recovery requests include `recoveryCode`, `replacementCredential`, and `replacementRecoveryCode`. The client generates and saves the replacement secrets in Keychain before sending the request. Retrying that exact attempt returns the same credentials after a lost response rather than rotating again or locking the person out. Secrets are high-entropy and bound to the existing identity; the server stores only verifiers.
 
@@ -328,4 +332,6 @@ There are no publish-profile credentials. Storage shared-key access and anonymou
 
 ## Movie data
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. Movie information and artwork are provided by [The Movie Database](https://www.themoviedb.org/). Review TMDB's current API usage, attribution/logo, and licensing requirements before distributing the app.
+This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Movie information and artwork are provided by [The Movie Database](https://www.themoviedb.org/). Review TMDB's current [API Terms of Use](https://www.themoviedb.org/api-terms-of-use), attribution/logo, and licensing requirements before distributing the app.
+
+Extended metadata uses one TMDB request with appended credits, release dates and videos after an explicit user action. Certification is labelled **US** and is not a worldwide age rating. Trailer links open YouTube only when a valid video key is available. Region-specific streaming/watch providers are intentionally excluded from v1: adding them would require a region/freshness policy and [JustWatch attribution](https://developer.themoviedb.org/reference/movie-watch-providers). Existing TMDB logo and notice attribution remain required; see [TMDB's attribution FAQ](https://developer.themoviedb.org/docs/faq).

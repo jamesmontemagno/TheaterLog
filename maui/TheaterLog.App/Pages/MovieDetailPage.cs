@@ -34,6 +34,15 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private string? statsMessage;
     private CircleInputs? renderedCircle;
     private bool detailsOpen;
+    private readonly VerticalStackLayout extendedRows = new() { Spacing = 12, Padding = new Thickness(16, 0, 16, 16), IsVisible = false };
+    private readonly Label extendedChevron = Icons.Glyph(Icons.ExpandMore, Palette.OnSurfaceVariant);
+    private readonly PressableView extendedToggle = new(Theme.CardRadius);
+    private CachedMovieDetails? extended;
+    private string? extendedMessage;
+    private string? extendedIdentity;
+    private bool extendedOpen;
+    private bool extendedLoading;
+    private long extendedRequest;
     private readonly VerticalStackLayout wishlistSharing = new() { Spacing = 8 };
     private string? wishlistKey;
     private string? wishlistStateError;
@@ -58,6 +67,18 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         detailToggle.Clicked += (_, _) => SetDetails(!detailsOpen);
         detailRows.IsVisible = false;
         var details = Ui.Card(new VerticalStackLayout { Children = { detailToggle, detailRows } }, new Thickness(0));
+        var extendedHeader = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], Padding = new Thickness(16, 14), MinimumHeightRequest = 56 };
+        extendedHeader.Add(Ui.Text("More details", TextRole.TitleMedium), 0);
+        extendedHeader.Add(extendedChevron, 1);
+        extendedToggle.Body = extendedHeader;
+        extendedToggle.AutomationId = "ExtendedDetailsDisclosure";
+        SemanticProperties.SetDescription(extendedToggle, "More details, collapsed");
+        extendedToggle.Clicked += async (_, _) =>
+        {
+            SetExtendedOpen(!extendedOpen);
+            if (extendedOpen) await LoadExtended();
+        };
+        var extendedCard = Ui.Card(new VerticalStackLayout { Children = { extendedToggle, extendedRows } }, new Thickness(0));
 
         var hero = new Grid { HeightRequest = 310 };
         hero.Add(backdrop);
@@ -76,7 +97,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         {
             Spacing = 20,
             Padding = new Thickness(Theme.PagePadding, 0, Theme.PagePadding, 32),
-            Children = { heading, log, favorite, wishlistSharing, overview, seen, details, circle, Ui.Attribution() }
+            Children = { heading, log, favorite, wishlistSharing, overview, seen, details, extendedCard, circle, Ui.Attribution() }
         };
         var scroll = new ScrollView
         {
@@ -129,6 +150,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     {
         if (query.TryGetValue("movie", out var value) && value is Movie selected)
         {
+            ResetExtended();
             movie = Host.State.Movies.TryGetValue(selected.Id, out var cached) && cached.HasDetails() ? cached : selected;
             statsKey = null;
             ShowMovie();
@@ -148,10 +170,18 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         loading?.Cancel();
         loading = null;
         statsKey = null;
+        extendedRequest++;
+        extendedLoading = false;
+        SetExtendedOpen(false);
     }
 
     protected override void Render(SessionState state)
     {
+        if (extendedIdentity != state.IdentityId)
+        {
+            ResetExtended();
+            extendedIdentity = state.IdentityId;
+        }
         if (state.Movies.TryGetValue(movie.Id, out var cached) && cached.HasDetails() && cached != movie)
         {
             movie = cached;
@@ -209,6 +239,94 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         if (bar.Opacity == progress) return;
         bar.Opacity = barTitle.Opacity = progress;
         bar.InputTransparent = progress == 0;
+    }
+
+    private void ResetExtended()
+    {
+        extendedRequest++;
+        extendedLoading = false;
+        extended = null;
+        extendedMessage = null;
+        extendedRows.Clear();
+        SetExtendedOpen(false);
+    }
+
+    private void SetExtendedOpen(bool open)
+    {
+        extendedOpen = open;
+        extendedRows.IsVisible = open;
+        extendedChevron.Text = open ? Icons.ExpandLess : Icons.ExpandMore;
+        SemanticProperties.SetDescription(extendedToggle, open ? "More details, expanded" : "More details, collapsed");
+    }
+
+    private async Task LoadExtended()
+    {
+        if (extendedLoading || movie.Id <= 0) return;
+        var id = movie.Id;
+        var identityId = State.IdentityId;
+        var request = ++extendedRequest;
+        extendedLoading = true;
+        extendedMessage = null;
+        try
+        {
+            var saved = await Session.CachedDetailsAsync(id);
+            if (request != extendedRequest || identityId != State.IdentityId || id != movie.Id) return;
+            extended = saved;
+            RenderExtended();
+            var result = await Session.ExtendedDetailsAsync(id);
+            if (request != extendedRequest || identityId != State.IdentityId || id != movie.Id) return;
+            extended = result;
+        }
+        catch (Exception error)
+        {
+            if (request != extendedRequest || identityId != State.IdentityId || id != movie.Id) return;
+            extendedMessage = (extended?.Details is null ? "" : "Showing saved details. ") + ClientSession.Describe(error);
+        }
+        finally
+        {
+            if (request == extendedRequest)
+            {
+                extendedLoading = false;
+                RenderExtended();
+            }
+        }
+    }
+
+    private void RenderExtended()
+    {
+        extendedRows.Clear();
+        if (extended?.Details is { } details)
+        {
+            if (details.Tagline is { } tagline) extendedRows.Add(Ui.Text(tagline, TextRole.BodyLarge, Palette.OnSurfaceVariant));
+            if (details.OriginalTitle is { } original) extendedRows.Add(DetailRow("Original title", original));
+            if (details.OriginalLanguage is { } language) extendedRows.Add(DetailRow("Original language", language));
+            if (details.UsCertification is { } certification) extendedRows.Add(DetailRow("US certification", certification));
+            if (details.Directors.Count > 0) extendedRows.Add(DetailRow("Directed by", string.Join(", ", details.Directors)));
+            if (details.Cast.Count > 0)
+            {
+                extendedRows.Add(Ui.Text("Cast", TextRole.TitleMedium));
+                foreach (var member in details.Cast)
+                    extendedRows.Add(DetailRow(member.Name, member.Character ?? ""));
+            }
+            if (details.YoutubeTrailerKey is { } key &&
+                System.Text.RegularExpressions.Regex.IsMatch(key, @"\A[A-Za-z0-9_-]{11}\z"))
+                extendedRows.Add(Ui.Button("Watch trailer on YouTube", ButtonKind.Outlined, Icons.OpenInNew,
+                    async (_, _) => await Launcher.Default.OpenAsync(new Uri("https://www.youtube.com/watch?v=" + key))));
+            if (details.Tagline is null && details.OriginalTitle is null && details.OriginalLanguage is null &&
+                details.UsCertification is null && details.Directors.Count == 0 && details.Cast.Count == 0 &&
+                details.YoutubeTrailerKey is null)
+                extendedRows.Add(Ui.Secondary("No additional details are available for this movie."));
+        }
+        if (extended?.Unavailable == true) extendedRows.Add(Ui.Secondary("Additional details are unavailable."));
+        if (extendedLoading) extendedRows.Add(Ui.Secondary(extended?.Details is null ? "Loading details..." : "Updating saved details..."));
+        if (extendedMessage is { } message)
+        {
+            extendedRows.Add(Ui.Secondary(message));
+            var retry = Ui.Button("Retry loading details", ButtonKind.Outlined, Icons.Refresh, async (_, _) => await LoadExtended());
+            retry.AutomationId = "RetryExtendedDetails";
+            retry.IsEnabled = !extendedLoading;
+            extendedRows.Add(retry);
+        }
     }
 
     private async Task LoadDetails()

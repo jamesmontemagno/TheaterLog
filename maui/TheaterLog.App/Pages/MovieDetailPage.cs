@@ -18,9 +18,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private readonly Label overview = Ui.Text(null, TextRole.BodyLarge, Palette.OnSurfaceVariant);
     private readonly HorizontalStackLayout seen;
     private readonly Label seenText = Ui.Text(null, TextRole.LabelLarge, Palette.Gold);
-    private readonly VerticalStackLayout detailRows = new() { Spacing = 12, Padding = new Thickness(16, 0, 16, 16) };
-    private readonly Label detailChevron = Icons.Glyph(Icons.ExpandMore, Palette.OnSurfaceVariant);
-    private readonly PressableView detailToggle = new(Theme.CardRadius);
+    private readonly VerticalStackLayout detailRows = new() { Spacing = 12 };
+    private readonly View details;
     private readonly VerticalStackLayout circle = new() { Spacing = 16 };
     private readonly ImageButton wishlist;
     private readonly BoxView bar = new() { Color = Palette.SurfaceLow };
@@ -33,7 +32,6 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private MovieStats? stats;
     private string? statsMessage;
     private CircleInputs? renderedCircle;
-    private bool detailsOpen;
     private readonly VerticalStackLayout extendedRows = new() { Spacing = 12, Padding = new Thickness(16, 0, 16, 16), IsVisible = false };
     private readonly Label extendedChevron = Icons.Glyph(Icons.ExpandMore, Palette.OnSurfaceVariant);
     private readonly PressableView extendedToggle = new(Theme.CardRadius);
@@ -60,16 +58,10 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         favorite.AutomationId = "ToggleFavorite";
         seen = new HorizontalStackLayout { Spacing = 8, Children = { Icons.Glyph(Icons.CheckCircle, Palette.Gold, 20, filled: true), seenText } };
 
-        var detailHeader = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], Padding = new Thickness(16, 14), MinimumHeightRequest = 56 };
-        detailHeader.Add(Ui.Text("Movie details", TextRole.TitleMedium), 0);
-        detailHeader.Add(detailChevron, 1);
-        detailToggle.Body = detailHeader;
-        detailToggle.Clicked += (_, _) => SetDetails(!detailsOpen);
-        detailRows.IsVisible = false;
-        var details = Ui.Card(new VerticalStackLayout { Children = { detailToggle, detailRows } }, new Thickness(0));
-        var extendedHeader = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], Padding = new Thickness(16, 14), MinimumHeightRequest = 56 };
-        extendedHeader.Add(Ui.Text("More details", TextRole.TitleMedium), 0);
-        extendedHeader.Add(extendedChevron, 1);
+        details = Ui.Card(detailRows);
+        var extendedHeader = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 8, Padding = new Thickness(16, 14), MinimumHeightRequest = 56 };
+        extendedHeader.Add(extendedChevron, 0);
+        extendedHeader.Add(Ui.Text("More details", TextRole.TitleMedium), 1);
         extendedToggle.Body = extendedHeader;
         extendedToggle.AutomationId = "ExtendedDetailsDisclosure";
         SemanticProperties.SetDescription(extendedToggle, "More details, collapsed");
@@ -97,7 +89,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         {
             Spacing = 20,
             Padding = new Thickness(Theme.PagePadding, 0, Theme.PagePadding, 32),
-            Children = { heading, log, favorite, wishlistSharing, overview, seen, details, extendedCard, circle, Ui.Attribution() }
+            Children = { heading, log, favorite, overview, seen, details, extendedCard, circle, wishlistSharing, Ui.Attribution() }
         };
         var scroll = new ScrollView
         {
@@ -228,10 +220,10 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         overview.Text = movie.Overview;
         overview.IsVisible = !string.IsNullOrWhiteSpace(movie.Overview);
         detailRows.Clear();
-        detailRows.Add(DetailRow("Release date", movie.ReleaseText() ?? "Not available"));
+        if (movie.ReleaseText() is { } release) detailRows.Add(DetailRow("Release date", release));
         if (movie.RuntimeText() is { } runtime) detailRows.Add(DetailRow("Runtime", runtime));
         if (movie.Genres?.Where(g => g.Length > 0).ToList() is { Count: > 0 } genres) detailRows.Add(DetailRow("Genres", string.Join(", ", genres)));
-        SetDetails(detailsOpen);
+        details.IsVisible = detailRows.Count > 0;
     }
 
     private void SetBarProgress(double progress)
@@ -477,8 +469,17 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private async Task ToggleWishlist()
     {
         var saved = State.Wishlist.Contains(movie.Id);
-        if (await Run(() => Session.ToggleWishlistAsync(movie)))
-            Toast(saved ? "Removed from your wishlist" : "Saved to your wishlist");
+        if (!await Run(() => Session.ToggleWishlistAsync(movie))) return;
+        Toast(saved ? "Removed from your wishlist" : "Saved to your wishlist");
+        if (saved || !State.Wishlist.Contains(movie.Id) || State.Group is not { } group || !State.CanEdit ||
+            !State.SharedWishlist.ShouldOfferShare(movie.Id)) return;
+        var target = movie;
+        // Saving stays private unless the user explicitly accepts sharing with the crew.
+        if (!await DisplayAlertAsync($"Share with {group.Name}?",
+                "This movie is saved to your private wishlist. Share it so your crew can see it too?",
+                "Share with crew", "Keep private")) return;
+        if (target.Id != movie.Id || !State.Wishlist.Contains(target.Id) || State.Group?.Id != group.Id) return;
+        await Run(() => Session.ShareWishlistAsync(target, true));
     }
 
     private void RenderWishlistSharing(SessionState state)
@@ -533,20 +534,22 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
             Toast(saved ? "Removed from Favorites" : "Added to Favorites");
     }
 
-    private void SetDetails(bool open)
+    /// <summary>White label on the left, secondary value on the right; long text wraps instead of clipping.</summary>
+    private static View DetailRow(string label, string value)
     {
-        detailsOpen = open;
-        detailRows.IsVisible = open;
-        detailChevron.Text = open ? Icons.ExpandLess : Icons.ExpandMore;
-        detailToggle.Description = open ? "Movie details, expanded" : "Movie details, collapsed";
-        detailToggle.Hint = open ? "Hides release date, runtime and genres" : "Shows release date, runtime and genres";
+        var name = Ui.Text(label, TextRole.BodyLarge, Palette.OnSurface);
+        name.LineBreakMode = LineBreakMode.WordWrap;
+        var detail = Ui.Text(value, TextRole.BodyLarge, Palette.OnSurfaceVariant);
+        detail.LineBreakMode = LineBreakMode.WordWrap;
+        detail.HorizontalTextAlignment = TextAlignment.End;
+        var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(new GridLength(1.5, GridUnitType.Star))], ColumnSpacing = 16 };
+        row.Add(name, 0);
+        row.Add(detail, 1);
+        AutomationProperties.SetExcludedWithChildren(row, true);
+        AutomationProperties.SetIsInAccessibleTree(row, true);
+        SemanticProperties.SetDescription(row, string.IsNullOrEmpty(value) ? label : $"{label}: {value}");
+        return row;
     }
-
-    private static View DetailRow(string label, string value) => new VerticalStackLayout
-    {
-        Spacing = 2,
-        Children = { Ui.Text(label, TextRole.LabelMedium, Palette.OnSurfaceVariant), Ui.Text(value, TextRole.BodyLarge) }
-    };
 
     private static View Members(string title, string glyph, IReadOnlyList<Member> members)
     {

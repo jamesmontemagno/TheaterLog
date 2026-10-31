@@ -5,9 +5,9 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 ## Features
 
 - Create/join one private group, with separate membership records for future multi-group support.
-- Search TMDB, view artwork and movie details, and see who has or has not watched a movie.
+- Search TMDB, view artwork and movie details, and see who has or has not watched a movie. Available release date, runtime and genres are always shown.
 - Expand **More details** to load tagline, original title/language, US certification, directors, up to 10 cast members and a YouTube trailer. Extended details are saved locally for offline return visits; browsing, opening a movie and background hydration never fetch them.
-- Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them. Open a film's details before recording each viewing.
+- Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle; saving from a movie's toolbar asks whether to share it with your crew, and declining keeps it private. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them. Open a film's details before recording each viewing.
 - Mark movies as private Favorites independently of wishlist intent, viewings, and ratings; sort diary visits by date, rating, or Favorite status.
 - Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.

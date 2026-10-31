@@ -11,64 +11,75 @@ struct MovieExtendedDetailsView: View {
     @State private var requestID = UUID()
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: 14) {
-                if let details = cached?.details {
-                    if let tagline = details.tagline { Text(tagline).italic() }
-                    field("Original title", details.originalTitle)
-                    field("Original language", details.originalLanguage.map {
-                        Locale.current.localizedString(forLanguageCode: $0) ?? $0
-                    })
-                    field("US certification", details.usCertification)
-                    if !details.directors.isEmpty { field("Directed by", details.directors.joined(separator: ", ")) }
-                    if !details.cast.isEmpty {
-                        Text("Cast").font(.headline).accessibilityAddTraits(.isHeader)
-                        ForEach(Array(details.cast.enumerated()), id: \.offset) { _, member in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(member.name).font(.subheadline.bold())
-                                if let character = member.character {
-                                    Text(character).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }.accessibilityElement(children: .combine)
-                        }
-                    }
-                    if let url = details.trailerURL {
-                        Link(destination: url) { Label("Watch trailer on YouTube", systemImage: "play.rectangle") }
-                            .accessibilityIdentifier("movieTrailer")
-                    }
-                    if details.tagline == nil && details.originalTitle == nil && details.originalLanguage == nil &&
-                        details.usCertification == nil && details.directors.isEmpty && details.cast.isEmpty &&
-                        details.trailerURL == nil {
-                        Text("No additional details are available for this movie.").foregroundStyle(.secondary)
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.subheadline.bold())
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    Text("More details").font(.headline)
+                    Spacer(minLength: 0)
                 }
-                if cached?.unavailable == true {
-                    Text("Additional details are unavailable.").font(.footnote).foregroundStyle(.secondary)
-                }
-                if loading { ProgressView(cached?.details == nil ? "Loading details..." : "Updating saved details...") }
-                if let message {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("extendedDetailsError")
-                    Button("Retry loading details") { Task { await load() } }
-                        .disabled(loading).accessibilityIdentifier("retryExtendedDetails")
-                }
-            }.padding(.top, 8).accessibilityIdentifier("extendedDetailsContent")
-        } label: {
-            Text("More details").accessibilityIdentifier("extendedDetailsDisclosure")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
+            .accessibilityIdentifier("extendedDetailsDisclosure")
+            // Extended TMDB data is only requested after the user explicitly expands this section.
+            if expanded { content }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: expanded) { _, open in
             if open { Task { await load() } }
         }
         .onDisappear { requestID = UUID(); loading = false; expanded = false }
     }
 
-    @ViewBuilder private func field(_ label: String, _ value: String?) -> some View {
-        if let value, !value.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(LocalizedStringKey(label)).font(.caption).foregroundStyle(.secondary)
-                Text(value).font(.subheadline)
-            }.accessibilityElement(children: .combine)
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let details = cached?.details {
+                if let tagline = details.tagline {
+                    Text(tagline).italic().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                field("Original title", details.originalTitle)
+                field("Original language", details.originalLanguage.map {
+                    Locale.current.localizedString(forLanguageCode: $0) ?? $0
+                })
+                field("US certification", details.usCertification)
+                if !details.directors.isEmpty { field("Directed by", details.directors.joined(separator: ", ")) }
+                if !details.cast.isEmpty {
+                    Text("Cast").font(.subheadline.bold()).padding(.top, 4).accessibilityAddTraits(.isHeader)
+                    ForEach(Array(details.cast.enumerated()), id: \.offset) { _, member in
+                        MovieDetailRow(title: member.name, value: member.character ?? "", localize: false)
+                    }
+                }
+                if let url = details.trailerURL {
+                    Link(destination: url) { Label("Watch trailer on YouTube", systemImage: "play.rectangle") }
+                        .accessibilityIdentifier("movieTrailer")
+                }
+                if details.tagline == nil && details.originalTitle == nil && details.originalLanguage == nil &&
+                    details.usCertification == nil && details.directors.isEmpty && details.cast.isEmpty &&
+                    details.trailerURL == nil {
+                    Text("No additional details are available for this movie.").foregroundStyle(.secondary)
+                }
+            }
+            if cached?.unavailable == true {
+                Text("Additional details are unavailable.").font(.footnote).foregroundStyle(.secondary)
+            }
+            if loading { ProgressView(cached?.details == nil ? "Loading details..." : "Updating saved details...") }
+            if let message {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("extendedDetailsError")
+                Button("Retry loading details") { Task { await load() } }
+                    .disabled(loading).accessibilityIdentifier("retryExtendedDetails")
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("extendedDetailsContent")
+    }
+
+    @ViewBuilder private func field(_ label: String, _ value: String?) -> some View {
+        if let value, !value.isEmpty { MovieDetailRow(title: label, value: value) }
     }
 
     @MainActor private func load() async {
@@ -87,5 +98,32 @@ struct MovieExtendedDetailsView: View {
             message = cached?.details == nil ? error.localizedDescription :
                 "Showing saved details. \(error.localizedDescription)"
         }
+    }
+}
+
+/// White label on the left and secondary value on the right; long values wrap instead of truncating.
+struct MovieDetailRow: View {
+    let title: String
+    let value: String
+    var identifier: String? = nil
+    var localize = true
+
+    var body: some View {
+        let label = localize ? NSLocalizedString(title, comment: "Movie detail field label") : title
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text(label).foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 150, alignment: .leading)
+                .accessibilityHidden(true)
+            Text(value).foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityHidden(true)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(value.isEmpty ? label : "\(label): \(value)"))
+        .accessibilityIdentifier(identifier ?? "")
     }
 }

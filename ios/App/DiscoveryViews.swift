@@ -193,9 +193,7 @@ struct WishlistSharingView: View {
     let movie: Movie
     private var state: WishlistState? { model.sharedWishlist?.state(for: movie.id) }
     private var pending: WishlistIntent? { model.sharedWishlist?.intent(for: movie.id) }
-    private var desiredShared: Bool {
-        model.sharedWishlist?.outbox.last(where: { $0.movieId == movie.id })?.shared ?? state?.shared ?? false
-    }
+    private var desiredShared: Bool { model.sharedWishlist?.desiredShared(for: movie.id) ?? false }
     var body: some View {
         if let group = model.group {
             VStack(alignment: .leading, spacing: 12) {
@@ -490,7 +488,7 @@ struct MovieDetailView: View {
     @State private var statsSignature: GroupAccessSignature?
     @State private var statsError: String?
     @State private var log = false
-    @State private var movieDetailsExpanded = false
+    @State private var offerShare = false
     private static let releaseDateParsingStyle = Date.ISO8601FormatStyle().year().month().day()
     // Release dates are calendar dates; UTC prevents local time zones from shifting the day.
     private static let releaseDateDisplayStyle = Date.FormatStyle(
@@ -499,6 +497,12 @@ struct MovieDetailView: View {
     private var isWishlisted: Bool { model.wishlist.contains { $0.id == movie.id } }
     private var isFavorite: Bool { model.favorites.contains(movie.id) }
     private var groupSignature: GroupAccessSignature { GroupAccessSignature(model.group) }
+    /// Unknown share state still offers the prompt; confirmed or pending shares do not.
+    private var canOfferShare: Bool {
+        guard model.isAuthenticated, let scope = model.wishlistScope else { return false }
+        guard let snapshot = model.sharedWishlist, snapshot.scope == scope else { return true }
+        return snapshot.shouldOfferShare(for: movie.id)
+    }
     private var formattedReleaseDate: String {
         guard let releaseDate = displayed.releaseDate,
               let date = try? Self.releaseDateParsingStyle.parse(releaseDate) else {
@@ -536,24 +540,23 @@ struct MovieDetailView: View {
                         Label("You've seen this \(own.count) \(own.count == 1 ? "time" : "times")", systemImage: "checkmark.seal")
                             .foregroundStyle(Color.cinemaGold)
                     }
-                    DisclosureGroup(isExpanded: $movieDetailsExpanded) {
+                    if displayed.releaseDate != nil || displayed.formattedRuntime != nil ||
+                        displayed.genres?.contains(where: { !$0.isEmpty }) == true {
                         VStack(alignment: .leading, spacing: 10) {
-                            detailRow("Release date", value: formattedReleaseDate, identifier: "movieReleaseDate")
+                            if displayed.releaseDate != nil {
+                                MovieDetailRow(title: "Release date", value: formattedReleaseDate, identifier: "movieReleaseDate")
+                            }
                             if let runtime = displayed.formattedRuntime {
-                                detailRow("Runtime", value: runtime, identifier: "movieRuntime")
+                                MovieDetailRow(title: "Runtime", value: runtime, identifier: "movieRuntime")
                             }
                             if let genres = displayed.genres?.filter({ !$0.isEmpty }), !genres.isEmpty {
-                                detailRow("Genres", value: genres.joined(separator: ", "), identifier: "movieGenres")
+                                MovieDetailRow(title: "Genres", value: genres.joined(separator: ", "), identifier: "movieGenres")
                             }
                         }
-                        .padding(.top, 8)
-                    } label: {
-                        Text("Movie details")
-                            .accessibilityIdentifier("movie-details-disclosure")
+                        .accessibilityIdentifier("movieDetails")
                     }
                     MovieExtendedDetailsView(movieId: movie.id)
                         .id("\(model.identityId ?? "")/\(movie.id)")
-                    WishlistSharingView(movie: displayed)
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("In \(group.name)").font(.title2.bold())
@@ -581,6 +584,7 @@ struct MovieDetailView: View {
                             }
                         }
                     }
+                    WishlistSharingView(movie: displayed)
                     TMDBAttribution()
                 }.padding(.horizontal, 20)
             }
@@ -600,13 +604,30 @@ struct MovieDetailView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    let adding = !isWishlisted
                     model.toggleWishlist(displayed)
+                    if adding && model.wishlist.contains(where: { $0.id == movie.id }) && canOfferShare {
+                        offerShare = true
+                    }
                 } label: {
                     Label(isWishlisted ? "On wishlist" : "Wishlist", systemImage: isWishlisted ? "gift.fill" : "gift")
                 }
                 .accessibilityLabel(isWishlisted ? "Remove from wishlist" : "Save to wishlist")
                 .accessibilityIdentifier("toggleWishlist")
             }
+        }
+        .confirmationDialog("Share with \(model.group?.name ?? "your crew")?", isPresented: $offerShare,
+                            titleVisibility: .visible) {
+            Button("Share with crew") {
+                // Re-check at confirmation time: the movie may have been removed or the crew left meanwhile.
+                guard model.wishlistScope != nil, isWishlisted else { return }
+                Task { await model.setWishlistShare(displayed, shared: true) }
+            }
+            .accessibilityIdentifier("shareNewWishlistMovie")
+            Button("Keep private", role: .cancel) {}
+                .accessibilityIdentifier("keepNewWishlistMoviePrivate")
+        } message: {
+            Text("This movie is saved to your private wishlist. Share it so your crew can see it too?")
         }
         .task(id: movie.id) {
             fullMovie = await model.movie(movie.id)
@@ -631,18 +652,6 @@ struct MovieDetailView: View {
         .onChange(of: groupSignature) { _, _ in
             stats = nil; statsSignature = nil; statsError = nil
         }
-    }
-    private func detailRow(_ title: String, value: String, identifier: String) -> some View {
-        let label = NSLocalizedString(title, comment: "Movie detail field label")
-        return HStack {
-            Text(label).accessibilityHidden(true)
-            Spacer()
-            Text(value).foregroundStyle(.secondary).accessibilityHidden(true)
-        }
-        .font(.subheadline)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(label): \(value)"))
-        .accessibilityIdentifier(identifier)
     }
     private func memberSection(_ title: String, members: [Member], icon: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {

@@ -18,6 +18,9 @@ public sealed record SharedWishlistData
     public bool Desired(int movieId) => Pending.LastOrDefault(p => p.MovieId == movieId)?.Shared
         ?? Own.GetValueOrDefault(movieId)?.Shared ?? false;
 
+    /// <summary>Offer an explicit share only when the movie is neither shared nor waiting to be shared.</summary>
+    public bool ShouldOfferShare(int movieId) => !Desired(movieId);
+
     public string Status(int movieId)
     {
         var pending = Pending.LastOrDefault(p => p.MovieId == movieId);

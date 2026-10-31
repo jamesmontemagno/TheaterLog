@@ -170,14 +170,14 @@ The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the pr
 
 ## Run the iOS app
 
-Requirements: macOS and Xcode 26 or newer with an iOS 26 SDK/simulator. The Xcode project is checked in and ready to open. XcodeGen is needed only when regenerating the project after changing `ios/project.yml`.
+Requirements: macOS and Xcode 26 or newer with an iOS 26 SDK/simulator. The Xcode project is checked in and ready to open. XcodeGen is needed only when regenerating the project after changing `ios/project.yml` or adding, removing, or renaming app/test source files or resources.
 
 ```sh
 cd ios
 open TheaterLog.xcodeproj
 ```
 
-To regenerate the checked-in project after editing its XcodeGen definition, install XcodeGen with `brew install xcodegen` and run `xcodegen generate` from `ios/`.
+To regenerate the checked-in project after editing its XcodeGen definition or changing source/resource membership, install XcodeGen with `brew install xcodegen` and run `xcodegen generate` from `ios/`. Commit the resulting project changes with the source changes; Xcode Cloud uses this committed project.
 
 Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_URL` in `ios/project.yml` to the HTTPS Functions URL, including `/api/v1`, and regenerate the project (or override that build setting in Xcode). Select your Apple development team for physical-device builds. `ios/project.yml` remains the source of truth; regenerate and commit the Xcode project whenever you change the definition.
 
@@ -214,7 +214,7 @@ Choose an installed simulator name from `xcrun simctl list devices available`. C
 
 ### Selective CI and on-demand validation
 
-**iOS compilation is automatic; all iOS tests remain manual-only**, including portable Swift tests. Validate runs an **iOS Debug build** (`ios-build`) on macOS for pull requests and pushes to `main` that change iOS app/core source, resources, tests, package/project configuration, or relevant workflow tooling (`ios/`, `.github/workflows/ci.yml`, and `.github/scripts/`, excluding Markdown). Unrelated backend, MAUI, marketing, store assets, and documentation-only changes skip it. The build regenerates the Xcode project and compiles the real app and its Swift core dependency with `xcodebuild build`, Debug configuration, a generic iOS Simulator destination, and signing disabled. It does not boot a simulator, build test bundles, or run tests. This is a compilation check, not runtime regression coverage; run the full suite on the relevant branch before merging iOS changes and before an iOS release.
+**iOS compilation is automatic; all iOS tests remain manual-only**, including portable Swift tests. Validate runs an **iOS build and archive** (`ios-build`) on macOS for pull requests and pushes to `main` that change iOS app/core source, resources, tests, package/project configuration, or relevant workflow tooling (`ios/`, `.github/workflows/ci.yml`, and `.github/scripts/`, excluding Markdown). Unrelated backend, MAUI, marketing, store assets, and documentation-only changes skip it. It builds the **committed Xcode project without regenerating it**, so missing source membership cannot be silently repaired by CI. The real app and its Swift core dependency compile in Debug for a generic iOS Simulator, then archive in Release for a generic iOS device, with signing disabled. It does not boot a simulator, build test bundles, or run tests. The unsigned archive validates compilation, not provisioning, export, App Store submission, or runtime behavior; run the full suite on the relevant branch before merging iOS changes and before an iOS release.
 
 In **Actions → Validate → Run workflow**, select the branch/ref to test and explicitly enable the desired workloads. All manual inputs default to off/Skip and ignore automatic path routing:
 
@@ -224,16 +224,16 @@ In **Actions → Validate → Run workflow**, select the branch/ref to test and 
 | `android_configuration` | `Skip` (default), `Release` (without DevFlow), or `Debug` (with DevFlow); exactly one build |
 | `run_backend` | Backend tests, Azurite/Table Storage integration and publish validation |
 | `run_infra` | Bicep validation, without backend SDK setup, tests or publish |
-| `run_ios_build` | Compile the iOS app and Swift core in Debug on macOS, without running tests |
+| `run_ios_build` | Build the committed iOS app and Swift core in Debug and archive Release on macOS, without signing or running tests |
 | `run_ios` | Full portable Swift, native unit and simulator UI suite on macOS, in the separate `ios-tests` job |
 
-For example, `gh workflow run ci.yml --ref <branch> -f run_ios_build=true` runs only the iOS Debug build plus the inexpensive routing job; `gh workflow run ci.yml --ref <branch> -f android_configuration=Debug` validates DevFlow without running Release or unrelated suites. Neither command signs, releases or deploys anything.
+For example, `gh workflow run ci.yml --ref <branch> -f run_ios_build=true` runs only the iOS build/archive job plus the inexpensive routing job; `gh workflow run ci.yml --ref <branch> -f android_configuration=Debug` validates DevFlow without running Release or unrelated suites. Neither command signs, releases or deploys anything.
 
 Run the full iOS suite separately in **Actions → Validate → Run workflow** by enabling `run_ios`, or use `gh workflow run ci.yml --ref <branch> -f run_ios=true`. This preserves the existing manual test input and command. The **iOS full test suite (manual)** (`ios-tests`) job is **workflow_dispatch-only**; pushes and pull requests never run it. Build-only and test-suite jobs are independently selectable.
 
 Automatic backend tests/publish run only for `backend/`, shared .NET contracts or relevant .NET/CI configuration changes. Infrastructure validation runs only for `infra/` or CI configuration changes, within the existing `backend` job. MAUI and shared .NET build configuration is routed to its consumers; root `global.json`, MSBuild/NuGet configuration, `.github/workflows/ci.yml` and `.github/scripts/` changes rerun the relevant Linux checks. Unrelated iOS, marketing, store assets and documentation changes do not trigger Linux builds (except the app icon used by Android).
 
-The manual iOS test job retains every test: it starts the simulator before project generation and portable tests, then waits for boot before running the full native test scheme (including every UI test and coverage). Both jobs skip unrelated Homebrew auto-updates and cleanup when installing XcodeGen. Build caching remains deferred because trials did not demonstrate net job savings. The automatic job avoids simulator startup and test execution; actual runtime and billed usage depend on runner setup, compilation, the change mix, and manual-run frequency.
+The manual iOS test job retains every test: it starts the simulator before project generation and portable tests, then waits for boot before running the full native test scheme (including every UI test and coverage). It skips unrelated Homebrew auto-updates and cleanup when installing XcodeGen; the build/archive job does not need XcodeGen. Build caching remains deferred because trials did not demonstrate net job savings. The automatic job avoids simulator startup and test execution; actual runtime and billed usage depend on runner setup, compilation, the change mix, and manual-run frequency.
 
 ## API contract
 

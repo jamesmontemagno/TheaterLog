@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       run_ios_build:
-        description: Compile the iOS app and Swift core in Debug (no tests)
+        description: Build the committed iOS app in Debug and archive Release (no tests)
         type: boolean
         default: false
       run_ios:
@@ -191,22 +191,14 @@ jobs:
         run: az bicep build --file "$GITHUB_WORKSPACE/infra/main.bicep" --outfile "$RUNNER_TEMP/main.json"
 
   ios-build:
-    name: iOS Debug build
+    name: iOS build and archive
     needs: changes
     if: (github.event_name == 'workflow_dispatch' && inputs.run_ios_build) || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.ios == 'true')
     runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Generate Xcode project
-        working-directory: ios
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
-        run: |
-          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
-          xcodegen generate
-      - name: Compile iOS app and Swift core (Debug, no tests)
+      - name: Compile committed iOS app and Swift core (Debug, no tests)
         run: |
           xcodebuild build \
             -project "$GITHUB_WORKSPACE/ios/TheaterLog.xcodeproj" \
@@ -214,6 +206,16 @@ jobs:
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Archive committed iOS app and Swift core (Release, no signing)
+        run: |
+          xcodebuild archive \
+            -project "$GITHUB_WORKSPACE/ios/TheaterLog.xcodeproj" \
+            -scheme TheaterLog \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedDataArchive" \
+            -archivePath "$RUNNER_TEMP/TheaterLog.xcarchive" \
             CODE_SIGNING_ALLOWED=NO
 
   ios-tests:

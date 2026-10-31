@@ -922,8 +922,9 @@ import TheaterLogCore
         sharedWishlist = snapshot
     }
 
-    func setWishlistShare(_ movie: Movie, shared: Bool) async {
+    func setWishlistShare(_ movie: Movie, shared: Bool, expectedScope: WishlistScope? = nil) async {
         guard !isBusy, isAuthenticated, let scope = wishlistScope else { return }
+        if let expectedScope, expectedScope != scope { return }
         do {
             var snapshot = sharedWishlist ?? SharedWishlist(scope: scope)
             // Never replace a prepared request, including an add followed by an offline remove.

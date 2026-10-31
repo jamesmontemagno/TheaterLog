@@ -471,14 +471,15 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         var saved = State.Wishlist.Contains(movie.Id);
         if (!await Run(() => Session.ToggleWishlistAsync(movie))) return;
         Toast(saved ? "Removed from your wishlist" : "Saved to your wishlist");
-        if (saved || !State.Wishlist.Contains(movie.Id) || State.Group is not { } group || !State.CanEdit ||
-            !State.SharedWishlist.ShouldOfferShare(movie.Id)) return;
+        if (saved || !State.Wishlist.Contains(movie.Id) || State.Group is not { } group || State.IdentityId is not { } identityId ||
+            !State.CanEdit || !State.SharedWishlist.ShouldOfferShare(movie.Id)) return;
         var target = movie;
         // Saving stays private unless the user explicitly accepts sharing with the crew.
         if (!await DisplayAlertAsync($"Share with {group.Name}?",
                 "This movie is saved to your private wishlist. Share it so your crew can see it too?",
                 "Share with crew", "Keep private")) return;
-        if (target.Id != movie.Id || !State.Wishlist.Contains(target.Id) || State.Group?.Id != group.Id) return;
+        if (target.Id != movie.Id || !State.Wishlist.Contains(target.Id) || State.IdentityId != identityId ||
+            State.Group is not { } current || current.Id != group.Id || current.MembershipId != group.MembershipId) return;
         await Run(() => Session.ShareWishlistAsync(target, true));
     }
 

@@ -489,6 +489,7 @@ struct MovieDetailView: View {
     @State private var statsError: String?
     @State private var log = false
     @State private var offerShare = false
+    @State private var offeredShareScope: WishlistScope?
     private static let releaseDateParsingStyle = Date.ISO8601FormatStyle().year().month().day()
     // Release dates are calendar dates; UTC prevents local time zones from shifting the day.
     private static let releaseDateDisplayStyle = Date.FormatStyle(
@@ -606,7 +607,9 @@ struct MovieDetailView: View {
                 Button {
                     let adding = !isWishlisted
                     model.toggleWishlist(displayed)
-                    if adding && model.wishlist.contains(where: { $0.id == movie.id }) && canOfferShare {
+                    if adding && model.wishlist.contains(where: { $0.id == movie.id }) && canOfferShare,
+                       let scope = model.wishlistScope {
+                        offeredShareScope = scope
                         offerShare = true
                     }
                 } label: {
@@ -619,12 +622,13 @@ struct MovieDetailView: View {
         .confirmationDialog("Share with \(model.group?.name ?? "your crew")?", isPresented: $offerShare,
                             titleVisibility: .visible) {
             Button("Share with crew") {
-                // Re-check at confirmation time: the movie may have been removed or the crew left meanwhile.
-                guard model.wishlistScope != nil, isWishlisted else { return }
-                Task { await model.setWishlistShare(displayed, shared: true) }
+                // The movie may have been removed, or the identity/crew changed, while the dialog was open.
+                guard let scope = offeredShareScope, model.wishlistScope == scope, isWishlisted else { return }
+                offeredShareScope = nil
+                Task { await model.setWishlistShare(displayed, shared: true, expectedScope: scope) }
             }
             .accessibilityIdentifier("shareNewWishlistMovie")
-            Button("Keep private", role: .cancel) {}
+            Button("Keep private", role: .cancel) { offeredShareScope = nil }
                 .accessibilityIdentifier("keepNewWishlistMoviePrivate")
         } message: {
             Text("This movie is saved to your private wishlist. Share it so your crew can see it too?")

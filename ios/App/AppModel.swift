@@ -53,6 +53,12 @@ import TheaterLogCore
     @ObservationIgnored private var syncFailures = 0
     @ObservationIgnored private var lastPullGeneration: UUID?
     @ObservationIgnored private var movieRequests = Set<Int>()
+    @ObservationIgnored private var detailsRequests: [DetailsRequestKey: Task<CachedMovieDetails, Error>] = [:]
+    private struct DetailsRequestKey: Hashable {
+        let identityId: String
+        let generation: UUID
+        let movieId: Int
+    }
     @ObservationIgnored private var hydrationTask: Task<Void, Never>?
     @ObservationIgnored private let isolated: Bool
 
@@ -679,6 +685,54 @@ import TheaterLogCore
         } catch { show(error) }
     }
     var favoriteMovies: [Movie] { FavoriteMovies.movies(ids: favorites, cache: movies) }
+    func cachedDetails(_ id: Int) throws -> CachedMovieDetails? {
+        try store.cachedMovieDetails(id)
+    }
+
+    // Only the explicit More details expansion/retry calls this method.
+    func extendedDetails(_ id: Int) async throws -> CachedMovieDetails {
+        guard id > 0, let requester = identityId else {
+            throw APIError(status: 401, code: "identity_required", message: "Recover your identity to load movie details.")
+        }
+        if let cached = try store.cachedMovieDetails(id), cached.isFresh() { return cached }
+        if isDemo {
+            let sample = MovieDetails(movieId: id, tagline: "A story worth sharing.",
+                originalTitle: movies[id]?.title, originalLanguage: "en", usCertification: "PG-13",
+                directors: ["Sample director"], cast: [MovieCast(name: "Sample actor", character: "Lead character")])
+            try store.cacheMovieDetails(sample, movieId: id)
+            return CachedMovieDetails(details: sample)
+        }
+        guard isAuthenticated else {
+            throw APIError(status: 401, code: "identity_required",
+                message: "Recover your identity to load movie details. Saved details remain available.")
+        }
+        let key = DetailsRequestKey(identityId: requester, generation: generation, movieId: id)
+        if let request = detailsRequests[key] { return try await request.value }
+        let request = Task<CachedMovieDetails, Error> {
+            defer { detailsRequests.removeValue(forKey: key) }
+            do {
+                let result: MovieDetails?
+                do {
+                    let loaded: MovieDetails = try await api.get("movies/\(id)/details")
+                    result = loaded
+                }
+                catch let error as APIError where error.status == 404 { result = nil }
+                guard generation == key.generation, identityId == requester else { throw CancellationError() }
+                try store.cacheMovieDetails(result, movieId: id)
+                guard let cached = try store.cachedMovieDetails(id) else {
+                    throw APIError(status: 503, code: "details_not_saved", message: "Movie details could not be saved.")
+                }
+                return cached
+            } catch {
+                guard generation == key.generation, identityId == requester else { throw CancellationError() }
+                if let failure = error as? APIError, failure.status == 401 { await handle(failure) }
+                throw error
+            }
+        }
+        detailsRequests[key] = request
+        return try await request.value
+    }
+
     func movie(_ id: Int) async -> Movie? {
         if isDemo { return movies[id] }
         do {

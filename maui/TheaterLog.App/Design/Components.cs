@@ -253,7 +253,7 @@ public static class Ui
             Children =
             {
                 Text("Movie metadata & artwork by TMDB", TextRole.LabelLarge, Palette.OnSurfaceVariant),
-                Secondary("This product uses the TMDB API but is not endorsed or certified by TMDB.", TextRole.BodySmall),
+                Secondary("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.", TextRole.BodySmall),
                 link
             }
         };

@@ -24,11 +24,12 @@ public sealed record StoreSnapshot(IdentityScope Scope, IReadOnlyList<StoredEntr
 
 /// <summary>
 /// Versioned, row-oriented sqlite-net store. Every row is scoped by identity; data that belongs to another
-/// identity is never adopted and never erased implicitly. Each public mutation is one SQLite transaction.
+/// identity is never adopted. Private diaries are never erased implicitly; replaceable caches may be cleared on
+/// identity changes. Each public mutation is one SQLite transaction.
 /// </summary>
 public sealed partial class LocalStore : IAsyncDisposable, IDisposable
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
     public const int MetadataCacheLimit = 200;
     public const int RecentResultLimit = 100;
     public static readonly TimeSpan MetadataLifetime = TimeSpan.FromDays(1);
@@ -87,7 +88,11 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     public Task CompleteAdoptionAsync(string identityId) => WriteAsync("complete-adoption", db =>
     {
         var row = Account(db);
-        if (row.ActiveIdentityId != identityId) db.DeleteAll<SharedWishlistRow>();
+        if (row.ActiveIdentityId != identityId)
+        {
+            db.DeleteAll<SharedWishlistRow>();
+            db.DeleteAll<MovieDetailsRow>();
+        }
         row.ActiveIdentityId = identityId;
         row.PendingAdoptionId = null;
         row.Revoked = false;
@@ -145,7 +150,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     /// <summary>Permanently removes one identity's local rows. Only called for explicit user deletion.</summary>
     public Task DeleteIdentityDataAsync(string identityId) => WriteAsync("delete-identity", db =>
     {
-        foreach (var table in new[] { "viewings", "outbox", "movies", "feed", "wishlist", "favorites", "recent_results", "drafts", "shared_wishlist" })
+        foreach (var table in new[] { "viewings", "outbox", "movies", "movie_details", "feed", "wishlist", "favorites", "recent_results", "drafts", "shared_wishlist" })
             db.Execute($"DELETE FROM {table} WHERE IdentityId = ?", identityId);
         db.Delete<ScopeRow>(identityId);
         var account = Account(db);
@@ -675,6 +680,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
             });
         }
         SchemaVersion = CurrentSchemaVersion;
+        connection.RunInTransaction(() => PruneExpiredDetails(connection));
         initialized = true;
     }
 
@@ -685,6 +691,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         db.CreateTable<ViewingRow>();
         db.CreateTable<OutboxRow>();
         db.CreateTable<MovieRow>();
+        db.CreateTable<MovieDetailsRow>();
         db.CreateTable<FeedRow>();
         db.CreateTable<WishlistRow>();
         db.CreateTable<FavoriteRow>();
@@ -770,7 +777,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     }
 
     /// <summary>Bounds replaceable metadata. Movies referenced by diary, pending work, wishlist, favorites or recents are protected.</summary>
-    private static void PruneMovies(SQLiteConnection db, string identityId)
+    private void PruneMovies(SQLiteConnection db, string identityId)
     {
         var protectedIds = db.Query<MovieRef>(
             "SELECT MovieId FROM viewings WHERE IdentityId = ? UNION SELECT MovieId FROM outbox WHERE IdentityId = ? " +
@@ -780,6 +787,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         var candidates = db.Query<MovieRow>("SELECT Key, MovieId, LastAccessAt FROM movies WHERE IdentityId = ? ORDER BY LastAccessAt DESC, MovieId", identityId)
             .Where(r => !protectedIds.Contains(r.MovieId)).Skip(MetadataCacheLimit).ToList();
         foreach (var row in candidates) db.Delete<MovieRow>(row.Key);
+        PruneDetails(db, identityId);
     }
 
     private long Now() => clock.GetUtcNow().ToUnixTimeMilliseconds();

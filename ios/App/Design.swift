@@ -295,7 +295,7 @@ struct TMDBAttribution: View {
     var body: some View {
         VStack(spacing: 6) {
             Text("Movie metadata & artwork by TMDB").font(.caption.weight(.semibold))
-            Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+            Text("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.")
                 .font(.caption2).multilineTextAlignment(.center)
             Link("Visit The Movie Database", destination: URL(string: "https://www.themoviedb.org")!)
                 .font(.caption)

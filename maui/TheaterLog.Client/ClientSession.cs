@@ -242,6 +242,8 @@ public sealed partial class ClientSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await lifetime.CancelAsync();
+        try { await Task.WhenAll(detailsRequests.Values); }
+        catch (Exception) { /* Each explicit details caller receives its own failure. */ }
         if (syncLoop is { } loop)
         {
             try { await loop; } catch (Exception) { /* The loop reports its own failures. */ }

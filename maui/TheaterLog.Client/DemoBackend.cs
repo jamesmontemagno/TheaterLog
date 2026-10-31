@@ -88,6 +88,14 @@ public sealed class DemoBackend : HttpMessageHandler
             return Ok(DemoCatalog.Search(query.GetValueOrDefault("q", ""), Number(query, "page", 1)), ClientJson.Default.MoviePage);
         if (get && path is ["movies", "upcoming"])
             return Ok(DemoCatalog.Search("", Number(query, "page", 1)), ClientJson.Default.MoviePage);
+        if (get && path is ["movies", var extendedId, "details"] && int.TryParse(extendedId, out var detailsId))
+        {
+            var sample = DemoCatalog.Movies.FirstOrDefault(movie => movie.Id == detailsId)
+                ?? throw new DemoError(HttpStatusCode.NotFound, "not_found", "This movie is not in the demo catalog.");
+            return Ok(new MovieDetails(sample.Id, 1, "A story worth sharing.", sample.Title, "en", "PG-13",
+                ["Sample director"], [new MovieCast("Sample actor", "Lead character", null)], null, clock.GetUtcNow()),
+                ClientJson.Default.MovieDetails);
+        }
         if (get && path is ["movies", var movieId])
         {
             var id = int.TryParse(movieId, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;

@@ -61,10 +61,18 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | `directory` | `wc_<identityId>_<membershipId>` | Retired wishlist-incarnation cleanup job, committed with membership revocation. |
 | Identity UUID | `k_<viewingId>_<reactorIdentityId>` | A circle member's emoji reaction to this identity's shared viewing (one per reactor), with the reactor's and owner's membership incarnations. Lives in the **owner's** partition. |
 | `movies` | `movie_<id>`, `upcoming_us_<page>`, `search_<hash>` | TMDB response cache entries with expiration times. Oversized responses are not cached. |
+| `movies` | `details_v1_<id>` | Compact version-1 extended details with a seven-day expiry; JSON `null` represents a one-day unavailable marker. Raw appended TMDB JSON is never persisted. |
+| `movies` | `details_lock_<id>` | Short, conditional-write lease for an extended-details cache fill. Uses the same `CacheValue` envelope as cache rows so maintenance can reclaim abandoned leases. |
 | `throttle` | `<category>_<keyHash>` | Rate-limit counter and time window. |
 | `maintenance` | `movieCache` | Cursor checkpoint for the bounded movie-cache expiration sweep. |
 
 The identity partition is the unit of diary storage and querying. Prefixes make it possible to read a page or index with a row-key range instead of scanning all records. The `s_`, `t_`, and `r_` rows duplicate viewing JSON intentionally: Azure Table Storage does not provide relational joins or arbitrary secondary indexes.
+
+### Extended movie cache fills
+
+Only authenticated `GET /movies/{id}/details` invokes the extended TMDB lookup; it shares the identity's existing movie rate bucket and the global `tmdbUpstream` throttle. Basic lookups, lists, search, upcoming pages and client background hydration never request appended details. Successful responses include `movieId`, `schemaVersion: 1`, `fetchedAt`, optional tagline/original title/language/US certification/YouTube trailer key, up to five directors and ten cast members. Strings and image paths are bounded and validated before serialization. The complete stored envelope is limited to 30,000 UTF-16 characters, below Azure Table's 64 KiB string-property limit.
+
+A worker acquires the per-movie lease using an insert or ETag-conditional replacement, then rechecks the cache. Contending workers wait for the shared result for a bounded interval and surface a temporary-unavailable error if still busy. Cache publication and lease removal commit together; the lease ETag fences a late worker. An expiration sweep racing the old cache replacement retries the same mapped result, not HTTP. A crashed worker's lease expires after 30 seconds; upstream HTTP is limited to 12 seconds. This prevents ordinary concurrent duplicate fills across identities and function instances, but cannot guarantee exactly-once upstream execution if a process crashes after HTTP succeeds and before the cache commits. Transient errors are not cached and do not loop; 404 results are cached for one day. Identifier-free `movies.details` and `movies.details.upstream` events distinguish endpoint traffic from actual upstream attempts.
 
 ## Write, conflict, and deletion behavior
 
@@ -105,6 +113,8 @@ The device credential is kept separately in Keychain. The wishlist, Favorites, a
 
 Circle wishlist data is separate from the viewing outbox. `LocalStore` atomically persists a protected JSON snapshot containing the identity/circle/membership scope, paged movie/member cache, caller states and pending share intents. An unprepared offline intent obtains the current server version before preparing its mutation; prepared requests retain the exact payload and mutation ID until confirmed. Conflicts require an explicit retry. Membership changes and withdrawal invalidate shared snapshots and intents without removing the private wishlist. Identity and membership guards prevent stale requests from adopting another scope's results; demo snapshots remain in memory.
 
+Extended details live in a separate SwiftData `CachedExtendedDetails` model keyed by identity ID and movie ID, with a schema version, encoded `CachedMovieDetails` value and last-access timestamp. The value holds the compact details (including server `fetchedAt`) and an optional unavailable-until timestamp. AppModel shares an in-flight request per identity, account generation and movie; it checks identity/generation again before saving. Private-data reset, identity replacement and deletion clear these rows with the existing caches. Demo mode seeds sample details only in its in-memory container.
+
 ## Android local persistence
 
 `LocalStore` in `maui/TheaterLog.Client/LocalStore.cs` is a versioned sqlite-net database at `theaterlog.db3` in app-private storage; Android backup is disabled. Every public mutation runs in one SQLite transaction, and every row except `meta` and `account` is keyed by identity, so data from another identity is never adopted or erased implicitly.
@@ -117,11 +127,22 @@ Circle wishlist data is separate from the viewing outbox. `LocalStore` atomicall
 | `viewings` | Local value and last server value of each visit (including tombstones), indexed by seen date and movie. |
 | `outbox` | Ordered pending saves/deletes with their exact payload, `mutationId`, expected version, attempts, backoff time, and last error. |
 | `movies` | TMDB metadata cache (one-day lifetime, 200-entry limit, unavailable markers). |
+| `movie_details` | Identity/movie-keyed version-1 extended JSON, server fetch time, freshness/unavailable expiry and last-access timestamp. Separate from basic metadata and hydration. |
 | `feed` | Cached circle feed pages for the current sharing signature. |
 | `wishlist`, `favorites`, `recent_results` | Private wishlist, movie Favorites, and recently opened search results. Favorites are local-only and do not enter the viewing outbox or circle feed. |
 | `drafts` | Unsaved editor drafts, restored after the app is killed. |
 
 Schema 2 also persists the circle wishlist in its own scoped state, page cache and outbox, independent of viewing mutations. Explicit share/remove intents commit locally before networking. Prepared payloads and mutation IDs survive relaunch and lost responses; pending state is not confirmation. Membership-incarnation changes invalidate the shared cache and outbox, preserve private saves and guard delayed responses. Native Circle pages consume grouped movie/member results instead of interpreting them as watched activity.
+
+Schema 3 adds `movie_details` without changing diary or outbox payloads. ClientSession shares extended requests per identity/account generation/movie and serializes result commits with identity administration so delayed results cannot recreate deleted or replaced caches. Switching to another identity clears extended-detail caches, while preserving quarantined private diaries; explicit identity deletion removes its details rows. Demo mode serves sample extended details through the in-process backend without real HTTP.
+
+### Extended-detail freshness and retention on both clients
+
+Opening a movie, scrolling, background sync and list hydration do not fetch extended details. The separate **More details** expansion reads durable cached data immediately, then requests only missing/stale data. Successful data stays fresh for 30 days from the backend's `fetchedAt`; server-cache hits do not artificially reset that timestamp. Failures keep the saved copy visible with an inline manual retry. A one-day 404 marker suppresses repeat lookups and retains any previously saved copy; no timer or retry loop requests extended data.
+
+Extended-detail pruning is identity-scoped and independent of basic metadata. Live diary entries, pending viewing writes, Favorites and the private wishlist protect their referenced movies; Android also protects persisted editor drafts. The remaining entries are capped at 200, newest last-access first (movie ID breaks ties). Removing a saved reference makes its details eligible for later pruning. These are device-local caches, never synchronized or copied between identities.
+
+The [TMDB API Terms of Use, section 1.C](https://www.themoviedb.org/api-terms-of-use) prohibit caching content for longer than six months. Extended details therefore have a conservative **180-day hard retention limit from `fetchedAt`**, regardless of protected references or offline status. Startup, cache reads and pruning remove expired payloads without network requests; a still-fresh unavailable marker may remain but cannot retain that old payload. No cache-age timer triggers a fetch. Users must explicitly reopen the section to fetch replacement data after expiry. This retention ceiling applies to the new extended-details cache; it does not change the existing basic metadata behavior.
 
 A visit and its outbox entry commit together, so every change works offline. The sync worker sends entries in order, reuses the stored `mutationId` on retries, and applies the server's change feed through the sync cursor. A version conflict, or an edit to a visit deleted elsewhere, keeps both values and appears under **Resolve changes**; nothing is silently overwritten.
 

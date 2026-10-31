@@ -31,7 +31,7 @@ public sealed class LicensesPage : AppPage
             Children =
             {
                 Ui.Text("The Movie Database (TMDB)", TextRole.TitleMedium),
-                Ui.Secondary("This product uses the TMDB API but is not endorsed or certified by TMDB. Movie titles, artwork and details are provided by TMDB.")
+                Ui.Secondary("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Movie titles, artwork and details are provided by TMDB.")
             }
         }));
         foreach (var (name, detail, file) in Notices)

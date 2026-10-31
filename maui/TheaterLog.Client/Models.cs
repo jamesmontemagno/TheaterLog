@@ -174,6 +174,7 @@ public sealed record SessionState
 [JsonSerializable(typeof(Me))]
 [JsonSerializable(typeof(Group))]
 [JsonSerializable(typeof(Movie))]
+[JsonSerializable(typeof(MovieDetails))]
 [JsonSerializable(typeof(MoviePage))]
 [JsonSerializable(typeof(MovieStats))]
 [JsonSerializable(typeof(Viewing))]

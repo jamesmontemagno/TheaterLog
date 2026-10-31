@@ -22,6 +22,12 @@ enum AppConfiguration {
             store.context.insert(try CachedFeed(item: item, group: DemoCatalog.group))
         }
         try seedWishlist(store)
+        for movie in DemoCatalog.movies {
+            try store.cacheMovieDetails(MovieDetails(movieId: movie.id, tagline: "A story worth sharing.",
+                originalTitle: movie.title, originalLanguage: "en", usCertification: "PG-13",
+                directors: ["Sample director"], cast: [MovieCast(name: "Sample actor", character: "Lead character")]),
+                movieId: movie.id)
+        }
         try rebuildOwnFeed(store)
         try store.context.save()
     }

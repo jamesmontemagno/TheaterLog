@@ -105,7 +105,15 @@ dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -t:Run -c Debug
 
 Start an emulator or connect a device before `-t:Run`. With multiple devices, add `-p:AdbTarget="-s <device-serial>"`. The Google Play package name is `com.refractored.theaterlog`. It can't change after the first upload to Play.
 
-On first launch, Android connects to the same deployed **HTTPS** `/api/v1` endpoint configured by the Xcode project. Override it for development builds with `-p:TheaterLogApiUrl=https://your-function.azurewebsites.net/api/v1`; use a trusted HTTPS endpoint reachable from the emulator/device. If the configured endpoint is invalid, the app asks for one at startup and saves it as a device preference, which then overrides the build default. HTTP endpoints, embedded credentials, query strings, and redirects are rejected. Never embed a TMDB token or bypass TLS validation.
+Debug builds default to the non-routable `https://localhost.invalid/api/v1`
+placeholder, not the production service. Set a development endpoint with
+`-p:TheaterLogApiUrl=https://your-function.azurewebsites.net/api/v1`; use a trusted
+HTTPS endpoint reachable from the emulator/device. Release builds retain the
+shipping production endpoint unless explicitly overridden. An existing endpoint
+saved on the device still overrides the build default; use a separate development
+package or clean emulator to avoid reusing a production preference.
+
+If the configured endpoint is invalid, the app asks for one at startup and saves it as a device preference, which then overrides the build default. HTTP endpoints, embedded credentials, query strings, and redirects are rejected. Never embed a TMDB token or bypass TLS validation.
 
 For a local HTTPS backend, Android Debug builds also trust explicitly installed user CA certificates. Install your disposable development CA on the emulator and use an endpoint whose certificate includes the host (typically `10.0.2.2`). Android ignores the network-security `debug-overrides` in Release: only system CAs are trusted, and cleartext remains disabled in both configurations. Remove disposable certificates when testing is finished.
 
@@ -172,6 +180,11 @@ The Android demo mode (above) uses the same sample catalog as the Swift app, so 
 
 Run **Actions → Build & Sign - Android** to produce a Google Play App Bundle. Enter a version name such as `1.0.0` and, optionally, a version code; the run number is used when it is blank. The workflow writes them into `ApplicationDisplayVersion` and `ApplicationVersion` in `TheaterLog.App.csproj` before building (the change is not committed) and checks that the built manifest carries them. Google Play requires every upload to have a higher version code than the last.
 
+The workflow runs only from `main` and waits for approval through the `production`
+environment before accessing signing secrets. Configure that environment with a
+main-only deployment branch policy and a required reviewer. The reviewer may
+approve their own run when self-review is allowed by the environment policy.
+
 The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the production API with demo mode off. It signs the bundle with the upload key from four repository secrets: `ANDROID_PLAYSTORE_KEYSTORE` (the base64-encoded keystore), `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD`, `ANDROID_PLAYSTORE_KEY_ALIAS` and `ANDROID_PLAYSTORE_KEY_PASSWORD`. It then verifies the signature and uploads the bundle as a run artifact. The run summary shows the upload certificate's SHA-256 fingerprint, which should match the upload key on Play Console's **App signing** page.
 
 ## Run the iOS app
@@ -185,7 +198,16 @@ open TheaterLog.xcodeproj
 
 To regenerate the checked-in project after editing its XcodeGen definition or changing source/resource membership, install XcodeGen with `brew install xcodegen` and run `xcodegen generate` from `ios/`. Commit the resulting project changes with the source changes; Xcode Cloud uses this committed project.
 
-Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_URL` in `ios/project.yml` to the HTTPS Functions URL, including `/api/v1`, and regenerate the project (or override that build setting in Xcode). Select your Apple development team for physical-device builds. `ios/project.yml` remains the source of truth; regenerate and commit the Xcode project whenever you change the definition.
+Select the **TheaterLog** scheme and an iPhone simulator. Debug builds default to
+`https://localhost.invalid/api/v1`; API operations show a configuration error until
+you supply an endpoint. Override `THEATERLOG_API_URL` in Xcode with your
+development HTTPS Functions URL, including `/api/v1`, or set
+`settings.configs.Debug.THEATERLOG_API_URL` in `ios/project.yml` and regenerate
+the project. Release builds retain the shipping endpoint. Do not commit a
+personal deployment URL when a local build-setting override will suffice.
+Select your Apple development team for physical-device builds.
+`ios/project.yml` remains the source of truth; regenerate and commit the Xcode
+project whenever you change the definition.
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 
@@ -305,7 +327,9 @@ az functionapp list-flexconsumption-runtimes --location <region> --runtime dotne
 
 See Microsoft's [isolated-worker guide](https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide) and [Flex Consumption support matrix](https://learn.microsoft.com/azure/azure-functions/flex-consumption-plan#supported-language-stack-versions).
 
-The manual **Deploy Azure** workflow checks regional runtime availability, tests/publishes the backend, provisions Bicep, and deploys the compiled package.
+The manual **Deploy Azure** workflow runs only from `main`, waits for the
+`production` environment's approval, checks regional runtime availability,
+tests/publishes the backend, provisions Bicep, and deploys the compiled package.
 
 1. Create the target resource group and an Azure deployment identity with GitHub OIDC federation for this repository's `production` environment.
 2. Give that deployment identity resource-management permissions and permission to create the template's scoped role assignments. Do not grant those control-plane permissions to the running application.
@@ -337,6 +361,11 @@ There are no publish-profile credentials. Storage shared-key access and anonymou
 - Review telemetry and retention against your privacy disclosures; never log credentials, invitation/recovery codes, reviews, or theater locations.
 
 ## Movie data
+
+First-party source code is licensed under [MIT](LICENSE). See
+[Third-party notices](THIRD-PARTY-NOTICES.md) for icon and font licenses and the
+separate terms for TMDB data, artwork, and trademarks. MIT does not grant rights
+to redistribute movie posters or backdrops.
 
 This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Movie information and artwork are provided by [The Movie Database](https://www.themoviedb.org/). Review TMDB's current [API Terms of Use](https://www.themoviedb.org/api-terms-of-use), attribution/logo, and licensing requirements before distributing the app.
 

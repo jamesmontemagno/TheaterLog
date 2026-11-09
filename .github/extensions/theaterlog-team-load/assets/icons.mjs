@@ -1,4 +1,4 @@
-// Primer Octicons (MIT), 16px paths.
+// Primer Octicons (MIT), 16px paths. See THIRD-PARTY-NOTICES.md at the repository root.
 export const ICONS = {
  "sun": "<circle cx=\"8\" cy=\"8\" r=\"3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/><path d=\"M8 1v1M8 14v1M1 8h1M14 8h1M3.05 3.05l.7.7M12.25 12.25l.7.7M3.05 12.95l.7-.7M12.25 3.75l.7-.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>",
  "moon": "<path d=\"M14 9.1A6.2 6.2 0 0 1 6.9 2 6.2 6.2 0 1 0 14 9.1Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>",

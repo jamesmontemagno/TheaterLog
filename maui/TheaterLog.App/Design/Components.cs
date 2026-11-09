@@ -237,6 +237,20 @@ public static class Ui
         return stack;
     }
 
+    public static Image TmdbLogo()
+    {
+        var image = new Image
+        {
+            Source = "tmdb_logo.png",
+            WidthRequest = 140,
+            HeightRequest = 19,
+            Aspect = Aspect.AspectFit,
+            HorizontalOptions = LayoutOptions.Start
+        };
+        SemanticProperties.SetDescription(image, "The Movie Database");
+        return image;
+    }
+
     public static View Attribution()
     {
         var link = Button("Visit The Movie Database", ButtonKind.Text, Icons.OpenInNew, async (_, _) =>
@@ -252,6 +266,7 @@ public static class Ui
             Margin = new Thickness(0, 16, 0, 8),
             Children =
             {
+                TmdbLogo(),
                 Text("Movie metadata & artwork by TMDB", TextRole.LabelLarge, Palette.OnSurfaceVariant),
                 Secondary("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.", TextRole.BodySmall),
                 link

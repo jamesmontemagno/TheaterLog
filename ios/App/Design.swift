@@ -294,6 +294,11 @@ struct ReactionBar: View {
 struct TMDBAttribution: View {
     var body: some View {
         VStack(spacing: 6) {
+            Image("TMDBLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 140, height: 19)
+                .accessibilityLabel("The Movie Database")
             Text("Movie metadata & artwork by TMDB").font(.caption.weight(.semibold))
             Text("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.")
                 .font(.caption2).multilineTextAlignment(.center)

@@ -30,6 +30,7 @@ public sealed class LicensesPage : AppPage
             Spacing = 8,
             Children =
             {
+                Ui.TmdbLogo(),
                 Ui.Text("The Movie Database (TMDB)", TextRole.TitleMedium),
                 Ui.Secondary("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Movie titles, artwork and details are provided by TMDB.")
             }

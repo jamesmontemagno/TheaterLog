@@ -456,7 +456,7 @@
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				THEATERLOG_API_URL = "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1";
+				THEATERLOG_API_URL = "https://localhost.invalid/api/v1";
 			};
 			name = Debug;
 		};

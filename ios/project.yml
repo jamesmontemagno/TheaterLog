@@ -13,8 +13,12 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     TARGETED_DEVICE_FAMILY: "1,2"
-    THEATERLOG_API_URL: "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+  configs:
+    Debug:
+      THEATERLOG_API_URL: "https://localhost.invalid/api/v1"
+    Release:
+      THEATERLOG_API_URL: "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1"
 targets:
   TheaterLog:
     type: application

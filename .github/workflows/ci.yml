@@ -68,7 +68,7 @@ jobs:
               - '{maui/TheaterLog.Client/**,maui/TheaterLog.Client.Tests/**,shared/TheaterLog.Contracts/**,maui/Directory.Build.*,maui/Directory.Packages.props,maui/[Nn]u[Gg]et.[Cc]onfig,shared/Directory.Build.*,shared/Directory.Packages.props,shared/[Nn]u[Gg]et.[Cc]onfig,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml,.github/scripts/**}'
               - '!**/*.md'
             android:
-              - '{maui/TheaterLog.App/**,maui/TheaterLog.Client/**,shared/TheaterLog.Contracts/**,maui/Directory.Build.*,maui/Directory.Packages.props,maui/[Nn]u[Gg]et.[Cc]onfig,shared/Directory.Build.*,shared/Directory.Packages.props,shared/[Nn]u[Gg]et.[Cc]onfig,ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png,.config/dotnet-tools.json,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml,.github/scripts/**}'
+              - '{maui/TheaterLog.App/**,maui/TheaterLog.Client/**,shared/TheaterLog.Contracts/**,maui/Directory.Build.*,maui/Directory.Packages.props,maui/[Nn]u[Gg]et.[Cc]onfig,shared/Directory.Build.*,shared/Directory.Packages.props,shared/[Nn]u[Gg]et.[Cc]onfig,ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png,ios/App/Assets.xcassets/TMDBLogo.imageset/**,.config/dotnet-tools.json,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml,.github/scripts/**}'
               - '!**/*.md'
             backend:
               - '{backend/**,shared/TheaterLog.Contracts/**,shared/Directory.Build.*,shared/Directory.Packages.props,shared/[Nn]u[Gg]et.[Cc]onfig,global.json,Directory.Build.*,Directory.Packages.props,[Nn]u[Gg]et.[Cc]onfig,.github/workflows/ci.yml,.github/scripts/**}'

@@ -26,6 +26,9 @@ On iOS, temporary connectivity and server failures during automatic sync appear 
 
 ## Repository
 
+See [Contributing](CONTRIBUTING.md) for development, review, and safe reporting
+guidance.
+
 | Location | Purpose |
 | --- | --- |
 | `ios/` | Swift package, native app, SwiftData persistence, Xcode project and XcodeGen definition, tests |
@@ -168,7 +171,7 @@ dotnet test maui\TheaterLog.Client.Tests\TheaterLog.Client.Tests.csproj -c Relea
 dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -c Release
 ```
 
-CI runs portable unit tests (including a setup → circle → shared viewing → restart lifecycle smoke test) when client source/tests, shared contracts, or relevant build/workflow configuration change. Android gets **one Release ARM64 build** when app/client source, resources (including the shared iOS app icon), shared contracts, or relevant configuration change. Client-test-only changes do not rebuild Android, and app-only changes do not rerun portable client tests. Pull requests are checked against their base branch; pushes to `main` check the pushed commits, including deletions and renames. Documentation-only changes skip these jobs. Filtering is job-level: the workflow still runs and unrelated jobs report skipped checks. Existing job names are retained; no branch protection changes are needed.
+CI runs portable unit tests (including a setup → circle → shared viewing → restart lifecycle smoke test) when client source/tests, shared contracts, or relevant build/workflow configuration change. Android gets **one Release ARM64 build** when app/client source, resources (including the shared iOS app icon and TMDB logo image set), shared contracts, or relevant configuration change. Client-test-only changes do not rebuild Android, and app-only changes do not rerun portable client tests. Pull requests are checked against their base branch; pushes to `main` check the pushed commits, including deletions and renames. Documentation-only changes skip these jobs. Filtering is job-level: the workflow still runs and unrelated jobs report skipped checks. Existing job names are retained; no branch protection changes are needed.
 
 Android CI uses Ubuntu 24.04 with its preinstalled Android SDK and JDK 21 and retains Release trimming/AOT validation. The `InstallAndroidDependencies` target provisions SDK dependencies; it is not a second full app build. Debug/DevFlow compilation remains available on demand rather than running alongside Release every time. NuGet packages are cached separately from the Android workload. Workload packs, manifests, and installation metadata live in an isolated SDK directory and are cached by exact SDK version, OS/architecture, and workload configuration, without fallback to incompatible workload caches. Each selected configuration restores its own dependencies. No emulator, Azure account, or TMDB token is required for the portable tests.
 

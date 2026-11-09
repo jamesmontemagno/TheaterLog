@@ -39,6 +39,12 @@ On iOS, temporary connectivity and server failures during automatic sync appear 
 | `docs/android-design.md` | Android Material 3 design tokens, components, fonts, and icon subsetting |
 | `.github/workflows/` | Validation and manually approved Azure deployment |
 
+### Marketing and store assets
+
+Store listing copy, promotional screenshots, raw captures, and the asset generator live in the private [theaterlog-marketing repository](https://github.com/jamesmontemagno/theaterlog-marketing). See its [store asset instructions](https://github.com/jamesmontemagno/theaterlog-marketing/blob/main/store-assets/README.md) for regeneration, output sizes, and artwork-rights requirements. Run the generator from that repository; app recapture and build commands still run from a TheaterLog checkout.
+
+The runtime app icon remains here at `ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png`: both the iOS asset catalog and Android launcher build require it. Marketing keeps a separate snapshot as generator input; coordinate future icon changes between repositories.
+
 ## Run the backend
 
 Requirements: .NET 10 SDK, Azure Functions Core Tools v4 with .NET 10 support, and Azurite (or a development Azure storage account).

@@ -4,6 +4,6 @@
   "repositories": ["jamesmontemagno/TheaterLog", "jamesmontemagno/theaterlog-marketing", "jamesmontemagno/theaterlog-website"],
   "availableRepositories": [],
   "people": ["jamesmontemagno", "jongalloway", "katiesavage", "sheenyg", "copilot"],
-  "limit": 6,
+  "limit": 4,
   "refreshSeconds": 300
 }

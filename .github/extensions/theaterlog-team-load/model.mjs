@@ -259,7 +259,7 @@ export function loadOf(items, login) {
     return count;
 }
 
-export function tone(count, { agent = false, limit = 6 } = {}) {
+export function tone(count, { agent = false, limit = 4 } = {}) {
     if (agent) return { key: "agent", label: count ? `Agent · ${count} running` : "Agent · idle" };
     if (count === 0) return { key: "free", label: "Free" };
     if (count <= Math.floor(limit / 2)) return { key: "room", label: "Has room" };
@@ -267,7 +267,7 @@ export function tone(count, { agent = false, limit = 6 } = {}) {
     return { key: "over", label: `${count - limit} over limit` };
 }
 
-export const meterScale = (counts, limit = 6) => Math.min(16, Math.max(limit + 4, ...counts));
+export const meterScale = (counts, limit = 4) => Math.min(16, Math.max(limit + 4, ...counts));
 
 export function sortRoster(people) {
     const humans = people.filter(p => !p.agent).sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));

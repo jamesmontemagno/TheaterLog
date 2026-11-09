@@ -61,12 +61,17 @@ test("computeLoad assigns issues, PRs, reviews and collects unowned issues", () 
 
 test("tone, scale and sorting", () => {
     assert.equal(tone(0).key, "free");
-    assert.equal(tone(3).key, "room");
-    assert.equal(tone(4).key, "busy");
-    assert.equal(tone(6).label, "At limit");
-    assert.deepEqual(tone(10), { key: "over", label: "4 over limit" });
+    assert.equal(tone(1).key, "room");
+    assert.equal(tone(2).key, "room");
+    assert.deepEqual(tone(3), { key: "busy", label: "Busy" });
+    assert.deepEqual(tone(4), { key: "busy", label: "At limit" });
+    assert.deepEqual(tone(5), { key: "over", label: "1 over limit" });
+    assert.deepEqual(tone(10), { key: "over", label: "6 over limit" });
+    assert.equal(tone(6, { limit: 6 }).label, "At limit");
     assert.equal(tone(2, { agent: true }).label, "Agent · 2 running");
-    assert.equal(meterScale([1, 2]), 10);
+    assert.equal(tone(5, { agent: true }).label, "Agent · 5 running");
+    assert.equal(meterScale([1, 2]), 8);
+    assert.equal(meterScale([1, 2], 6), 10);
     assert.equal(meterScale([12]), 12);
     assert.equal(meterScale([40]), 16);
     const people = [
@@ -111,7 +116,7 @@ test("bundled config tracks exactly the TheaterLog repositories and team", () =>
     assert.deepEqual(config.repositories, ["jamesmontemagno/TheaterLog", "jamesmontemagno/theaterlog-marketing", "jamesmontemagno/theaterlog-website"]);
     assert.deepEqual(config.availableRepositories, []);
     assert.deepEqual(config.people, ["jamesmontemagno", "jongalloway", "katiesavage", "sheenyg", AGENT]);
-    assert.equal(config.limit, 6);
+    assert.equal(config.limit, 4);
     assert.equal(config.refreshSeconds, 300);
     assert.throws(() => validateConfig({ ...config, format: "nope" }), TeamLoadError);
 });

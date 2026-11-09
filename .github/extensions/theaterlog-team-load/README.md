@@ -2,7 +2,7 @@
 
 A project-scoped Copilot app canvas (`theaterlog-team-load`, provider `project:theaterlog-team-load`) that shows what each teammate and the Copilot coding agent is working on, so you can hand out new work to whoever has room.
 
-Defaults track exactly `jamesmontemagno/TheaterLog`, `jamesmontemagno/theaterlog-marketing`, and `jamesmontemagno/theaterlog-website`. The team is `jamesmontemagno`, `jongalloway`, `katiesavage`, and `sheenyg`, plus the existing Copilot agent lane. The default load limit is 6 and refresh interval is 300 seconds.
+Defaults track exactly `jamesmontemagno/TheaterLog`, `jamesmontemagno/theaterlog-marketing`, and `jamesmontemagno/theaterlog-website`. The team is `jamesmontemagno`, `jongalloway`, `katiesavage`, and `sheenyg`, plus the existing Copilot agent lane. The default load limit is 4 and refresh interval is 300 seconds. Human workload is Free at zero, Has room at one or two, Busy at three, At limit at four, and over limit above four; Copilot retains its running/idle status.
 
 Adapted from [Tiny Clips Team Load at 39e95915c4751e06d4001bf73da1862d63b014cd](https://github.com/jamesmontemagno/tiny-clips/tree/39e95915c4751e06d4001bf73da1862d63b014cd/.github/extensions/tinyclips-team-load). Tiny Clips' extension and tracking selections are not modified.
 

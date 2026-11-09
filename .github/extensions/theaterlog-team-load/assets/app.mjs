@@ -86,7 +86,7 @@ function compute() {
     unowned = load.unowned;
 }
 
-const limit = () => S?.limit ?? 6;
+const limit = () => S?.limit ?? 4;
 const scale = () => meterScale(people.map(p => p.items.length), limit());
 const repoLoading = () => S && S.tracking.repos.some(r => (S.repoStatus[r]?.status ?? "loading") === "loading");
 const repoPartial = () => !!S && S.tracking.repos.some(r => ["error", "stale"].includes(S.repoStatus[r]?.status));

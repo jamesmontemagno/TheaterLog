@@ -1,0 +1,9 @@
+{
+  "format": "tinyclips-team-load-config",
+  "version": 1,
+  "repositories": ["jamesmontemagno/TheaterLog", "jamesmontemagno/theaterlog-marketing", "jamesmontemagno/theaterlog-website"],
+  "availableRepositories": [],
+  "people": ["jamesmontemagno", "jongalloway", "katiesavage", "sheenyg", "copilot"],
+  "limit": 6,
+  "refreshSeconds": 300
+}

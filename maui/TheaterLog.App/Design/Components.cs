@@ -296,30 +296,58 @@ public static class Ui
 /// </summary>
 public class PressableView : Grid
 {
-    private readonly Button overlay;
+    private readonly int cornerRadius;
+    private Button overlay;
     private View? body;
 
     public PressableView(double radius = 0)
     {
-        overlay = new Button
+        cornerRadius = (int)Themes.Radius(radius);
+        overlay = CreateOverlay();
+        Add(overlay);
+    }
+
+    private Button CreateOverlay(string? automationId = null)
+    {
+        var button = new Button
         {
+            AutomationId = automationId,
             BackgroundColor = Colors.Transparent,
             BorderWidth = 0,
-            CornerRadius = (int)Themes.Radius(radius),
+            CornerRadius = cornerRadius,
             Padding = 0,
             MinimumHeightRequest = 0,
             MinimumWidthRequest = 0,
             Text = ""
         };
-        overlay.Clicked += (_, e) => Clicked?.Invoke(this, e);
-        Add(overlay);
+        button.Clicked += OnOverlayClicked;
+        return button;
     }
+
+    private void OnOverlayClicked(object? sender, EventArgs e) => Clicked?.Invoke(this, e);
 
     public event EventHandler? Clicked;
 
     public string? ActionAutomationId
     {
-        set => overlay.AutomationId = value;
+        set
+        {
+            if (overlay.AutomationId == value) return;
+            if (overlay.AutomationId is null)
+            {
+                overlay.AutomationId = value;
+                return;
+            }
+
+            // AutomationId is immutable; recycled cards need a new button when their target changes.
+            var replacement = CreateOverlay(value);
+            SemanticProperties.SetDescription(replacement, SemanticProperties.GetDescription(overlay));
+            SemanticProperties.SetHint(replacement, SemanticProperties.GetHint(overlay));
+            var index = Children.IndexOf(overlay);
+            overlay.Clicked -= OnOverlayClicked;
+            overlay = replacement;
+            Children[index] = replacement;
+        }
     }
 
     public View? Body

@@ -9,26 +9,37 @@ This is a short presenter script for the Android emulator. DevFlow and its Inspe
 - Boot an Android emulator. This example uses `emulator-5554`; find yours with `adb devices` and replace the serial in the commands below.
 - Run the commands from the repository root in PowerShell. Set `ANDROID_HOME` to your Android SDK directory if it is not already set.
 
+Start an Android emultor
+
 Build the sample-data version and start the broker:
 
 ```powershell
-dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -f net10.0-android -c Debug -p:TheaterLogDemoMode=true
+cd maui/TheaterLog.App
+```
+
+Run the app:
+
+```powershell
+dotnet run -p:TheaterLogDemoMode=true
+```
+
+Start the broker:
+
+```powershell
 maui devflow broker start
+```
+
+Reverse it
+
+```powershell
+adb reverse tcp:19223 tcp:19223              # Broker (lets agent register)
+adb forward tcp:<port> tcp:<port>            # Agent (lets CLI reach agent)
 ```
 
 In a second terminal, start waiting for the agent. This prepares Android port forwarding:
 
 ```powershell
 maui devflow wait --wait-platform Android --device emulator-5554 --timeout 120
-```
-
-While it waits, install and launch the app from the first terminal:
-
-```powershell
-$adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
-& $adb -s emulator-5554 install -r 'maui\TheaterLog.App\bin\Debug\net10.0-android\com.refractored.theaterlog-Signed.apk'
-& $adb -s emulator-5554 shell am force-stop com.refractored.theaterlog
-& $adb -s emulator-5554 shell am start -n com.refractored.theaterlog/.MainActivity
 ```
 
 The demo build uses fictional sample data and resets its in-memory diary on launch. Installing it replaces the installed build with the same package ID; do not uninstall an existing app to work around a signing mismatch without preserving its data first.

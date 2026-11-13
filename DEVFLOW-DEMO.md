@@ -103,7 +103,7 @@ The app must be in Debug demo mode on the Circle screen at the start. The test d
 
 In the Copilot app or Copilot CLI, with DevFlow tools available, try:
 
-> Connect to the running TheaterLog Android app with DevFlow. Inspect the current screen, switch the app to the Retro Web '98 theme, and show me a screenshot. Verify the theme actually changed.
+> Connect to the running TheaterLog Android app with DevFlow. Inspect the current screen, switch the app to the Retro Web '98 theme, and show me a screenshot. Verify the theme actually changed. Opened the screnshot in preview.
 
 For a longer demo:
 

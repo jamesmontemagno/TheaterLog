@@ -20,7 +20,13 @@ cd maui/TheaterLog.App
 Run the app:
 
 ```powershell
-dotnet run -p:TheaterLogDemoMode=true
+dotnet run -p:TheaterLogDemoMode=true -c Debug
+```
+
+In another terminal:
+
+```powershell
+cd maui/TheaterLog.App
 ```
 
 Start the broker:

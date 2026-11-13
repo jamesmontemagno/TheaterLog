@@ -325,7 +325,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
                 BackgroundColor = selected ? Palette.GoldContainer : Palette.SurfaceLow,
                 Stroke = selected ? Palette.Gold : Palette.Hairline,
                 StrokeThickness = selected ? 2 : 1,
-                StrokeShape = new RoundRectangle { CornerRadius = 16 },
+                StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(16) },
                 Content = new VerticalStackLayout
                 {
                     Spacing = 6,

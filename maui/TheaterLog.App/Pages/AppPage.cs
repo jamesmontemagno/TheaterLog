@@ -60,6 +60,7 @@ public abstract class AppPage : ContentPage
     private readonly ContentView strip = new() { IsVisible = false };
     private readonly Snackbar snackbar = new();
     private readonly bool showStatus;
+    private readonly Starfield? sky;
     private StatusBanner? banner;
     private View? body;
     private bool busy;
@@ -70,6 +71,12 @@ public abstract class AppPage : ContentPage
         Title = title;
         this.showStatus = showStatus;
         root = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)] };
+        if (Themes.Current.Starfield)
+        {
+            sky = new Starfield();
+            root.Add(sky, 0, 0);
+            Grid.SetRowSpan(sky, 2);
+        }
         root.Add(strip, 0, 0);
         root.Add(snackbar, 0, 0);
         Grid.SetRowSpan(snackbar, 2);
@@ -92,7 +99,7 @@ public abstract class AppPage : ContentPage
         {
             if (body is not null) root.Remove(body);
             body = value;
-            root.Insert(0, value);
+            root.Insert(sky is null ? 0 : 1, value);
             Grid.SetRow(value, 1);
         }
     }
@@ -290,7 +297,7 @@ public sealed class StoreFailurePage : ContentPage
         HorizontalOptions = LayoutOptions.Start,
         BackgroundColor = Palette.GoldContainer,
         StrokeThickness = 0,
-        StrokeShape = new RoundRectangle { CornerRadius = 36 },
+        StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(36) },
         Content = Icons.Glyph(glyph, Palette.Gold, 36)
     };
 }

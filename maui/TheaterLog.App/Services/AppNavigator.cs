@@ -1,3 +1,4 @@
+using TheaterLog.App.Design;
 using TheaterLog.App.Pages;
 using TheaterLog.Client;
 
@@ -40,6 +41,25 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
     {
         if (window?.Page is MainShell) return;
         SetRoot(services.GetRequiredService<MainShell>());
+    }
+
+    /// <summary>
+    /// Switches the color scheme. Pages are built in code from the active palette, so the main shell is rebuilt and
+    /// reopened on Settings, where the switch is made.
+    /// </summary>
+    public void ChangeTheme(AppThemeKind kind)
+    {
+        if (!Themes.Select(kind) || Application.Current is not { } app) return;
+        app.Resources = Theme.CreateResources();
+        if (window?.Page is not MainShell) return;
+        var shell = services.GetRequiredService<MainShell>();
+        async void Reopen(object? sender, EventArgs e)
+        {
+            shell.Loaded -= Reopen;
+            await Nav.Go(Routes.Settings);
+        }
+        shell.Loaded += Reopen;
+        SetRoot(shell);
     }
 
     private void Show(StartResult result)

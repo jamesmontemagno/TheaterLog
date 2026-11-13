@@ -317,6 +317,11 @@ public class PressableView : Grid
 
     public event EventHandler? Clicked;
 
+    public string? ActionAutomationId
+    {
+        set => overlay.AutomationId = value;
+    }
+
     public View? Body
     {
         get => body;

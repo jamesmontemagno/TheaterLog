@@ -259,6 +259,7 @@ public sealed class PosterCard : PressableView
         SetCrewViewings(null);
         if (BindingContext is Movie movie)
         {
+            ActionAutomationId = $"OpenMovie{movie.Id}";
             poster.Url = movie.PosterUrl("w342");
             title.Text = movie.Title;
             year.Text = movie.Year();
@@ -267,6 +268,7 @@ public sealed class PosterCard : PressableView
         }
         else
         {
+            ActionAutomationId = null;
             poster.Url = title.Text = year.Text = null;
             year.IsVisible = false;
             Description = null;

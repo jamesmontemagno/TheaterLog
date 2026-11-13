@@ -340,7 +340,8 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             {
                 Body = tile,
                 Description = selected ? $"{DiaryMath.ReactionLabel(value)}, selected" : DiaryMath.ReactionLabel(value),
-                AutomationId = $"Reaction-{value}"
+                AutomationId = $"Reaction-{value}",
+                ActionAutomationId = $"SelectReaction-{value}"
             };
             button.Clicked += (_, _) =>
             {

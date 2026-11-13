@@ -41,7 +41,7 @@ The demo build uses fictional sample data and resets its in-memory diary on laun
 ```powershell
 maui devflow list
 maui devflow agent status
-maui devflow ui tree --depth 2
+maui devflow ui tree --depth 4
 ```
 
 On the Circle tab, find the Settings control by its stable automation ID:

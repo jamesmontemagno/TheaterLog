@@ -1,14 +1,11 @@
-import { AGENT, TeamLoadError, canonLogin, dailyMomentum, normalizeTracking, repoPattern, validateEdit, validateItemRef, validateMomentumInput, validateSessionBatch } from "./model.mjs";
+import { AGENT, TeamLoadError, canonLogin, normalizeTracking, repoPattern, validateEdit, validateItemRef, validateSessionBatch } from "./model.mjs";
 import { createGitHub } from "./github.mjs";
 
 const STALE_MS = 30_000;
-// Momentum is history, not live state: it is refetched at most hourly, and only when someone asks for it (or forces it).
-const HISTORY_TTL_MS = 60 * 60_000;
 
 export function createHub(config, { store, github = createGitHub(), sendPrompt = null, now = () => Date.now(), log = () => {} }) {
     const repos = new Map();          // lower(nwo) -> { name, status, items, error, fetchedAt, pending }
     const infos = new Map();          // lower(nwo) -> { nameWithOwner, url, open } | { error }
-    const histories = new Map();      // lower(nwo) -> { ready: { days, fetchedAt, events, truncated } | null, pending: { days, promise } | null }
     const profiles = new Map();       // login -> { login, name, avatarUrl }
     const actors = new Map();         // login -> profile, from suggestedActors of tracked repos
     let tracking = null;
@@ -155,7 +152,6 @@ export function createHub(config, { store, github = createGitHub(), sendPrompt =
             return info.nameWithOwner;
         }));
         const keep = new Set(next.repos.map(name => name.toLowerCase()));
-        for (const key of histories.keys()) if (!keep.has(key)) histories.delete(key);
         tracking = await store.write(next);
         bump();
         return refresh();
@@ -276,67 +272,6 @@ export function createHub(config, { store, github = createGitHub(), sendPrompt =
         return { started: items.map(({ repository, number }) => ({ repository, number })), login, state: state() };
     }
 
-    // One shared history fetch per repository. A cached or in-flight window that already covers `days` is reused,
-    // so switching between the 7/30/90 day ranges or opening a profile does not refetch.
-    function repoHistory(name, days, force) {
-        const key = name.toLowerCase();
-        const entry = histories.get(key) ?? { ready: null, pending: null };
-        histories.set(key, entry);
-        const cached = entry.ready;
-        const usable = cached && cached.days >= days;
-        if (usable && !force && now() - cached.fetchedAt < HISTORY_TTL_MS) return Promise.resolve({ ...cached, stale: false });
-        if (entry.pending && entry.pending.days >= days) return entry.pending.promise;
-        const pending = { days, promise: null };
-        entry.pending = pending;
-        pending.promise = (async () => {
-            try {
-                const { events, truncated } = await github.history(name, { days });
-                const result = { days, fetchedAt: now(), events, truncated: truncated === true };
-                const replace = force || !entry.ready || days >= entry.ready.days || now() - entry.ready.fetchedAt >= HISTORY_TTL_MS;
-                if (replace) entry.ready = result;
-                return { ...result, stale: false };
-            } catch (error) {
-                diagnose(`Team Load: ${name} history: ${error.message}`);
-                if (usable) return { ...cached, stale: true, error };
-                throw error;
-            } finally {
-                if (entry.pending === pending) entry.pending = null;
-            }
-        })();
-        return pending.promise;
-    }
-
-    // Activity per day across the tracked repositories, for the whole team, one person, or everyone.
-    async function momentum(input) {
-        const current = await loadTracking();
-        const query = validateMomentumInput(input);
-        const names = query.repository ? [trackedRepo(query.repository)] : current.repos;
-        const results = await Promise.all(names.map(async name => {
-            try { return { name, ...await repoHistory(name, query.days, query.force) }; }
-            catch (error) { return { name, error }; }
-        }));
-        const events = [];
-        const errors = [];
-        const truncated = [];
-        let oldest = null;
-        for (const result of results) {
-            const failure = result.error;
-            if (failure) errors.push({ repository: result.name, code: failure.code ?? "github_error", message: failure.message, stale: result.stale === true });
-            if (!result.events) continue;
-            events.push(...result.events);
-            if (result.truncated) truncated.push(result.name);
-            oldest = oldest === null ? result.fetchedAt : Math.min(oldest, result.fetchedAt);
-        }
-        const { series, totals, unattributed } = dailyMomentum(events, { days: query.days, person: query.person, everyone: query.everyone, team: current.people }, now());
-        return {
-            days: query.days, person: query.person, everyone: query.everyone, repository: query.repository,
-            since: series[0].date, until: series.at(-1).date,
-            series, totals, repositories: names, errors,
-            coverage: { truncated, unattributed },
-            fetchedAt: oldest === null ? null : new Date(oldest).toISOString(),
-        };
-    }
-
     async function detail(input) {
         const ref = validateItemRef(input);
         return github.detail(ref);
@@ -389,5 +324,5 @@ export function createHub(config, { store, github = createGitHub(), sendPrompt =
         return { ...result, state: state() };
     }
 
-    return { refresh, state, setTracking, assign, unassign, reassign, startSession, startSessions, detail, momentum, loadTracking, comment, deleteComment, repoLabels, editLabel, setItemState };
+    return { refresh, state, setTracking, assign, unassign, reassign, startSession, startSessions, detail, loadTracking, comment, deleteComment, repoLabels, editLabel, setItemState };
 }

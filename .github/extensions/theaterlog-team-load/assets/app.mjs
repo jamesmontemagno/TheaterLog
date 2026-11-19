@@ -1,7 +1,6 @@
 import { AGENT, canonLogin, computeLoad, loadOf, tone, meterScale, sortRoster, sortForAssign, ago, shortRepo, parseItemUrl, loginPattern, repoPattern, labelSummary, planRowUpdate } from "/model.mjs";
 import { ICONS } from "/icons.mjs";
 import { sanitizeHtml } from "/markdown.mjs";
-import { createMomentumPanel } from "/momentum.mjs";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
@@ -450,7 +449,7 @@ let autoTimer = null;
 async function load(action = "get_state", input = {}) {
     try {
         const next = await post(action, input);
-        if (!S || next.revision !== S.revision || next.refreshing !== S.refreshing || action !== "get_state") { S = next; renderAll(); syncMomentum(); }
+        if (!S || next.revision !== S.revision || next.refreshing !== S.refreshing || action !== "get_state") { S = next; renderAll(); }
         lastError = null;
     } catch (error) {
         lastError = error.message;
@@ -861,7 +860,6 @@ async function saveTracking(tab, ids, { added = null } = {}) {
     } finally {
         scope.saving = false;
         renderAll();
-        syncMomentum();
         schedule();
     }
 }
@@ -889,8 +887,6 @@ const route = { item: null, person: null, data: null, token: 0 };
 const detailEl = $("detail");
 const personEl = $("person");
 const homeEl = $("home");
-let homeMomentum = null;
-let personMomentum = null;
 // Only the home scroll position is worth keeping, and showRoute restores that itself.
 history.scrollRestoration = "manual";
 
@@ -1158,7 +1154,7 @@ function buildDetail() {
     renderDetailSide();
 }
 
-// ---- Profile view: a person's contributions over time, plus what is on their plate ----
+// ---- Profile view: a person's assigned work ----
 function buildPerson(login) {
     personEl.innerHTML = `
       <div class="dv-bar">
@@ -1167,16 +1163,11 @@ function buildPerson(login) {
         <a class="btn" href="${esc(githubProfile(login))}" target="_blank" rel="noopener noreferrer">${icon("link-external")}<span>Open on GitHub</span></a>
       </div>
       <header class="pv-head" id="pv-head"></header>
-      <div class="pv-grid">
-        <section class="box" id="pv-momentum"></section>
-        <section class="box" aria-labelledby="pv-assigned-h">
-          <div class="box-head"><h2 id="pv-assigned-h">Assigned <span class="Counter" id="pv-count"></span></h2></div>
-          <div class="pv-items" id="pv-items"></div>
-        </section>
-      </div>`;
-    personMomentum = createMomentumPanel({ host: $("pv-momentum"), post, context: momentumContext, person: login });
+      <section class="box" aria-labelledby="pv-assigned-h">
+        <div class="box-head"><h2 id="pv-assigned-h">Assigned <span class="Counter" id="pv-count"></span></h2></div>
+        <div class="pv-items" id="pv-items"></div>
+      </section>`;
     paintPerson();
-    syncMomentum();
 }
 
 function paintPerson() {
@@ -1207,27 +1198,12 @@ function paintPerson() {
     paintLabels($("pv-items"));
 }
 
-// ---- Momentum (the home card and each profile are separate panels over the same server call) ----
-const momentumContext = () => ({
-    settled: !!S && !S.refreshing,
-    people: S ? S.tracking.people.map(login => ({ login, name: whoLabel(login) })) : [],
-    repos: S ? S.tracking.repos : [],
-});
-// Panels wait for a settled state, and the server caches history, so this is cheap to call after every change.
-function syncMomentum() {
-    if (!S || S.refreshing) return;
-    if (!homeEl.hidden) homeMomentum?.sync();
-    personMomentum?.sync();
-}
-
 // ---- Switching views ----
 function leaveView() {
     route.token++;
     route.data = null;
     if (route.item) { detailEl.hidden = true; detailEl.innerHTML = ""; }
     if (route.person) {
-        personMomentum?.destroy();
-        personMomentum = null;
         personEl.hidden = true;
         personEl.innerHTML = "";
     }
@@ -1236,7 +1212,6 @@ function enterHome(was) {
     homeEl.hidden = false;
     if (S) renderTriage();
     scrollTo(0, homeScroll);
-    syncMomentum();
     // Hand keyboard focus back to whatever opened the view we just left.
     const id = was.slice(was.indexOf(":") + 1);
     const selector = was.startsWith("item:") ? `a[data-item="${CSS.escape(id)}"]` : was.startsWith("person:") ? `a.person-open[data-person="${CSS.escape(id)}"]` : "";
@@ -1436,6 +1411,5 @@ document.querySelectorAll("[data-icon]").forEach(b => { b.innerHTML = icon(b.dat
 document.querySelectorAll("[data-icon-inline]").forEach(b => b.replaceWith(document.createRange().createContextualFragment(icon(b.dataset.iconInline))));
 $("roster").innerHTML = skeletonRows(5);
 $("tickets").innerHTML = skeletonRows(3);
-homeMomentum = createMomentumPanel({ host: $("momentum"), post, context: momentumContext });
 showRoute();
 load("refresh", {});

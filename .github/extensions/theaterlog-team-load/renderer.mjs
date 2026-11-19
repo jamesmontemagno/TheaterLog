@@ -54,7 +54,6 @@ export function renderHtml(nonce, theme = null) {
         </div>
         <ul class="tickets" id="tickets" aria-busy="true"></ul>
       </section>
-      <section class="box momentum-box" id="momentum"></section>
     </div>
   </div>
 </div>

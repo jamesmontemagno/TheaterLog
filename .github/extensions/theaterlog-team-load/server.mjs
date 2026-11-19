@@ -26,7 +26,6 @@ export async function perform(context, name, input = {}) {
         case "start_session": return hub.startSession(input);
         case "start_sessions": return hub.startSessions(input);
         case "get_item": return hub.detail(input);
-        case "get_momentum": return hub.momentum(input);
         case "comment": return hub.comment(input);
         case "delete_comment": return hub.deleteComment(input);
         case "get_labels": return hub.repoLabels(input);
@@ -40,7 +39,6 @@ const assets = new Map([
     ["/app.mjs", ["assets/app.mjs", "text/javascript"]],
     ["/markdown.mjs", ["assets/markdown.mjs", "text/javascript"]],
     ["/icons.mjs", ["assets/icons.mjs", "text/javascript"]],
-    ["/momentum.mjs", ["assets/momentum.mjs", "text/javascript"]],
     ["/styles.css", ["assets/styles.css", "text/css"]],
     ["/model.mjs", ["model.mjs", "text/javascript"]],
 ]);

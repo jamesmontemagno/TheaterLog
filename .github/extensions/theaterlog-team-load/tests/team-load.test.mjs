@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import {
     AGENT, TeamLoadError, canonLogin, cleanTitle, computeLoad, loadOf, tone, meterScale, sortRoster, sortForAssign,
     ago, shortRepo, parseItemUrl, loginPattern, repoPattern, planRowUpdate, normalizeTracking, validateItemRef, validateConfig, validateEdit, validateSessionBatch, MAX_SESSION_BATCH,
-    MOMENTUM_DAYS, MOMENTUM_METRICS, dailyMomentum, momentumStart, validateMomentumInput, labelSummary } from "../model.mjs";
+    labelSummary } from "../model.mjs";
 import { readConfig, createTrackingStore } from "../state.mjs";
 import { createGitHub, normalizeIssue, normalizePull } from "../github.mjs";
 import { createHub } from "../hub.mjs";
@@ -130,7 +130,10 @@ test("entry declares an isolated TheaterLog canvas and reuses and closes its ser
             createCanvas: options => options,
             joinSession: async options => {
                 declaration = options.canvases[0];
-                return { log() {} };
+                return { log(message, options) {
+                    assert.equal(typeof message, "string");
+                    assert.equal(options?.level, "error");
+                } };
             },
             CanvasError: TeamLoadError, TeamLoadError, readConfig, createHub, createGitHub,
             createTrackingStore: cfg => createTrackingStore(cfg, home),
@@ -139,6 +142,8 @@ test("entry declares an isolated TheaterLog canvas and reuses and closes its ser
         assert.equal(declaration.id, "theaterlog-team-load");
         assert.equal(declaration.displayName, "TheaterLog Team Load");
         assert.ok(declaration.actions.every(action => typeof action.handler === "function"));
+        assert.ok(!declaration.actions.some(action => action.name === "get_momentum"));
+        await assert.rejects(declaration.actions.find(action => action.name === "refresh").handler({ input: { force: "yes" } }), TeamLoadError);
         const first = await declaration.open({ instanceId: "test-panel" });
         try {
             assert.equal(first.title, "TheaterLog Team Load");
@@ -168,50 +173,6 @@ test("reassignment validates and canonicalizes both assignees", () => {
         assert.throws(() => validateItemRef(bad, { login: true, from: true }), error => error.code === "invalid_input");
     }
     assert.throws(() => validateItemRef(ref, { login: true }), error => error.code === "invalid_input");
-});
-
-test("validateMomentumInput applies defaults and rejects bad input", () => {
-    assert.deepEqual(validateMomentumInput({}), { days: 7, person: null, everyone: false, repository: null, force: false });
-    assert.deepEqual(validateMomentumInput({ days: 7, person: "@Copilot", repository: "o/r", force: true }), { days: 7, person: AGENT, everyone: false, repository: "o/r", force: true });
-    assert.deepEqual(validateMomentumInput({ days: 90, everyone: true }).everyone, true);
-    assert.deepEqual([...MOMENTUM_DAYS], [7, 30, 90]);
-    for (const bad of [{ days: 8 }, { days: "7" }, { person: "a b" }, { person: "x", everyone: true }, { everyone: "yes" }, { repository: "nope" }, { force: 1 }, { extra: 1 }, []]) {
-        assert.throws(() => validateMomentumInput(bad), error => error.code === "invalid_input", JSON.stringify(bad));
-    }
-});
-
-test("dailyMomentum buckets UTC days, de-dupes, and scopes by person, team and everyone", () => {
-    const now = Date.parse("2026-11-10T15:00:00Z");
-    const at = (day, time = "10:00:00") => `2026-11-${day}T${time}Z`;
-    const events = [
-        { type: "commit", at: at("10", "00:00:00"), key: "a", actors: ["BurkeHolland"] },
-        { type: "commit", at: at("10", "00:00:00"), key: "a", actors: ["burkeholland"] },
-        { type: "commit", at: at("09", "23:59:59"), key: "b", actors: ["stranger"] },
-        { type: "commit", at: at("04", "00:00:00"), key: "edge", actors: ["burkeholland"] },
-        { type: "commit", at: at("03", "23:59:59"), key: "before", actors: ["burkeholland"] },
-        { type: "prOpened", at: at("05"), key: "o/r#1", actors: ["Copilot"] },
-        { type: "prMerged", at: at("11"), key: "o/r#1", actors: ["copilot"] },
-        { type: "issueCompleted", at: at("06"), key: "o/r#2", actors: ["burkeholland", "copilot"] },
-        { type: "issueOpened", at: at("07"), key: "o/r#3", actors: [] },
-        { type: "mystery", at: at("07"), key: "x", actors: ["burkeholland"] },
-        { type: "commit", at: "not a date", key: "bad", actors: ["burkeholland"] },
-    ];
-    const team = ["burkeholland", AGENT];
-    const weekly = dailyMomentum(events, { days: 7, team }, now);
-    assert.equal(weekly.series.length, 7);
-    assert.equal(weekly.series[0].date, "2026-11-04");
-    assert.equal(weekly.series.at(-1).date, "2026-11-10");
-    assert.deepEqual(weekly.totals, { commits: 2, prsOpened: 1, prsMerged: 0, issuesOpened: 0, issuesCompleted: 1 });
-    assert.equal(weekly.series[0].commits, 1, "the first instant of the first UTC day is inside the window");
-    assert.equal(weekly.series.at(-1).commits, 1, "duplicates are counted once");
-    assert.equal(weekly.unattributed, 1);
-    assert.equal(MOMENTUM_METRICS.length, 5);
-    for (const metric of MOMENTUM_METRICS) assert.equal(weekly.series.reduce((sum, day) => sum + day[metric.key], 0), weekly.totals[metric.key]);
-    assert.deepEqual(dailyMomentum(events, { days: 7, everyone: true, team }, now).totals, { commits: 3, prsOpened: 1, prsMerged: 0, issuesOpened: 1, issuesCompleted: 1 });
-    assert.deepEqual(dailyMomentum(events, { days: 7, person: AGENT, team }, now).totals, { commits: 0, prsOpened: 1, prsMerged: 0, issuesOpened: 0, issuesCompleted: 1 });
-    assert.equal(dailyMomentum(events, { days: 30, person: "burkeholland", team }, now).totals.commits, 3, "a longer window reaches the earlier commit");
-    assert.equal(momentumStart(7, now), Date.parse("2026-11-04T00:00:00Z"));
-    assert.deepEqual(dailyMomentum([], { days: 7 }, now).totals, { commits: 0, prsOpened: 0, prsMerged: 0, issuesOpened: 0, issuesCompleted: 0 });
 });
 
 // ---------- github ----------
@@ -424,69 +385,6 @@ test("writes are never retried; reads retry once on transient errors", async () 
     assert.equal(reads, 2);
 });
 
-const commitNode = (oid, hoursAgo, login = "Burke") => ({ oid, committedDate: iso(hoursAgo), author: { user: login ? { login } : null } });
-const pullHistoryNode = (number, extra = {}) => ({ number, createdAt: iso(300), updatedAt: iso(number), mergedAt: null, author: { login: "Burke" }, ...extra });
-const issueHistoryNode = (number, extra = {}) => ({ number, createdAt: iso(300), updatedAt: iso(number), closedAt: null, state: "OPEN", stateReason: null, author: { login: "Burke" }, assignees: { nodes: [] }, ...extra });
-const commitsPage = (nodes, next = null) => ({ data: { repository: { defaultBranchRef: { target: { history: page(nodes, next) } } } } });
-
-test("history turns commits, PRs and issues into attributed events and pages back only to the window start", async () => {
-    // 7 days ending 2026-10-20 reaches back to 2026-10-14T00:00Z, i.e. 156 hours before T.
-    const since = new Date(momentumStart(7, T)).toISOString();
-    const { run, calls } = fakeGh({
-        "history(first:100": ({ vars }) => commitsPage(vars.after ? [commitNode("c3", 20, "Copilot")] : [commitNode("c1", 1), commitNode("c2", 2, null)], vars.after ? null : "cc1"),
-        "pullRequests(first:100": ({ vars }) => ({ data: { repository: { pullRequests: vars.after
-            ? page([pullHistoryNode(60), pullHistoryNode(400)], "never-requested")
-            : page([pullHistoryNode(3, { mergedAt: iso(2), author: { login: "copilot-swe-agent" } })], "p1") } } }),
-        "issues(first:100": () => ({ data: { repository: { issues: page([
-            issueHistoryNode(7, { state: "CLOSED", stateReason: "COMPLETED", closedAt: iso(5), assignees: { nodes: [{ login: "Burke" }, { login: "copilot-swe-agent" }] } }),
-            issueHistoryNode(8, { state: "CLOSED", stateReason: "NOT_PLANNED", closedAt: iso(6) }),
-            issueHistoryNode(9),
-        ]) } } }),
-    });
-    const result = await createGitHub({ run, now: () => T }).history("o/r", { days: 7 });
-    assert.equal(result.truncated, false);
-    const events = Object.fromEntries(result.events.map(event => [`${event.type}:${event.key}`, event]));
-    assert.deepEqual(events["commit:o/r@c1"].actors, ["burke"]);
-    assert.deepEqual(events["commit:o/r@c2"].actors, [], "a commit without a GitHub account has no actor");
-    assert.deepEqual(events["commit:o/r@c3"].actors, [AGENT]);
-    assert.deepEqual(events["prOpened:o/r#3"].actors, [AGENT]);
-    assert.equal(events["prMerged:o/r#3"].at, iso(2));
-    assert.equal(events["prOpened:o/r#60"].at, iso(300), "a PR updated in the window is kept even if it was opened before it");
-    assert.equal(events["prOpened:o/r#400"], undefined, "a PR last updated before the window is dropped");
-    assert.deepEqual(events["issueCompleted:o/r#7"].actors, ["burke", AGENT], "completion is credited to the assignees");
-    assert.equal(events["issueCompleted:o/r#8"], undefined, "closing as not planned is not completion");
-    assert.equal(events["issueCompleted:o/r#9"], undefined);
-    assert.deepEqual(events["issueOpened:o/r#9"].actors, ["burke"]);
-    assert.equal(calls.filter(args => args.join(" ").includes("pullRequests(first:100")).length, 2, "stops paging once a page runs past the window");
-    assert.ok(calls.filter(args => args.join(" ").includes("history(first:100")).every(args => args.includes(`since=${since}`)), "commits are filtered server-side");
-});
-
-test("history flags truncation instead of silently dropping older activity", async () => {
-    const { run, calls } = fakeGh({
-        "history(first:100": () => commitsPage([commitNode("c", 1)], "more"),
-        "pullRequests(first:100": () => ({ data: { repository: { pullRequests: page([], null) } } }),
-        "issues(first:100": () => ({ data: { repository: { issues: page([], null) } } }),
-    });
-    const result = await createGitHub({ run, now: () => T }).history("o/r", { days: 90 });
-    assert.equal(result.truncated, true);
-    assert.equal(calls.filter(args => args.join(" ").includes("history(first:100")).length, 10, "page cap");
-});
-
-test("history tolerates an empty repository and reports a missing one", async () => {
-    const empty = fakeGh({
-        "history(first:100": () => ({ data: { repository: { defaultBranchRef: null } } }),
-        "pullRequests(first:100": () => ({ data: { repository: { pullRequests: page([]) } } }),
-        "issues(first:100": () => ({ data: { repository: { issues: page([]) } } }),
-    });
-    assert.deepEqual(await createGitHub({ run: empty.run, now: () => T }).history("o/r", { days: 7 }), { events: [], truncated: false });
-    const missing = fakeGh({
-        "history(first:100": () => ({ data: { repository: null } }),
-        "pullRequests(first:100": () => ({ data: { repository: null } }),
-        "issues(first:100": () => ({ data: { repository: null } }),
-    });
-    await assert.rejects(createGitHub({ run: missing.run, now: () => T }).history("o/r", { days: 7 }), error => error.code === "not_found");
-});
-
 test("detail normalizes issues and merged PRs", async () => {
     const node = {
         __typename: "PullRequest", number: 9, title: "T", url: "https://github.com/o/r/pull/9", state: "MERGED", merged: true, isDraft: false,
@@ -562,15 +460,13 @@ test("tracking store still reads after remembering more people than can be track
 
 // ---------- hub ----------
 
-function hubFixture({ sendPrompt = async () => {}, issues = { "o/r": [issueNode(5)] }, failing = [], events = {}, now = () => T } = {}) {
+function hubFixture({ sendPrompt = async () => {}, issues = { "o/r": [issueNode(5)] }, failing = [], now = () => T } = {}) {
     const cfg = { ...config, people: ["burkeholland", "jamesmontemagno", AGENT], repositories: ["o/r"], availableRepositories: ["o/other"] };
     const store = { data: null, read: async () => store.data ?? { people: cfg.people, repos: cfg.repositories, knownPeople: [], knownRepos: [] }, write: async next => (store.data = { ...normalizeTracking(next), knownPeople: [], knownRepos: [] }) };
     const writes = [];
-    const historyCalls = [];
     const assignees = new Map();
     const github = {
         fetchRepo: async name => { if (failing.includes(name)) throw new TeamLoadError("permission_denied", "no access"); return (issues[name] ?? []).map(node => normalizeIssue({ ...node, assignees: { nodes: (assignees.get(`${name}#${node.number}`) ?? []).map(login => ({ login })) } }, name)); },
-        history: async (name, { days }) => { historyCalls.push([name, days]); return { events: events[name] ?? [], truncated: false }; },
         repoInfo: async name => { if (name === "o/missing") throw new TeamLoadError("not_found", "nope"); return { nameWithOwner: name, url: `https://github.com/${name}`, open: 1, actors: [{ login: "Helper", name: "Help", avatarUrl: "h", agent: false }] }; },
         profile: async login => { if (login === "ghost404") throw new TeamLoadError("not_found", "no"); return { login, name: login.toUpperCase(), avatarUrl: null }; },
         me: async () => "burkeholland",
@@ -600,7 +496,7 @@ function hubFixture({ sendPrompt = async () => {}, issues = { "o/r": [issueNode(
             return { ...removed, added: result.added };
         },
     };
-    return { hub: createHub(cfg, { store, github, sendPrompt, now }), writes, store, github, historyCalls, assignees };
+    return { hub: createHub(cfg, { store, github, sendPrompt, now }), writes, store, github, assignees };
 }
 
 async function settle(hub) {
@@ -751,131 +647,12 @@ test("a failing repo keeps the rest of the dashboard working", async () => {
     assert.deepEqual(s.items.map(i => i.repository), ["o/r"]);
 });
 
-// ---------- momentum ----------
-
-const eventAt = (type, hoursAgo, key, actors) => ({ type, at: iso(hoursAgo), repository: key.split(/[@#]/)[0], key, actors });
-const momentumEvents = {
-    "o/r": [eventAt("commit", 2, "o/r@a", ["burkeholland"]), eventAt("prOpened", 3, "o/r#1", [AGENT]), eventAt("commit", 4, "o/r@b", [])],
-    "o/other": [eventAt("commit", 5, "o/other@c", ["jamesmontemagno"]), eventAt("commit", 6, "o/other@d", ["stranger"])],
-};
-
-async function momentumFixture(options = {}) {
-    const fixture = hubFixture({ events: momentumEvents, ...options });
-    await fixture.hub.setTracking({ people: ["burkeholland", "jamesmontemagno", AGENT], repos: ["o/r", "o/other"] });
-    await settle(fixture.hub);
-    return fixture;
-}
-
-test("momentum aggregates the tracked repositories for the team, a person, or everyone", async () => {
-    const { hub, historyCalls } = await momentumFixture();
-    const team = await hub.momentum({ days: 7 });
-    assert.deepEqual(team.totals, { commits: 2, prsOpened: 1, prsMerged: 0, issuesOpened: 0, issuesCompleted: 0 });
-    assert.deepEqual(team.repositories, ["o/r", "o/other"]);
-    assert.deepEqual(team.errors, []);
-    assert.deepEqual(team.coverage, { truncated: [], unattributed: 1 });
-    assert.equal(team.series.length, 7);
-    assert.equal(team.since, "2026-10-14");
-    assert.equal(team.until, "2026-10-20");
-    assert.equal(team.fetchedAt, new Date(T).toISOString());
-    assert.equal((await hub.momentum({ days: 7, everyone: true })).totals.commits, 4);
-    assert.equal((await hub.momentum({ days: 7, person: "@JamesMontemagno" })).totals.commits, 1);
-    assert.equal((await hub.momentum({ days: 7, person: AGENT })).totals.prsOpened, 1);
-    const one = await hub.momentum({ days: 7, repository: "O/Other" });
-    assert.deepEqual(one.repositories, ["o/other"]);
-    assert.equal(one.totals.commits, 1);
-    await assert.rejects(hub.momentum({ repository: "o/untracked" }), error => error.code === "invalid_input");
-    await assert.rejects(hub.momentum({ days: 5 }), error => error.code === "invalid_input");
-    assert.equal(historyCalls.length, 2, "one fetch per tracked repository, shared by every scope");
-});
-
-test("momentum reuses wider cached windows and refetches for wider, forced or expired requests", async () => {
-    let clock = T;
-    const { hub, historyCalls } = await momentumFixture({ now: () => clock });
-    await hub.momentum({ days: 30 });
-    assert.deepEqual(historyCalls.map(call => call[1]), [30, 30]);
-    await hub.momentum({ days: 7 });
-    await hub.momentum({ days: 30, person: AGENT });
-    assert.equal(historyCalls.length, 2, "a cached 30 day window serves 7 and 30 day requests");
-    await hub.momentum({ days: 90 });
-    assert.equal(historyCalls.length, 4, "a wider window needs a new fetch");
-    await hub.momentum({ days: 7, force: true });
-    assert.equal(historyCalls.length, 6, "force refetches");
-    await hub.momentum({ days: 7 });
-    assert.equal(historyCalls.length, 6, "the forced result is what later reads use");
-    clock += 59 * 60_000;
-    await hub.momentum({ days: 7 });
-    assert.equal(historyCalls.length, 6, "history stays cached for the whole hour");
-    await hub.refresh({ force: true });
-    await settle(hub);
-    await hub.momentum({ days: 7 });
-    assert.equal(historyCalls.length, 6, "refreshing the dashboard does not refetch history");
-    clock += 2 * 60_000;
-    await hub.momentum({ days: 7 });
-    assert.equal(historyCalls.length, 8, "entries older than an hour refetch");
-});
-
-test("momentum shares one in-flight fetch per repository", async () => {
-    const f = await momentumFixture();
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    const original = f.github.history;
-    f.github.history = async (...args) => { await gate; return original(...args); };
-    const wide = f.hub.momentum({ days: 30 });
-    const narrow = f.hub.momentum({ days: 7, everyone: true });
-    const forced = f.hub.momentum({ days: 7, force: true });
-    release();
-    const [a, b, c] = await Promise.all([wide, narrow, forced]);
-    assert.equal(f.historyCalls.length, 2, "narrower and forced requests join the wider fetch already running");
-    assert.equal(a.totals.commits, 2);
-    assert.equal(b.totals.commits, 4);
-    assert.equal(c.totals.commits, 2);
-});
-
-test("momentum falls back to cached data when a refresh fails, and reports repositories it cannot read", async () => {
-    const f = await momentumFixture();
-    const first = await f.hub.momentum({ days: 7 });
-    f.github.history = async () => { throw new TeamLoadError("rate_limit", "slow down"); };
-    const stale = await f.hub.momentum({ days: 7, force: true });
-    assert.deepEqual(stale.totals, first.totals, "cached data is still shown");
-    assert.deepEqual(stale.errors.map(error => [error.repository, error.code, error.stale]), [["o/r", "rate_limit", true], ["o/other", "rate_limit", true]]);
-
-    const partial = await momentumFixture();
-    partial.github.history = async name => {
-        if (name === "o/other") throw new TeamLoadError("permission_denied", "no access");
-        return { events: momentumEvents[name], truncated: true };
-    };
-    const result = await partial.hub.momentum({ days: 7 });
-    assert.deepEqual(result.errors, [{ repository: "o/other", code: "permission_denied", message: "no access", stale: false }]);
-    assert.equal(result.totals.commits, 1, "the readable repository still reports");
-    assert.deepEqual(result.coverage.truncated, ["o/r"]);
-    assert.equal(partial.hub.state().repoStatus["o/r"].status, "ready", "history problems do not mark the dashboard as failing");
-});
-
-test("untracking a repository drops its cached history", async () => {
-    const f = await momentumFixture();
-    await f.hub.momentum({ days: 7 });
-    assert.equal(f.historyCalls.length, 2);
-    await f.hub.setTracking({ people: ["burkeholland"], repos: ["o/r"] });
-    await settle(f.hub);
-    await f.hub.setTracking({ people: ["burkeholland"], repos: ["o/r", "o/other"] });
-    await settle(f.hub);
-    await f.hub.momentum({ days: 7 });
-    assert.deepEqual(f.historyCalls.slice(2).map(call => call[0]), ["o/other"], "only the re-tracked repository is fetched again");
-});
-
 // ---------- server ----------
 
-test("perform exposes get_momentum with validated input", async () => {
-    const f = await momentumFixture();
-    const result = await perform({ hub: f.hub }, "get_momentum", { days: 7 });
-    assert.equal(result.days, 7);
-    assert.equal((await perform({ hub: f.hub }, "get_momentum", {})).days, 7, "seven days unless asked otherwise");
-    await assert.rejects(perform({ hub: f.hub }, "get_momentum", { days: 1 }), error => error.code === "invalid_input");
-    await assert.rejects(perform({ hub: f.hub }, "get_momentum", { person: "a", everyone: true }), error => error.code === "invalid_input");
-});
 test("perform validates action names and refresh input", async () => {
     const { hub } = hubFixture();
     await assert.rejects(perform({ hub }, "drop_tables", {}), error => error.code === "invalid_input");
+    await assert.rejects(perform({ hub }, "get_momentum", {}), error => error.code === "invalid_input");
     await assert.rejects(perform({ hub }, "refresh", { force: "yes" }), error => error.code === "invalid_input");
     await assert.rejects(perform({ hub }, "get_state", { extra: 1 }), error => error.code === "invalid_input");
     assert.equal(statusFor(new TeamLoadError("conflict", "x")), 409);
@@ -912,7 +689,8 @@ test("server enforces nonce, host, origin and CSP", async () => {
         assert.equal(ok.status, 200);
         assert.ok(Array.isArray((await ok.json()).tracking.people));
         assert.equal((await call({ "x-team-load-nonce": nonce }, { action: "assign", input: { repository: "o/r", number: 5, login: "stranger" } })).status, 400);
-        for (const asset of ["/app.mjs", "/model.mjs", "/icons.mjs", "/markdown.mjs", "/momentum.mjs", "/styles.css"]) assert.equal((await fetch(new URL(asset, server.url))).status, 200, asset);
+        for (const asset of ["/app.mjs", "/model.mjs", "/icons.mjs", "/markdown.mjs", "/styles.css"]) assert.equal((await fetch(new URL(asset, server.url))).status, 200, asset);
+        assert.equal((await fetch(new URL("/momentum.mjs", server.url))).status, 404);
         assert.equal((await fetch(new URL("/config.json", server.url))).status, 404);
         assert.equal((await fetch(new URL("/../state.mjs", server.url))).status, 404);
     } finally { await server.close(); }

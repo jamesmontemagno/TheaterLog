@@ -1,0 +1,80 @@
+using Android;
+using Android.App;
+using Android.Content;
+using Android.Content.PM;
+using Firebase;
+using Firebase.Messaging;
+using TheaterLog.Client;
+
+namespace TheaterLog.App.Services;
+
+public sealed class PushPlatform : IPushPlatform
+{
+    public string Platform => "fcmV1";
+
+    public Task<bool> HasPermissionAsync()
+    {
+        var context = Android.App.Application.Context;
+        var manager = context.GetSystemService(Context.NotificationService) as NotificationManager;
+        var granted = !OperatingSystem.IsAndroidVersionAtLeast(33) ||
+            context.CheckSelfPermission(Manifest.Permission.PostNotifications) == Permission.Granted;
+        return Task.FromResult(granted && manager?.AreNotificationsEnabled() == true &&
+            manager.GetNotificationChannel("circle_activity")?.Importance != NotificationImportance.None);
+    }
+
+    public async Task<string> TokenAsync(bool requestPermission)
+    {
+        if (AppConfig.IsDemo) throw new InvalidOperationException("Notifications are unavailable in demo mode.");
+        var context = Android.App.Application.Context;
+        if (FirebaseApp.InitializeApp(context) is null)
+            throw new InvalidOperationException("This build has no Firebase configuration for notifications.");
+        if (requestPermission && OperatingSystem.IsAndroidVersionAtLeast(33) &&
+            await Permissions.RequestAsync<NotificationPermission>() != PermissionStatus.Granted)
+            throw new InvalidOperationException("Allow notifications in Android Settings before enabling circle alerts.");
+        if (context.GetSystemService(Context.NotificationService) is not NotificationManager manager)
+            throw new InvalidOperationException("Android notification services are unavailable.");
+        manager.CreateNotificationChannel(new NotificationChannel("circle_activity", "Circle activity", NotificationImportance.Default)
+        {
+            Description = "Movie logs and wishlist additions from your circle"
+        });
+        if (!await HasPermissionAsync())
+            throw new InvalidOperationException("Enable TheaterLog's Circle activity channel in Android Settings.");
+        // Explicit token requests work with auto-init off; demo/startup never generates a token automatically.
+        FirebaseMessaging.Instance.AutoInitEnabled = false;
+        var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        FirebaseMessaging.Instance.GetToken().AddOnCompleteListener(new TokenListener(completion));
+        return await completion.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    public Task StopAsync()
+    {
+        if (!AppConfig.IsDemo && FirebaseApp.GetApps(Android.App.Application.Context).Count > 0)
+            FirebaseMessaging.Instance.AutoInitEnabled = false;
+        return Task.CompletedTask;
+    }
+
+    private sealed class TokenListener(TaskCompletionSource<string> completion) : Java.Lang.Object, Android.Gms.Tasks.IOnCompleteListener
+    {
+        public void OnComplete(Android.Gms.Tasks.Task task)
+        {
+            var token = task.IsSuccessful ? task.Result?.ToString() : null;
+            if (string.IsNullOrEmpty(token))
+                completion.TrySetException(new InvalidOperationException("Firebase could not register this device. Reconnect and retry."));
+            else completion.TrySetResult(token);
+        }
+    }
+
+    public sealed class NotificationPermission : Permissions.BasePlatformPermission
+    {
+        public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
+            OperatingSystem.IsAndroidVersionAtLeast(33) ? [(Manifest.Permission.PostNotifications, true)] : [];
+    }
+}
+
+[Service(Name = "com.refractored.theaterlog.CircleMessagingService", Exported = false)]
+[IntentFilter(["com.google.firebase.MESSAGING_EVENT"])]
+public sealed class CircleMessagingService : FirebaseMessagingService
+{
+    // Background notification payloads are displayed by FCM. Foreground activity stays in the app, without popups.
+    public override void OnMessageReceived(RemoteMessage message) { }
+}

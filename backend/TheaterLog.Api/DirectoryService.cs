@@ -192,7 +192,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
     {
         var identity = await IdentityRow(id);
         var groupId = identity.As<IdentityState>().GroupId;
-        var writes = new List<Write> { Write.Delete(identity), Write.Put("z_" + id, new Head(0)) };
+        var writes = new List<Write> { Write.Delete(identity), Write.Put("z_" + id, new Head(0)), PushService.RetireIdentity(id) };
         if (groupId is not null)
         {
             var row = await GroupRow(id, groupId);

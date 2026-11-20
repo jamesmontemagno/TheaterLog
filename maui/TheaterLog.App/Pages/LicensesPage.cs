@@ -9,7 +9,9 @@ public sealed class LicensesPage : AppPage
     private static readonly (string Name, string Detail, string File)[] Notices =
     [
         ("Material Symbols", "Google · Apache License 2.0", "MaterialSymbols-LICENSE.txt"),
-        ("Roboto Serif", "Google · SIL Open Font License 1.1", "RobotoSerif-OFL.txt")
+        ("Roboto Serif", "Google · SIL Open Font License 1.1", "RobotoSerif-OFL.txt"),
+        ("Firebase Messaging", "Google · Third-party notices", "Firebase-Messaging-NOTICES.txt"),
+        ("Firebase Android bindings", "Microsoft · MIT and Apache License 2.0", "Firebase-Messaging-LICENSE.md")
     ];
 
     private readonly VerticalStackLayout stack = new() { Padding = new Thickness(Theme.PagePadding, 16, Theme.PagePadding, 40), Spacing = 24 };

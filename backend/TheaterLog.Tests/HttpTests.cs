@@ -137,6 +137,31 @@ public sealed class HttpTests
         Assert.Equal("groups.unreact", SafeTelemetryProcessor.Operation("DELETE", path.Split('/')));
     }
 
+    [Fact]
+    public async Task PushConfigurationAndRegistrationRequireAuthenticationAndDoNotEchoTokens()
+    {
+        var f = new Fixture();
+        using var sender = new NotificationHubSender(new HttpClient(), f.Clock, false, null, null);
+        var push = new PushService(f.Store, sender, f.Clock);
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle,
+            new(f.Store, f.Directory, new FakeMovies()), push: push);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.Run(new Request("GET"), "notifications/configuration")).StatusCode);
+        var user = await f.Directory.CreateIdentity();
+        var config = new Request("GET");
+        config.Headers.Add("Authorization", "Bearer " + user.Credential);
+        Assert.Equal("{\"enabled\":false}", Read(await api.Run(config, "notifications/configuration")));
+        var malformed = new Request("PUT", "{}");
+        malformed.Headers.Add("Authorization", "Bearer " + user.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(malformed, "notifications/device")).StatusCode);
+        var token = new string('a', 64);
+        var disable = new Request("PUT", JsonSerializer.Serialize(new PutPushDevice("apple", token, null, null, false, false), Json.Options));
+        disable.Headers.Add("Authorization", "Bearer " + user.Credential);
+        var response = await api.Run(disable, "notifications/device");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("{\"enabled\":false}", Read(response));
+        Assert.DoesNotContain(token, Read(response));
+    }
+
     private static string Read(HttpResponseData response)
     {
         response.Body.Position = 0;

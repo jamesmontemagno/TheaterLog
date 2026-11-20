@@ -55,6 +55,7 @@ public sealed class SafeTelemetryProcessor(ITelemetryProcessor next) : ITelemetr
         "groups.get", "groups.delete", "groups.leave", "groups.removeMember", "groups.owner", "groups.invite",
         "groups.unshare", "groups.feed", "groups.stats", "groups.wishlist", "groups.wishlist.get", "groups.wishlist.put",
         "groups.react", "groups.unreact", "movies.search", "movies.get", "movies.details", "movies.details.upstream",
+        "notifications.configuration", "notifications.device", "notifications.delivery",
         "viewings.put", "viewings.delete", "diary.get", "sync.get", "unknown"
     ];
 
@@ -87,6 +88,8 @@ public sealed class SafeTelemetryProcessor(ITelemetryProcessor next) : ITelemetr
         ("DELETE", ["viewings", _]) => "viewings.delete",
         ("GET", ["diary"]) => "diary.get",
         ("GET", ["sync"]) => "sync.get",
+        ("GET", ["notifications", "configuration"]) => "notifications.configuration",
+        ("PUT", ["notifications", "device"]) => "notifications.device",
         _ => "unknown"
     };
 }

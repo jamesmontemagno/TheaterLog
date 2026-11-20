@@ -39,6 +39,12 @@ public sealed class MainShell : Shell
         UpdateIcons();
     }
 
+    public void ShowCircle()
+    {
+        // Select the tab without discarding an editor/navigation stack on another tab.
+        if (CurrentItem is { } bar) bar.CurrentItem = tabs[0].Tab;
+    }
+
     protected override async void OnNavigating(ShellNavigatingEventArgs args)
     {
         base.OnNavigating(args);

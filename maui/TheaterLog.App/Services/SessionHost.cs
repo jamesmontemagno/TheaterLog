@@ -15,6 +15,8 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
     private Task<StartResult>? start;
     private ClientSession? session;
     private int dispatchQueued;
+    private PushCoordinator? notifications;
+    public PushCoordinator Notifications => notifications ?? throw new InvalidOperationException("Notifications have not initialized.");
 
     /// <summary>Raised on the main thread with the latest committed state.</summary>
     public event Action<SessionState>? Changed;
@@ -43,7 +45,11 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
         }
     }
 
-    public void SetForeground(bool foreground) => session?.SetForeground(foreground);
+    public void SetForeground(bool foreground)
+    {
+        session?.SetForeground(foreground);
+        if (foreground && notifications is not null) _ = notifications.RefreshAsync();
+    }
 
     private async Task<StartResult> OpenAsync()
     {
@@ -75,7 +81,9 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
                 opened.SetOnline(IsOnline(Connectivity.Current.NetworkAccess));
                 Connectivity.Current.ConnectivityChanged += OnConnectivityChanged;
             }
+            notifications = new PushCoordinator(opened, new PushSettingsVault(), new PushPlatform());
             session = opened;
+            await Notifications.InitializeAsync();
             return StartResult.Ready;
         }
         catch (Exception error)
@@ -106,6 +114,7 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
         {
             Volatile.Write(ref dispatchQueued, 0);
             Changed?.Invoke(State);
+            if (notifications is not null) _ = notifications.RefreshAsync();
         });
     }
 }

@@ -11,6 +11,15 @@ param location string = resourceGroup().location
 @description('TMDB API read access token. Never commit a parameter file containing this value.')
 param tmdbApiToken string
 
+@description('Opt in to delivery through an existing APNs/FCM v1-configured Notification Hub.')
+param pushEnabled bool = false
+
+param notificationHubName string = ''
+
+@secure()
+@description('Hub-scoped Send-only SAS connection string. Never commit a populated parameter file.')
+param notificationHubConnectionString string = ''
+
 @description('Email for cost alerts. Empty disables the optional resource-group budget.')
 param budgetEmail string = ''
 
@@ -163,6 +172,18 @@ resource app 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'TMDB_API_TOKEN'
           value: tmdbApiToken
+        }
+        {
+          name: 'PUSH_ENABLED'
+          value: pushEnabled ? 'true' : 'false'
+        }
+        {
+          name: 'NOTIFICATION_HUB_NAME'
+          value: notificationHubName
+        }
+        {
+          name: 'NOTIFICATION_HUB_CONNECTION_STRING'
+          value: notificationHubConnectionString
         }
         {
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'

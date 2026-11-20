@@ -200,4 +200,7 @@ public sealed record SessionState
 [JsonSerializable(typeof(PutWishlist))]
 [JsonSerializable(typeof(Page<WishlistItem>), TypeInfoPropertyName = "WishlistPage")]
 [JsonSerializable(typeof(SharedWishlistData))]
+[JsonSerializable(typeof(PushConfiguration))]
+[JsonSerializable(typeof(PutPushDevice))]
+[JsonSerializable(typeof(PushLocalState))]
 public partial class ClientJson : JsonSerializerContext;

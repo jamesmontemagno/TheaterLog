@@ -5,7 +5,7 @@ using Microsoft.Azure.Functions.Worker.Http;
 
 namespace TheaterLog;
 
-public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null)
+public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null, PushService? push = null)
 {
     [Function("TheaterLog")]
     public async Task<HttpResponseData> Run(
@@ -64,6 +64,11 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         var auth = authValues[0];
         var user = await directory.Authenticate(auth);
         await throttle.Check("requests", user.Id, 180);
+        if (method == "GET" && path is ["notifications", "configuration"])
+            return push?.Configuration() ?? new PushConfiguration(false);
+        if (method == "PUT" && path is ["notifications", "device"])
+            return await (push ?? throw new ApiException(503, "push_unavailable", "Circle notifications are not configured on this server."))
+                .Register(user, await Body<PutPushDevice>(request));
         if (path is ["me"])
         {
             if (method == "GET") return await directory.Me(user.Id);

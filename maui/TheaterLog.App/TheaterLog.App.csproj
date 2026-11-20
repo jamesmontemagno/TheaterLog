@@ -17,6 +17,7 @@
     <TheaterLogApiUrl Condition="'$(TheaterLogApiUrl)' == ''">https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1</TheaterLogApiUrl>
     <!-- dotnet build -p:TheaterLogDemoMode=true produces a build that always runs the in-memory demo. -->
     <TheaterLogDemoMode Condition="'$(TheaterLogDemoMode)' == ''">false</TheaterLogDemoMode>
+    <TheaterLogGoogleServicesJson Condition="'$(TheaterLogGoogleServicesJson)' == ''">Platforms/Android/google-services.json</TheaterLogGoogleServicesJson>
   </PropertyGroup>
   <!-- dotnet build -c Release -p:TheaterLogCompileCheck=true type-checks the shared app code against plain net10.0
        (no Android SDK, Java or device needed). It produces no runnable app; Platforms/Android is swapped for CompileCheck stubs. -->
@@ -26,6 +27,11 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(TheaterLogCompileCheck)' != 'true'">
     <Compile Remove="CompileCheck\**" />
+    <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.1" GeneratePathProperty="true" />
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.8.9" />
+    <GoogleServicesJson Include="$(TheaterLogGoogleServicesJson)" Condition="'$(TheaterLogDemoMode)' != 'true' and Exists('$(TheaterLogGoogleServicesJson)')" />
+    <MauiAsset Include="$(PkgXamarin_Firebase_Messaging)/THIRD-PARTY-NOTICES.txt" LogicalName="Firebase-Messaging-NOTICES.txt" />
+    <MauiAsset Include="$(PkgXamarin_Firebase_Messaging)/LICENSE.md" LogicalName="Firebase-Messaging-LICENSE.md" />
   </ItemGroup>
   <ItemGroup>
     <MauiIcon Include="..\..\ios\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png" Link="Resources\AppIcon\appicon.png" />

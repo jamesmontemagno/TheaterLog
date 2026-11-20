@@ -69,6 +69,29 @@ struct SettingsView: View {
                         Button("Create or join a circle") { setup = true }.disabled(!model.isAuthenticated)
                     }
                 }.disabled(model.isDemo)
+                Section("Circle notifications") {
+                    Toggle("New movie logs", isOn: Binding(
+                        get: { model.currentPushPreferences?.logs ?? false },
+                        set: { value in Task { await model.setCircleNotifications(logs: value, wishlist: model.currentPushPreferences?.wishlist ?? false) } }))
+                        .accessibilityIdentifier("circleLogNotifications")
+                    Toggle("Wishlist additions", isOn: Binding(
+                        get: { model.currentPushPreferences?.wishlist ?? false },
+                        set: { value in Task { await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false, wishlist: value) } }))
+                        .accessibilityIdentifier("circleWishlistNotifications")
+                    Text(model.pushStatus).font(.footnote).foregroundStyle(.secondary)
+                    Text("Opt in for this device and circle only. Alerts exclude your own activity and never include movie titles or reviews.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("Retry notification setup") {
+                        Task {
+                            do { try model.loadPushSettings() } catch { model.pushError = error.localizedDescription; return }
+                            if model.currentPushPreferences?.logs == true || model.currentPushPreferences?.wishlist == true {
+                                await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
+                                    wishlist: model.currentPushPreferences?.wishlist ?? false)
+                            } else { await model.refreshPushRegistration() }
+                        }
+                    }
+                    Button("Open iOS notification settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+                }.disabled(model.isDemo || model.group == nil || !model.isAuthenticated || model.isPushBusy)
                 if let group = model.group {
                     Section("Members") {
                         ForEach(group.members) { member in
@@ -118,6 +141,7 @@ struct SettingsView: View {
                 Section { TMDBAttribution() }.listRowBackground(Color.clear)
             }
             .navigationTitle("Settings")
+            .task { await model.refreshPushRegistration() }
             .disabled(model.isBusy)
             .sheet(isPresented: $setup) { GroupSetupView() }
             .sheet(isPresented: $recover) { RecoverIdentityView() }

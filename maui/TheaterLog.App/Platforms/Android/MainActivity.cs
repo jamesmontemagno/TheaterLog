@@ -1,4 +1,5 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
@@ -35,6 +36,16 @@ public class MainActivity : MauiAppCompatActivity
         privacyCover.SetBackgroundColor(Android.Graphics.Color.ParseColor("#090A0F"));
         if (privacyCover.Parent is null)
             decor.AddView(privacyCover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (intent?.GetStringExtra("kind") is "log" or "wishlist")
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (Shell.Current is MainShell shell) shell.ShowCircle();
+            });
     }
 
     protected override void OnResume()

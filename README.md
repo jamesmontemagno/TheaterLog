@@ -20,7 +20,9 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 No streaming integration, public profiles, followers, ads, GPS tracking, comments, or recommendations.
 
-Wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
+Log's personal wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
+
+**Circle wishlist decision ([#56](https://github.com/jamesmontemagno/TheaterLog/issues/56)):** Defer adding "Seen by" context to circle wishlist cards on both iOS and Android. The cards already identify everyone who shared a movie, and its details provide viewing context; there is not yet evidence that a second attribution on every card is worth the added complexity. Revisit this if users need viewing context without opening details. Any future implementation must use authorized actual viewings rather than shares or a partial feed, preserve complete sharing attribution and private wishlist privacy, and handle unavailable or cached data and accessibility explicitly.
 
 On iOS, temporary connectivity and server failures during automatic sync appear inline with a retry action rather than interrupting app resume with a disconnected alert. Changes remain saved locally and retry automatically. Actual credential revocation still opens the recovery guidance.
 

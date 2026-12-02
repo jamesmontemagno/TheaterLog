@@ -34,7 +34,7 @@ struct DiaryView: View {
                 if !model.conflicts.isEmpty {
                     Section {
                         NavigationLink { ConflictView() } label: {
-                            Label("\(model.conflicts.count) changes need your decision", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
+                            Label("\(model.conflicts.count) \(model.conflicts.count == 1 ? "change needs" : "changes need") your decision", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
                                 .foregroundStyle(Color.cinemaGold)
                         }
                     }
@@ -51,7 +51,7 @@ struct DiaryView: View {
                             diaryRows(visits)
                         } header: {
                             let counts = DiaryMath.counts(visits)
-                            Text("\(String(year)) · \(counts.visits) visits · \(counts.movies) films")
+                            Text("\(String(year)) · \(counts.visits) \(counts.visits == 1 ? "visit" : "visits") · \(counts.movies) \(counts.movies == 1 ? "film" : "films")")
                         }
                     }
                 } else if !sortedEntries.isEmpty {

@@ -414,6 +414,21 @@ import XCTest
         XCTAssertFalse(original.exists)
     }
 
+    func testDiaryYearHeadingUsesSingularCounts() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        XCTAssertTrue(app.staticTexts["2025 · 1 visit · 1 film"].waitForExistence(timeout: 10))
+    }
+
+    func testCircleSubtitleUsesPluralPeople() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["4 people · a shared love of the big screen"].waitForExistence(timeout: 10))
+    }
+
     func testDiarySortMenuChangesOrderAndSurvivesTabSwitch() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]

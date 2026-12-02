@@ -14,7 +14,7 @@ struct FeedView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("THE GOOD STUFF, TOGETHER").font(.caption.weight(.bold)).tracking(2).foregroundStyle(Color.cinemaGold)
                             Text(group.name).font(.system(.largeTitle, design: .serif).bold())
-                            Text("\(group.members.count) people · a shared love of the big screen").foregroundStyle(.secondary)
+                            Text("\(group.members.count) \(group.members.count == 1 ? "person" : "people") · a shared love of the big screen").foregroundStyle(.secondary)
                         }.padding(.vertical)
                         Picker("Circle content", selection: $section) {
                             Text("Watched").tag("Watched")

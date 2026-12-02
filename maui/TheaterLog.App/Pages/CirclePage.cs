@@ -53,7 +53,7 @@ public sealed class CirclePage : DestinationPage
             async (_, _) => await Run(() => Session.RefreshWishlistAsync(more: true), wishlistMore, "Loading…"));
         wishlistMore.AutomationId = "LoadMoreWishlist";
         wishlistRetry = Ui.Button("Retry wishlist", ButtonKind.Tonal, Icons.Refresh,
-            async (_, _) => await Run(() => Session.RefreshWishlistAsync(), wishlistRetry, "Loading…"));
+            async (_, _) => await Run(RefreshWishlistAndCrewAsync, wishlistRetry, "Loading…"));
         wishlistRetry.AutomationId = "RetryCircleWishlist";
         wishlist = new CollectionView
         {
@@ -78,11 +78,7 @@ public sealed class CirclePage : DestinationPage
             refresh.Content = sections.SelectedIndex == 0 ? feed : wishlist;
             Render(State);
             if (sections.SelectedIndex == 1)
-                await Run(async () =>
-                {
-                    await Session.RefreshWishlistAsync();
-                    await UpdateCrewViewingsAsync(State, refresh: true);
-                });
+                await Run(RefreshWishlistAndCrewAsync);
         };
         refresh.Content = feed;
         refresh.Command = new Command(async () =>
@@ -90,10 +86,7 @@ public sealed class CirclePage : DestinationPage
             await Run(async () =>
             {
                 if (sections.SelectedIndex == 1)
-                {
-                    await Session.RefreshWishlistAsync();
-                    await UpdateCrewViewingsAsync(State, refresh: true);
-                }
+                    await RefreshWishlistAndCrewAsync();
                 else await Session.SyncAsync();
             });
             refresh.IsRefreshing = false;
@@ -210,6 +203,20 @@ public sealed class CirclePage : DestinationPage
     }
 
     private void UpdateCrewViewings(SessionState state) => _ = UpdateCrewViewingsAsync(state);
+
+    private async Task RefreshWishlistAndCrewAsync()
+    {
+        InvalidateCrewViewings();
+        await Session.RefreshWishlistAsync();
+        await UpdateCrewViewingsAsync(State, refresh: true);
+    }
+
+    private void InvalidateCrewViewings()
+    {
+        _ = crewViewings.UpdateAsync(State, [], refresh: true);
+        foreach (var card in visibleWishlistCards)
+            card.SetCrewViewings(card.Item is { } item ? crewViewings.For(item.Movie.Id) : null);
+    }
 
     private Task UpdateCrewViewingsAsync(SessionState state, bool refresh = false)
     {

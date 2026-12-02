@@ -25,6 +25,7 @@ public sealed class CirclePage : DestinationPage
     private readonly WishlistCrewViewings crewViewings;
     private readonly HashSet<WishlistCard> visibleWishlistCards = [];
     private bool pageVisible;
+    private bool refreshingWishlist;
 
     public CirclePage(SessionHost host) : base(host, "Your circle")
     {
@@ -207,7 +208,9 @@ public sealed class CirclePage : DestinationPage
     private async Task RefreshWishlistAndCrewAsync()
     {
         InvalidateCrewViewings();
-        await Session.RefreshWishlistAsync();
+        refreshingWishlist = true;
+        try { await Session.RefreshWishlistAsync(); }
+        finally { refreshingWishlist = false; }
         await UpdateCrewViewingsAsync(State, refresh: true);
     }
 
@@ -222,7 +225,7 @@ public sealed class CirclePage : DestinationPage
     {
         var showingWishlist = pageVisible && sections.SelectedIndex == 1;
         var cards = visibleWishlistCards.ToList();
-        var pending = crewViewings.UpdateAsync(state, showingWishlist
+        var pending = crewViewings.UpdateAsync(state, showingWishlist && !refreshingWishlist
             ? cards.Select(card => card.Item?.Movie.Id).OfType<int>().ToList() : [], refresh);
         foreach (var card in cards)
             card.SetCrewViewings(showingWishlist && card.Item is { } item

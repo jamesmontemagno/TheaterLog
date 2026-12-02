@@ -110,7 +110,16 @@ public sealed class EditorPage : AppPage, IQueryAttributable
                     heading,
                     Group("How did it feel?", reactions),
                     Group("The details · optional",
-                        new VerticalStackLayout { Spacing = 4, Children = { Ui.Text("Star rating", TextRole.LabelLarge, Palette.OnSurfaceVariant), ratingRow } },
+                        new VerticalStackLayout
+                        {
+                            Spacing = 4,
+                            Children =
+                            {
+                                Ui.Text("Star rating", TextRole.LabelLarge, Palette.OnSurfaceVariant),
+                                ratingRow,
+                                Ui.Secondary("Tap the same star again for a half star", TextRole.BodySmall)
+                            }
+                        },
                         new Field("Seen on", date),
                         new VerticalStackLayout { Spacing = 8, Children = { Ui.Text("Watched at", TextRole.LabelLarge, Palette.OnSurfaceVariant), place } },
                         new VerticalStackLayout { Spacing = 10, Children = { venueField, venueScroll } },

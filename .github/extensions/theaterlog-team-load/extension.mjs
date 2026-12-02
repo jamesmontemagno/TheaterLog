@@ -12,7 +12,7 @@ let context;
 let signature;
 
 function log(message) {
-    if (session) session.log({ level: "error", message });
+    if (session) session.log(message, { level: "error" });
     else diagnostics.push(message);
 }
 
@@ -51,7 +51,7 @@ session = await joinSession({
     canvases: [createCanvas({
         id: "theaterlog-team-load",
         displayName: "TheaterLog Team Load",
-        description: "See TheaterLog team workload and activity across the app, marketing, and website, and assign issues to people with capacity.",
+        description: "See TheaterLog team workload across the app, marketing, and website, and assign issues to people with capacity.",
         actions: [
             action("get_state", "Read tracked people/repos and the open issues and PRs that make up each person's current load."),
             action("refresh", "Refresh live data from GitHub.", { type: "object", properties: { force: { type: "boolean" } }, additionalProperties: false }),
@@ -70,10 +70,6 @@ session = await joinSession({
             action("get_labels", "List the labels defined in a tracked repository.", { type: "object", required: ["repository"], additionalProperties: false, properties: { repository: repoRef.repository } }),
             action("label", "Add or remove an existing repository label on an issue or pull request.", { type: "object", required: ["repository", "number", "label", "add"], additionalProperties: false, properties: { ...repoRef, label: { type: "string" }, add: { type: "boolean" } } }),
             action("set_item_state", "Close or reopen an issue or pull request. Merged pull requests cannot be reopened.", { type: "object", required: ["repository", "number", "state"], additionalProperties: false, properties: { ...repoRef, state: { type: "string", enum: ["open", "closed"] } } }),
-            action("get_momentum", "Read daily activity (commits, PRs opened/merged, issues opened/completed) across the tracked repositories for the whole team, one person, or everyone. `days` defaults to 7. History is cached for an hour; pass `force: true` to refetch it now.", {
-                type: "object", additionalProperties: false,
-                properties: { days: { type: "integer", enum: [7, 30, 90] }, person: { type: "string" }, everyone: { type: "boolean" }, repository: { type: "string", pattern: "^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$" }, force: { type: "boolean" } },
-            }),
         ],
         open: handled(async ctx => {
             await configure();

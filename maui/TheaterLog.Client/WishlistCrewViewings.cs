@@ -1,7 +1,7 @@
 namespace TheaterLog.Client;
 
-/// <summary>Full-movie statistics for realized personal-wishlist cards, never inferred from the paged feed.</summary>
-public sealed class WishlistCrewViewings(ClientSession session)
+/// <summary>Full-movie statistics for visible wishlist cards, never inferred from the paged feed.</summary>
+public sealed class WishlistCrewViewings(ClientSession session, bool includeSelf = false, bool sharedWishlist = false)
 {
     private readonly Lock gate = new();
     private readonly SemaphoreSlim requests = new(3, 3);
@@ -27,10 +27,10 @@ public sealed class WishlistCrewViewings(ClientSession session)
                         if (entry.Viewers is { Count: > 0 }) entries[id] = new Entry { Viewers = entry.Viewers };
             }
             current = state;
-            var visible = visibleMovieIds.Where(state.Wishlist.Contains).ToHashSet();
+            var visible = visibleMovieIds.Where(id => Contains(state, id)).ToHashSet();
             foreach (var (id, entry) in entries.ToList())
             {
-                if (!state.Wishlist.Contains(id) || Scope(state).Length == 0)
+                if (!Contains(state, id) || Scope(state).Length == 0)
                 {
                     entry.Cancellation?.Cancel();
                     entries.Remove(id);
@@ -58,11 +58,12 @@ public sealed class WishlistCrewViewings(ClientSession session)
     {
         lock (gate)
         {
-            if (Scope(current).Length == 0 || !current.Wishlist.Contains(movieId)) return null;
+            if (Scope(current).Length == 0 || !Contains(current, movieId)) return null;
             entries.TryGetValue(movieId, out var entry);
             var known = entry?.Known == true && current.Sync.IsOnline && !current.Sync.IsSyncing;
             return new CrewViewingStatus(known ? entry!.Viewers : entry?.Viewers is { Count: > 0 } ? entry.Viewers : null,
-                known, entry?.Cancellation is not null || current.Sync.IsSyncing, !current.Sync.IsOnline, entry?.Error);
+                known, entry?.Cancellation is not null || current.Sync.IsSyncing, !current.Sync.IsOnline, entry?.Error,
+                includeSelf);
         }
     }
 
@@ -83,7 +84,7 @@ public sealed class WishlistCrewViewings(ClientSession session)
             {
                 var seen = stats.Seen.Select(m => m.IdentityId).ToHashSet(StringComparer.Ordinal);
                 viewers = started.Group!.Members
-                    .Where(m => m.IdentityId != started.IdentityId && seen.Contains(m.IdentityId))
+                    .Where(m => (includeSelf || m.IdentityId != started.IdentityId) && seen.Contains(m.IdentityId))
                     .DistinctBy(m => m.IdentityId, StringComparer.Ordinal).ToList();
             }
         }
@@ -99,7 +100,7 @@ public sealed class WishlistCrewViewings(ClientSession session)
             if (entries.TryGetValue(movieId, out var active) && ReferenceEquals(active, entry))
             {
                 if (!cancellation.IsCancellationRequested && Scope(started) == Scope(session.State) &&
-                    !NeedsRefresh(started, session.State) && session.State.Wishlist.Contains(movieId))
+                    !NeedsRefresh(started, session.State) && Contains(session.State, movieId))
                 {
                     if (viewers is not null)
                     {
@@ -119,10 +120,19 @@ public sealed class WishlistCrewViewings(ClientSession session)
     private static string Scope(SessionState state) => state.CanEdit && state.Group is not null
         ? $"{state.IdentityId}|{state.IsDemo}|{DiaryMath.SharingSignature(state.Group)}" : "";
 
+    private bool Contains(SessionState state, int movieId) => sharedWishlist
+        ? state.SharedWishlist.Items.Any(item => item.Movie.Id == movieId)
+        : state.Wishlist.Contains(movieId);
+
     // Hosts can coalesce sync progress; a fresh immutable status also detects completion with an unchanged clock.
-    private static bool NeedsRefresh(SessionState before, SessionState after) =>
+    private bool NeedsRefresh(SessionState before, SessionState after) =>
         !ReferenceEquals(before.Sync, after.Sync) || !before.Wishlist.SequenceEqual(after.Wishlist) ||
-        !before.Diary.SequenceEqual(after.Diary);
+        !before.Diary.SequenceEqual(after.Diary) ||
+        sharedWishlist && SharedWishlistSignature(before) != SharedWishlistSignature(after);
+
+    private static string SharedWishlistSignature(SessionState state) => string.Join(';',
+        state.SharedWishlist.Items.Select(item =>
+            $"{item.Movie.Id}:{string.Join(',', item.Members.Select(member => member.IdentityId))}"));
 
     private sealed class Entry
     {
@@ -135,7 +145,7 @@ public sealed class WishlistCrewViewings(ClientSession session)
 }
 
 public sealed record CrewViewingStatus(IReadOnlyList<Member>? Viewers, bool IsKnown, bool IsLoading,
-    bool IsOffline, string? Error)
+    bool IsOffline, string? Error, bool IncludesSelf = false)
 {
     public bool IsCached => Viewers is { Count: > 0 } && !IsKnown;
 
@@ -148,7 +158,9 @@ public sealed record CrewViewingStatus(IReadOnlyList<Member>? Viewers, bool IsKn
                 var text = $"Seen by {viewers.Count} crew {(viewers.Count == 1 ? "member" : "members")}";
                 return IsCached ? $"{text} (cached). {Unavailable}" : text;
             }
-            return IsKnown ? "No other crew members have seen this" : Unavailable;
+            return IsKnown
+                ? IncludesSelf ? "No crew members have seen this yet" : "No other crew members have seen this"
+                : Unavailable;
         }
     }
 

@@ -64,6 +64,44 @@ public sealed class WishlistCrewViewingsTests
     }
 
     [Fact]
+    public async Task CircleWishlistIncludesSelfAndOnlyChecksSharedMovies()
+    {
+        await using var h = await Open();
+        await h.Session.ToggleWishlistAsync(TestData.SecondFilm);
+        h.Server.Wishlist.Add(new WishlistItem(TestData.Film, [Sam]));
+        await h.Session.RefreshWishlistAsync();
+        Seen(h, Crew.Members[0], Sam, Sam);
+        var radar = new WishlistCrewViewings(h.Session, includeSelf: true, sharedWishlist: true);
+
+        await radar.UpdateAsync(h.State, [TestData.Film.Id, TestData.SecondFilm.Id, 9999]);
+
+        var status = Assert.IsType<CrewViewingStatus>(radar.For(TestData.Film.Id));
+        Assert.True(status.IsKnown);
+        Assert.Equal([TestData.User.IdentityId, Sam.IdentityId], status.Viewers!.Select(m => m.IdentityId));
+        Assert.Equal("Seen by 2 crew members", status.Text);
+        Assert.Contains(Crew.Members[0].DisplayName, status.AccessibilityText);
+        Assert.Contains(Sam.DisplayName, status.AccessibilityText);
+        Assert.Null(radar.For(TestData.SecondFilm.Id));
+        Assert.Null(radar.For(9999));
+        Assert.Single(h.Server.Log, IsStats);
+        Assert.Contains("/" + TestData.Film.Id + "/", h.Server.Log.Single(IsStats).Path);
+    }
+
+    [Fact]
+    public async Task CircleWishlistKnownZeroIncludesCurrentViewerInItsWording()
+    {
+        await using var h = await Open();
+        h.Server.Wishlist.Add(new WishlistItem(TestData.Film, [Sam]));
+        await h.Session.RefreshWishlistAsync();
+        Seen(h);
+        var radar = new WishlistCrewViewings(h.Session, includeSelf: true, sharedWishlist: true);
+
+        await radar.UpdateAsync(h.State, [TestData.Film.Id]);
+
+        Assert.Equal("No crew members have seen this yet", radar.For(TestData.Film.Id)!.Text);
+    }
+
+    [Fact]
     public async Task FeedViewerDoesNotOverrideAnAuthoritativeZero()
     {
         await using var h = await Open();

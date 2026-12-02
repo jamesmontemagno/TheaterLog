@@ -79,7 +79,7 @@ public sealed class WishlistCrewViewingsTests
         Assert.True(status.IsKnown);
         Assert.Equal([TestData.User.IdentityId, Sam.IdentityId], status.Viewers!.Select(m => m.IdentityId));
         Assert.Equal("Seen by 2 crew members", status.Text);
-        Assert.Contains(Crew.Members[0].DisplayName, status.AccessibilityText);
+        Assert.Contains("You", status.AccessibilityText);
         Assert.Contains(Sam.DisplayName, status.AccessibilityText);
         Assert.Null(radar.For(TestData.SecondFilm.Id));
         Assert.Null(radar.For(9999));

@@ -63,7 +63,7 @@ public sealed class WishlistCrewViewings(ClientSession session, bool includeSelf
             var known = entry?.Known == true && current.Sync.IsOnline && !current.Sync.IsSyncing;
             return new CrewViewingStatus(known ? entry!.Viewers : entry?.Viewers is { Count: > 0 } ? entry.Viewers : null,
                 known, entry?.Cancellation is not null || current.Sync.IsSyncing, !current.Sync.IsOnline, entry?.Error,
-                includeSelf);
+                includeSelf, current.IdentityId);
         }
     }
 
@@ -126,9 +126,10 @@ public sealed class WishlistCrewViewings(ClientSession session, bool includeSelf
 
     // Hosts can coalesce sync progress; a fresh immutable status also detects completion with an unchanged clock.
     private bool NeedsRefresh(SessionState before, SessionState after) =>
-        !ReferenceEquals(before.Sync, after.Sync) || !before.Wishlist.SequenceEqual(after.Wishlist) ||
-        !before.Diary.SequenceEqual(after.Diary) ||
-        sharedWishlist && SharedWishlistSignature(before) != SharedWishlistSignature(after);
+        !ReferenceEquals(before.Sync, after.Sync) || !before.Diary.SequenceEqual(after.Diary) ||
+        (sharedWishlist
+            ? SharedWishlistSignature(before) != SharedWishlistSignature(after)
+            : !before.Wishlist.SequenceEqual(after.Wishlist));
 
     private static string SharedWishlistSignature(SessionState state) => string.Join(';',
         state.SharedWishlist.Items.Select(item =>
@@ -145,7 +146,7 @@ public sealed class WishlistCrewViewings(ClientSession session, bool includeSelf
 }
 
 public sealed record CrewViewingStatus(IReadOnlyList<Member>? Viewers, bool IsKnown, bool IsLoading,
-    bool IsOffline, string? Error, bool IncludesSelf = false)
+    bool IsOffline, string? Error, bool IncludesSelf = false, string? CurrentIdentityId = null)
 {
     public bool IsCached => Viewers is { Count: > 0 } && !IsKnown;
 
@@ -165,7 +166,8 @@ public sealed record CrewViewingStatus(IReadOnlyList<Member>? Viewers, bool IsKn
     }
 
     public string AccessibilityText => Viewers is { Count: > 0 } viewers
-        ? $"{Text} Viewers: {string.Join(", ", viewers.Select(m => m.DisplayName))}." : Text;
+        ? $"{Text} Viewers: {string.Join(", ", viewers.Select(m =>
+            m.IdentityId == CurrentIdentityId ? "You" : m.DisplayName))}." : Text;
 
     private string Unavailable => IsOffline ? "Connect to check current crew viewings."
         : IsLoading ? "Checking crew viewings…"

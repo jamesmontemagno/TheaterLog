@@ -62,6 +62,12 @@ import XCTest
         XCTAssertTrue(arrival.label.contains("Sam"))
         XCTAssertTrue(arrival.label.contains("Priya"))
         XCTAssertTrue(arrival.label.contains("Jordan"))
+        let seen = app.descendants(matching: .any)["crew-viewed-329865"]
+        XCTAssertTrue(seen.waitForExistence(timeout: 5))
+        XCTAssertTrue(seen.label.contains("Seen by 3 crew members"))
+        XCTAssertTrue(seen.label.contains("You"))
+        XCTAssertTrue(seen.label.contains("Sam"))
+        XCTAssertTrue(seen.label.contains("Priya"))
         arrival.tap()
         app.buttons["toggleWishlist"].tap()
         keepNewWishlistMoviePrivate(in: app)

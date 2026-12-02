@@ -85,6 +85,7 @@ struct FeedView: View {
 struct CircleWishlistView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var crewRefresh = UUID()
     private var items: [WishlistItem] { model.sharedWishlist?.items ?? [] }
     private var pendingMovies: [Int] {
         var seen = Set(items.map(\.id))
@@ -134,6 +135,7 @@ struct CircleWishlistView: View {
                                 Text("Shared by \(item.members.map(\.displayName).joined(separator: ", "))")
                                     .font(.subheadline).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
+                                WishlistCrewStatus(movie: item.movie, refresh: crewRefresh, includeCurrentUser: true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -160,6 +162,7 @@ struct CircleWishlistView: View {
                     .accessibilityIdentifier("loadMoreWishlist")
             }
         }
+        .onAppear { crewRefresh = UUID() }
     }
 }
 
@@ -413,6 +416,8 @@ private struct WishlistCrewStatus: View {
         let isAuthenticated: Bool
         let isBusy: Bool
         let isSyncing: Bool
+        let isWishlistSyncing: Bool
+        let includeCurrentUser: Bool
         let demoRevision: Int
         let refresh: UUID
     }
@@ -420,6 +425,7 @@ private struct WishlistCrewStatus: View {
     @Environment(AppModel.self) private var model
     let movie: Movie
     let refresh: UUID
+    var includeCurrentUser = false
     @State private var summary: CrewViewingSummary?
     @State private var loading = false
     @State private var error: String?
@@ -427,12 +433,16 @@ private struct WishlistCrewStatus: View {
     private var request: Request {
         Request(movieId: movie.id, identityId: model.identityId, group: GroupAccessSignature(model.group),
                 isOnline: model.isOnline, isAuthenticated: model.isAuthenticated, isBusy: model.isBusy,
-                isSyncing: model.isSyncing, demoRevision: model.isDemo ? model.revision : 0, refresh: refresh)
+                isSyncing: model.isSyncing, isWishlistSyncing: model.isWishlistSyncing,
+                includeCurrentUser: includeCurrentUser, demoRevision: model.isDemo ? model.revision : 0,
+                refresh: refresh)
     }
     private var currentSummary: CrewViewingSummary? {
         summary?.isCurrent(identityId: model.identityId, group: model.group) == true ? summary : nil
     }
-    private var isCached: Bool { !model.isOnline || loading || model.isSyncing || model.isBusy || error != nil }
+    private var isCached: Bool {
+        !model.isOnline || loading || model.isSyncing || model.isWishlistSyncing || model.isBusy || error != nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -443,12 +453,16 @@ private struct WishlistCrewStatus: View {
                             .foregroundStyle(Color.cinemaGold)
                             .accessibilityLabel("\(isCached ? "Cached. " : "")\(summary.accessibilityLabel ?? label)")
                             .accessibilityIdentifier("crew-viewed-\(movie.id)")
+                    } else if includeCurrentUser, currentSummary != nil, !isCached {
+                        Text("No crew members have seen this yet")
+                            .accessibilityIdentifier("crew-viewed-\(movie.id)")
                     }
                     if !model.isOnline && currentSummary?.label == nil {
                         Label("Crew viewing status unavailable offline", systemImage: "wifi.slash")
                     } else if let error {
                         Label("Couldn't refresh crew viewings. \(error) Pull to retry.", systemImage: "exclamationmark.triangle")
-                    } else if (loading || model.isSyncing || model.isBusy) && currentSummary == nil {
+                    } else if (loading || model.isSyncing || model.isWishlistSyncing || model.isBusy) &&
+                                currentSummary?.label == nil {
                         Label("Checking crew viewings…", systemImage: "clock")
                     }
                 } else {
@@ -465,14 +479,17 @@ private struct WishlistCrewStatus: View {
         let key = request
         error = nil
         guard model.isAuthenticated, model.group != nil, model.isOnline,
-              !model.isBusy, !model.isSyncing else { loading = false; return }
+              !model.isBusy, !model.isSyncing, !model.isWishlistSyncing else { loading = false; return }
         loading = true
         defer { if key == request { loading = false } }
         do {
             let stats = try await model.stats(for: movie)
             guard !Task.isCancelled, key == request, let identityId = model.identityId,
                   let group = model.group else { return }
-            summary = stats.map { CrewViewingSummary(stats: $0, identityId: identityId, group: group) }
+            summary = stats.map {
+                CrewViewingSummary(stats: $0, identityId: identityId, group: group,
+                                   includeCurrentUser: includeCurrentUser)
+            }
         } catch {
             guard !Task.isCancelled, key == request else { return }
             self.error = error.localizedDescription

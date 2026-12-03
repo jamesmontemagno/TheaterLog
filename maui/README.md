@@ -97,3 +97,13 @@ Also manually check TalkBack reading/focus order, long circle/member names,
 offline cached labels, pending actions and explicit retry with a real test
 identity. The smoke test inspects the accessibility tree, not spoken TalkBack
 output; real offline persistence is covered by the file-backed client tests.
+
+For Create/Join form regression coverage, install a separate non-demo test package
+and open a fresh Create/Join screen with an active test identity that has no circle.
+On an unlocked device or emulator, run:
+
+```powershell
+.\maui\ui\GroupSetupSmoke.ps1 -Adb 'C:\path\to\adb.exe' -Serial DEVICE -Package TEST_PACKAGE_ID
+```
+
+The script checks both mode-switch directions without submitting either form.

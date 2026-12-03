@@ -187,6 +187,8 @@ Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_UR
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 
+In **Settings → Appearance**, choose the default **Midnight Marquee** or **Retro Web ’98**: a navy starfield with neon accents, square cards, and retro typography. The choice is saved on this device and applies immediately; native iOS navigation and system controls remain native.
+
 ### Demo mode
 
 Set `AppConfiguration.demoMode` to `true` in `ios/App/DemoMode.swift`, then rebuild and launch. The flag defaults to `false`; keep it disabled for production builds.

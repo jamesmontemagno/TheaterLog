@@ -4,12 +4,16 @@ import SwiftData
 @main
 struct TheaterLogApp: App {
     @State private var model: AppModel?
+    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.midnight.rawValue
     private let startupError: String?
 
     init() {
         do {
             #if DEBUG
             let isolated = ProcessInfo.processInfo.arguments.contains("-ui-testing")
+            if isolated && !ProcessInfo.processInfo.arguments.contains("-ui-testing-preserve-appearance") {
+                AppTheme.preferences.removeObject(forKey: AppTheme.preferenceKey)
+            }
             let demo = isolated ? ProcessInfo.processInfo.arguments.contains("-ui-testing-demo") : AppConfiguration.demoMode
             #else
             let isolated = false
@@ -47,13 +51,18 @@ struct TheaterLogApp: App {
         }
     }
     var body: some Scene {
+        let theme = AppTheme(rawValue: themeName) ?? .midnight
         WindowGroup {
             if let model {
                 RootView()
                     .environment(model)
+                    .environment(\.appTheme, theme)
                     .modelContainer(model.store.container)
                     .preferredColorScheme(.dark)
-                    .tint(.cinemaGold)
+                    .tint(theme.accent)
+                    .foregroundStyle(AnyShapeStyle(Color.primary), AnyShapeStyle(theme.secondary),
+                                     theme.isRetro ? AnyShapeStyle(theme.secondary) : AnyShapeStyle(.tertiary))
+                    .font(.system(.body, design: theme.isRetro ? .serif : .default))
                     .task { await model.start() }
             } else {
                 ContentUnavailableView("Your diary is safe", systemImage: "externaldrive.badge.exclamationmark",
@@ -67,6 +76,7 @@ struct TheaterLogApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appTheme) private var theme
     @State private var settings = false
     @State private var selectedTab = 0
     var body: some View {
@@ -96,7 +106,7 @@ struct RootView: View {
                                 .accessibilityLabel("Retry sync")
                                 .accessibilityIdentifier("retrySync")
                         }
-                        .font(.caption).foregroundStyle(Color.cinemaGold)
+                        .font(.caption).foregroundStyle(theme.accent)
                         .padding(.horizontal, 12).background(.ultraThinMaterial)
                         .accessibilityIdentifier("syncRetryStatus")
                     } else if model.isAuthenticated && (!model.pending.isEmpty || model.sharedWishlist?.outbox.isEmpty == false) {
@@ -127,8 +137,8 @@ struct RootView: View {
         }
         .overlay {
             if scenePhase != .active {
-                Color.cinemaBlack.ignoresSafeArea()
-                    .overlay(Image(systemName: "ticket.fill").font(.system(size: 56)).foregroundStyle(Color.cinemaGold))
+                theme.canvas.ignoresSafeArea()
+                    .overlay(Image(systemName: "ticket.fill").font(.system(size: 56)).foregroundStyle(theme.accent))
                     .accessibilityLabel("TheaterLog privacy screen")
             }
         }

@@ -23,12 +23,27 @@ import XCTest
         if keep.waitForExistence(timeout: 2) { keep.tap() }
     }
 
+    private func checkTabSelections(in app: XCUIApplication, theme: String) {
+        for name in ["Discover", "Log", "Diary", "Circle"] {
+            let tab = app.tabBars.buttons[name]
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            tab.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "\(theme)-\(name)-selected"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+    }
+
     func testAppearanceChangesImmediatelyAndPersistsAcrossLaunches() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        checkTabSelections(in: app, theme: "midnight")
         settings.tap()
         let midnight = app.buttons["appearance-midnight"]
         let retro = app.buttons["appearance-retroWeb"]
@@ -41,6 +56,7 @@ import XCTest
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.staticTexts["THE GOOD STUFF, TOGETHER"].waitForExistence(timeout: 5))
+        checkTabSelections(in: app, theme: "retroWeb")
         app.tabBars.buttons["Discover"].tap()
         XCTAssertTrue(app.staticTexts["SAMPLE FILMS"].waitForExistence(timeout: 5))
 
@@ -308,6 +324,63 @@ import XCTest
         app.buttons["reaction-amazing"].tap()
         app.buttons["saveVisit"].tap()
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
+    }
+
+    func testVisitCharacterLimitsAreVisibleAndRecoverWhenShortened() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Log"].tap()
+        app.buttons["log-movie-42"].tap()
+        app.buttons["logVisit"].tap()
+
+        let venue = app.textFields["visitLocation"]
+        XCTAssertTrue(venue.waitForExistence(timeout: 5))
+        let review = app.descendants(matching: .any)["visitReview"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        let save = app.buttons["saveVisit"]
+        let venueLimit = app.staticTexts["visitLocationLimit"]
+        let reviewLimit = app.staticTexts["visitReviewLimit"]
+
+        reveal(venue, in: app)
+        venue.doubleTap()
+        venue.typeText(String(repeating: "v", count: 200))
+        XCTAssertEqual(venueLimit.label, "200 / 200 characters")
+        XCTAssertTrue(save.isEnabled)
+        venue.typeText("v")
+        XCTAssertEqual(venueLimit.label, "Venue exceeds the 200-character limit. Shorten it to enable Save.")
+        XCTAssertFalse(save.isEnabled)
+        venue.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(venueLimit.label, "200 / 200 characters")
+        XCTAssertTrue(save.isEnabled)
+
+        reveal(review, in: app)
+        review.tap()
+        review.typeText(String(repeating: "r", count: 4_000))
+        XCTAssertEqual(reviewLimit.label, "4,000 / 4,000 characters")
+        XCTAssertTrue(save.isEnabled)
+        review.typeText("r")
+        XCTAssertEqual(reviewLimit.label, "Review exceeds the 4,000-character limit. Shorten it to enable Save.")
+        XCTAssertFalse(save.isEnabled)
+        review.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(reviewLimit.label, "4,000 / 4,000 characters")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+    }
+
+    func testExistingVisitEditorShowsCharacterCountsForSavedValues() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"].tap()
+
+        let reviewLimit = app.staticTexts["visitReviewLimit"]
+        reveal(reviewLimit, in: app)
+        XCTAssertEqual(app.staticTexts["visitLocationLimit"].label, "11 / 200 characters")
+        XCTAssertEqual(reviewLimit.label, "14 / 4,000 characters")
+        XCTAssertTrue(app.buttons["saveVisit"].isEnabled)
     }
 
     func testLogWishlistShowsOtherCrewViewersAtLargeText() {

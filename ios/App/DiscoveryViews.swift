@@ -66,6 +66,7 @@ struct FeedView: View {
                     Button { showSettings = true } label: {
                         Label("Settings", systemImage: "gearshape")
                     }
+                    .foregroundStyle(theme.accent)
                     .accessibilityIdentifier("openSettings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -75,6 +76,7 @@ struct FeedView: View {
                             else { await model.sync() }
                         }
                     }
+                    .foregroundStyle(theme.accent)
                     .disabled(model.isSyncing || model.isWishlistSyncing)
                 }
             }
@@ -629,6 +631,7 @@ struct MovieDetailView: View {
                 } label: {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
                 }
+                .foregroundStyle(theme.accent)
                 .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
                 .accessibilityIdentifier("toggleFavorite")
             }
@@ -644,6 +647,7 @@ struct MovieDetailView: View {
                 } label: {
                     Label(isWishlisted ? "On wishlist" : "Wishlist", systemImage: isWishlisted ? "gift.fill" : "gift")
                 }
+                .foregroundStyle(theme.accent)
                 .accessibilityLabel(isWishlisted ? "Remove from wishlist" : "Save to wishlist")
                 .accessibilityIdentifier("toggleWishlist")
             }

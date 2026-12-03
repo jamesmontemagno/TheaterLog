@@ -84,11 +84,20 @@ struct RootView: View {
         Group {
             if model.hasIdentity {
                 TabView(selection: $selectedTab) {
-                    Tab("Circle", systemImage: "person.3.fill", value: 0) { FeedView(showSettings: $settings) }
-                    Tab("Discover", systemImage: "magnifyingglass", value: 1, role: .search) { SearchView() }
-                    Tab("Log", systemImage: "plus.circle.fill", value: 2) { SearchView(loggingMode: true) }
-                    Tab("Diary", systemImage: "ticket.fill", value: 3) { DiaryView() }
+                    Tab("Circle", systemImage: "person.3.fill", value: 0) {
+                        FeedView(showSettings: $settings).theaterTabBar(theme: theme)
+                    }
+                    Tab("Discover", systemImage: "magnifyingglass", value: 1) {
+                        SearchView().theaterTabBar(theme: theme)
+                    }
+                    Tab("Log", systemImage: "plus.circle.fill", value: 2) {
+                        SearchView(loggingMode: true).theaterTabBar(theme: theme)
+                    }
+                    Tab("Diary", systemImage: "ticket.fill", value: 3) {
+                        DiaryView().theaterTabBar(theme: theme)
+                    }
                 }
+                .tint(theme.accent)
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if model.isDemo {

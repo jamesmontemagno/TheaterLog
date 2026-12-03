@@ -187,7 +187,7 @@ Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_UR
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 
-In **Settings → Appearance**, choose the default **Midnight Marquee** or **Retro Web ’98**: a navy starfield with neon accents, square cards, and retro typography. The choice is saved on this device and applies immediately; native iOS navigation and system controls remain native.
+In **Settings → Appearance**, choose the default **Midnight Marquee** or **Retro Web ’98**: a navy starfield with neon accents, square cards, and retro typography. The choice is saved on this device and applies immediately. Toolbar action icons and selected tabs use the theme accent (gold for Midnight, yellow for Retro); unselected tabs use light gray for Midnight and cyan for Retro against the theme’s dark tab bar, regardless of the device’s light/dark setting. All four tabs use the same native tab styling, including Discover. Native iOS navigation, disabled controls, and prominent confirmation buttons retain system styling.
 
 ### Demo mode
 

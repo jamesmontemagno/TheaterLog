@@ -23,12 +23,27 @@ import XCTest
         if keep.waitForExistence(timeout: 2) { keep.tap() }
     }
 
+    private func checkTabSelections(in app: XCUIApplication, theme: String) {
+        for name in ["Discover", "Log", "Diary", "Circle"] {
+            let tab = app.tabBars.buttons[name]
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            tab.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "\(theme)-\(name)-selected"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+    }
+
     func testAppearanceChangesImmediatelyAndPersistsAcrossLaunches() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        checkTabSelections(in: app, theme: "midnight")
         settings.tap()
         let midnight = app.buttons["appearance-midnight"]
         let retro = app.buttons["appearance-retroWeb"]
@@ -41,6 +56,7 @@ import XCTest
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.staticTexts["THE GOOD STUFF, TOGETHER"].waitForExistence(timeout: 5))
+        checkTabSelections(in: app, theme: "retroWeb")
         app.tabBars.buttons["Discover"].tap()
         XCTAssertTrue(app.staticTexts["SAMPLE FILMS"].waitForExistence(timeout: 5))
 

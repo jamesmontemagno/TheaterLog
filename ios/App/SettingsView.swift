@@ -1,5 +1,6 @@
 import SwiftUI
 import TheaterLogCore
+import UIKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
@@ -7,6 +8,7 @@ struct SettingsView: View {
     @State private var recover = false
     @State private var action: DestructiveAction?
     @State private var transferMember: Member?
+    @State private var copiedInvite: (code: String, id: UUID)?
     private enum DestructiveAction: Identifiable {
         case leave, deleteGroup, withdraw, identity, remove(Member)
         var id: String {
@@ -52,10 +54,27 @@ struct SettingsView: View {
                         LabeledContent("Your role", value: model.isOwner ? "Owner" : "Member")
                         if model.isOwner {
                             if let code = group.joinCode {
-                                HStack {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text("Invite code")
-                                    Spacer()
-                                    Text(code).font(.system(.body, design: .monospaced)).textSelection(.enabled).privacySensitive()
+                                    HStack {
+                                        Text(code).font(.system(.body, design: .monospaced))
+                                            .textSelection(.enabled).privacySensitive()
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Button {
+                                            UIPasteboard.general.string = code
+                                            copiedInvite = (code, UUID())
+                                        } label: {
+                                            Image(systemName: "doc.on.doc").frame(minWidth: 44, minHeight: 44)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .accessibilityLabel("Copy invite code")
+                                        .accessibilityIdentifier("copyInviteCode")
+                                    }
+                                    if copiedInvite?.code == code {
+                                        Text("Invite code copied")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                            .accessibilityIdentifier("inviteCodeCopied")
+                                    }
                                 }
                                 ShareLink("Share invite code", item: code)
                             } else { Text("Invites are disabled").foregroundStyle(.secondary) }
@@ -119,6 +138,13 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .disabled(model.isBusy)
+            .onChange(of: model.group?.joinCode) { copiedInvite = nil }
+            .onChange(of: model.isOwner) { copiedInvite = nil }
+            .task(id: copiedInvite?.id) {
+                guard copiedInvite != nil else { return }
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { copiedInvite = nil }
+            }
             .sheet(isPresented: $setup) { GroupSetupView() }
             .sheet(isPresented: $recover) { RecoverIdentityView() }
             .confirmationDialog(action?.title ?? "", isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), titleVisibility: .visible) {

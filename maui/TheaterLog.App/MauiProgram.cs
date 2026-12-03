@@ -18,7 +18,7 @@ public static class MauiProgram
             {
                 fonts.AddFont("MaterialSymbolsRounded.ttf", Fonts.Symbols);
                 fonts.AddFont("MaterialSymbolsRoundedFilled.ttf", Fonts.SymbolsFilled);
-                fonts.AddFont("RobotoSerif-SemiBold.ttf", Fonts.Serif);
+                fonts.AddFont("RobotoSerif-SemiBold.ttf", Fonts.RobotoSerif);
             })
             .UseBorderlessTextInputs()
             .UsePlainImageViews();

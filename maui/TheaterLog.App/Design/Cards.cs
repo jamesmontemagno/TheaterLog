@@ -75,7 +75,7 @@ public sealed class FeedCard : PressableView
             BackgroundColor = Colors.White.WithAlpha(0.045f),
             Stroke = Palette.Hairline,
             StrokeThickness = 1,
-            StrokeShape = new RoundRectangle { CornerRadius = 22 }
+            StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(22) }
         };
         AutomationProperties.SetIsInAccessibleTree(frame, false);
         Grid.SetRowSpan(frame, 2);
@@ -196,7 +196,7 @@ public sealed class ReactionBar : VerticalStackLayout
             {
                 Padding = new Thickness(10, 4),
                 Margin = new Thickness(0, 0, 6, 6),
-                StrokeShape = new RoundRectangle { CornerRadius = 16 },
+                StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(16) },
                 Stroke = Palette.OutlineVariant,
                 BackgroundColor = Colors.Transparent,
                 Content = Ui.Text(text, TextRole.LabelLarge)
@@ -259,6 +259,7 @@ public sealed class PosterCard : PressableView
         SetCrewViewings(null);
         if (BindingContext is Movie movie)
         {
+            ActionAutomationId = $"OpenMovie{movie.Id}";
             poster.Url = movie.PosterUrl("w342");
             title.Text = movie.Title;
             year.Text = movie.Year();
@@ -267,6 +268,7 @@ public sealed class PosterCard : PressableView
         }
         else
         {
+            ActionAutomationId = null;
             poster.Url = title.Text = year.Text = null;
             year.IsVisible = false;
             Description = null;

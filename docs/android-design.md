@@ -1,6 +1,6 @@
 # Android design system
 
-The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `UseMaterial3=true`. It mirrors the iOS app's cinematic black-and-gold look using Material 3 components, roles, and motion. The app is dark-only.
+The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `UseMaterial3=true`. It mirrors the iOS app's cinematic black-and-gold look using Material 3 components, roles, and motion. The app is dark-only, with two selectable themes under **Settings → Appearance** (see [Themes](#themes)).
 
 ## Tokens
 
@@ -15,7 +15,24 @@ The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `Use
 | `OnSurface` / `OnSurfaceVariant` | `#F5F5F7` / `#BABCC7` | Primary and secondary text |
 | `Error*` | Material 3 dark error roles | Failed sync, conflicts, destructive confirmation |
 
+The table lists the default Midnight Marquee values; `Palette` reads every role from the active `ColorScheme`.
+
 Type follows the Material 3 scale (`TextRole`). Display and headline roles use **Roboto Serif SemiBold** for the cinematic feel of the iOS titles; title, body, and label roles use the system Roboto (`sans-serif-medium` for emphasis). Recovery and invite codes use `monospace`.
+
+## Themes
+
+`ColorScheme` in `Design/Theme.cs` defines each theme; `Themes.Current` is the active one, saved in Preferences (`app_theme`).
+
+| Theme | Look |
+| --- | --- |
+| **Midnight Marquee** (default) | The black-and-gold Material 3 design above. |
+| **Retro Web ’98** | A GeoCities-style homepage: navy canvas behind a drawn `Starfield`, yellow stars and accents, hot-pink `★ OVERLINES ★`, cyan secondary text, lime outlines, silver table borders and grey bevel-style filled buttons. Corners are square (`CornerScale = 0`); headlines use Android's `casual` face, titles and body `serif`, labels and buttons `monospace`. |
+
+Rules for theme-safe UI:
+
+- Read `Palette`, `Fonts.Serif`/`Fonts.Medium` and `Themes.Radius(...)` when building a view, never in `static readonly` fields. Choosing a theme rebuilds the resources and the main shell (`AppNavigator.ChangeTheme`), then reopens Settings.
+- Scale every corner radius with `Themes.Radius`; `Ui.Card`, `PressableView` and `Artwork` already do.
+- Native Android resources (`colors.xml`, `styles.xml`, splash) keep the Midnight values, so system dialogs and pickers use the gold accent in both themes.
 
 ## Fonts and icons
 

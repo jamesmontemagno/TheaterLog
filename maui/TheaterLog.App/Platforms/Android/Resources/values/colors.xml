@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mirrors Design/Theme.cs Palette so native surfaces (dialogs, pickers, ripples) match the MAUI views. -->
+<!-- Mirrors ColorScheme.Midnight in Design/Theme.cs so native surfaces (dialogs, pickers, ripples) match the MAUI views. The Retro Web theme keeps these native accents. -->
 <resources>
     <color name="colorPrimary">#FFC25C</color>
     <color name="colorPrimaryDark">#090A0F</color>

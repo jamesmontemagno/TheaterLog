@@ -7,7 +7,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie. Available release date, runtime and genres are always shown.
 - Expand **More details** to load tagline, original title/language, US certification, directors, up to 10 cast members and a YouTube trailer. Extended details are saved locally for offline return visits; browsing, opening a movie and background hydration never fetch them.
-- Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle; saving from a movie's toolbar asks whether to share it with your crew, and declining keeps it private. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them. Open a film's details before recording each viewing.
+- Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle; saving from a movie's toolbar asks whether to share it with your crew, and declining keeps it private. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them and include distinct actual-viewing context. Open a film's details before recording each viewing.
 - Mark movies as private Favorites independently of wishlist intent, viewings, and ratings; sort diary visits by date, rating, or Favorite status.
 - Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
@@ -20,7 +20,11 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 No streaming integration, public profiles, followers, ads, GPS tracking, comments, or recommendations.
 
-Wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
+Log's personal wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
+
+Circle wishlist cards on iOS and Android show **Seen by** context separately from the complete **Shared by** attribution. The current viewer is included in the viewing count because this reflects actual circle viewings, not other-member recommendations; accessible labels list each viewer, with "You" for the current viewer. A successful check with no viewings says **No crew members have seen this yet**. Only positive stale results are retained and labeled cached during offline or failed refreshes; loading, unknown, and failed checks never become evidence that nobody has watched.
+
+These checks use authorized per-movie circle statistics for actual shared viewings, never wishlist shares or a partial activity page. They run for visible circle wishlist cards, refresh when returning to or selecting the Circle Wishlist, after sync and manual/pull refresh, and when viewing or membership state changes. One movie remains one card, complete sharing attribution stays intact, and checking viewing status never publishes the personal wishlist.
 
 On iOS, temporary connectivity and server failures during automatic sync appear inline with a retry action rather than interrupting app resume with a disconnected alert. Changes remain saved locally and retry automatically. Actual credential revocation still opens the recovery guidance.
 
@@ -182,6 +186,8 @@ To regenerate the checked-in project after editing its XcodeGen definition or ch
 Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_URL` in `ios/project.yml` to the HTTPS Functions URL, including `/api/v1`, and regenerate the project (or override that build setting in Xcode). Select your Apple development team for physical-device builds. `ios/project.yml` remains the source of truth; regenerate and commit the Xcode project whenever you change the definition.
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
+
+In **Settings → Appearance**, choose the default **Midnight Marquee** or **Retro Web ’98**: a navy starfield with neon accents, square cards, and retro typography. The choice is saved on this device and applies immediately; native iOS navigation and system controls remain native.
 
 ### Demo mode
 

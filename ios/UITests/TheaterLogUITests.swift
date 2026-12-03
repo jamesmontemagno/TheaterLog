@@ -23,6 +23,38 @@ import XCTest
         if keep.waitForExistence(timeout: 2) { keep.tap() }
     }
 
+    func testAppearanceChangesImmediatelyAndPersistsAcrossLaunches() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let midnight = app.buttons["appearance-midnight"]
+        let retro = app.buttons["appearance-retroWeb"]
+        XCTAssertTrue(retro.waitForExistence(timeout: 5))
+        XCTAssertEqual(midnight.value as? String, "Selected")
+        retro.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].exists)
+        XCTAssertEqual(retro.value as? String, "Selected")
+        XCTAssertEqual(midnight.value as? String, "Not selected")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["THE GOOD STUFF, TOGETHER"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Discover"].tap()
+        XCTAssertTrue(app.staticTexts["SAMPLE FILMS"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments.append("-ui-testing-preserve-appearance")
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(retro.waitForExistence(timeout: 5))
+        XCTAssertEqual(retro.value as? String, "Selected")
+        midnight.tap()
+        XCTAssertEqual(midnight.value as? String, "Selected")
+    }
+
     func testToolbarWishlistAddOffersExplicitCrewShare() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
@@ -62,6 +94,12 @@ import XCTest
         XCTAssertTrue(arrival.label.contains("Sam"))
         XCTAssertTrue(arrival.label.contains("Priya"))
         XCTAssertTrue(arrival.label.contains("Jordan"))
+        let seen = app.descendants(matching: .any)["crew-viewed-329865"]
+        XCTAssertTrue(seen.waitForExistence(timeout: 5))
+        XCTAssertTrue(seen.label.contains("Seen by 3 crew members"))
+        XCTAssertTrue(seen.label.contains("You"))
+        XCTAssertTrue(seen.label.contains("Sam"))
+        XCTAssertTrue(seen.label.contains("Priya"))
         arrival.tap()
         app.buttons["toggleWishlist"].tap()
         keepNewWishlistMoviePrivate(in: app)
@@ -174,7 +212,7 @@ import XCTest
         alert.buttons["Open Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let recover = app.buttons["Recover or switch identity"]
-        if !recover.isHittable { app.swipeUp() }
+        reveal(recover, in: app)
         XCTAssertTrue(recover.isHittable)
         recover.tap()
         XCTAssertTrue(app.secureTextFields["recoveryCodeInput"].waitForExistence(timeout: 3))
@@ -406,6 +444,21 @@ import XCTest
         let oneEntry = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: entries)
         XCTAssertEqual(XCTWaiter.wait(for: [oneEntry], timeout: 15), .completed)
         XCTAssertFalse(original.exists)
+    }
+
+    func testDiaryYearHeadingUsesSingularCounts() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        XCTAssertTrue(app.staticTexts["2025 · 1 visit · 1 film"].waitForExistence(timeout: 10))
+    }
+
+    func testCircleSubtitleUsesPluralPeople() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["4 people · a shared love of the big screen"].waitForExistence(timeout: 10))
     }
 
     func testDiarySortMenuChangesOrderAndSurvivesTabSwitch() {

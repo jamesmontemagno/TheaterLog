@@ -3,6 +3,7 @@ import TheaterLogCore
 
 struct DiaryView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
     @State private var editing: Viewing?
     @State private var deleting: Viewing?
     @State private var sort = DiarySort.newestSeen
@@ -34,8 +35,8 @@ struct DiaryView: View {
                 if !model.conflicts.isEmpty {
                     Section {
                         NavigationLink { ConflictView() } label: {
-                            Label("\(model.conflicts.count) changes need your decision", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
-                                .foregroundStyle(Color.cinemaGold)
+                            Label("\(model.conflicts.count) \(model.conflicts.count == 1 ? "change needs" : "changes need") your decision", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
+                                .foregroundStyle(theme.accent)
                         }
                     }
                 }
@@ -51,7 +52,7 @@ struct DiaryView: View {
                             diaryRows(visits)
                         } header: {
                             let counts = DiaryMath.counts(visits)
-                            Text("\(String(year)) · \(counts.visits) visits · \(counts.movies) films")
+                            Text("\(String(year)) · \(counts.visits) \(counts.visits == 1 ? "visit" : "visits") · \(counts.movies) \(counts.movies == 1 ? "film" : "films")")
                         }
                     }
                 } else if !sortedEntries.isEmpty {
@@ -60,7 +61,7 @@ struct DiaryView: View {
                     } header: { Text("\(sort.title) · unrated last") }
                 }
             }
-            .scrollContentBackground(.hidden).background(Color.cinemaBlack)
+            .scrollContentBackground(.hidden).theaterBackground()
             .navigationTitle("Your diary")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .refreshable { await model.sync() }
@@ -110,13 +111,13 @@ struct DiaryView: View {
             }
             .swipeActions {
                 Button("Delete", role: .destructive) { deleting = entry }
-                Button("Edit") { editing = entry }.tint(.cinemaGold)
+                Button("Edit") { editing = entry }.tint(theme.accent)
             }
         }
     }
     private func countLabel(_ count: Int, label: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(count.formatted()).font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(Color.cinemaGold)
+            Text(count.formatted()).font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(theme.accent)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -151,12 +152,13 @@ struct FavoritesView: View {
                 TMDBAttribution()
             }.padding(20)
         }
-        .background(Color.cinemaBlack)
+        .theaterBackground()
         .navigationTitle("Favorites")
     }
 }
 
 struct DiaryRow: View {
+    @Environment(\.appTheme) private var theme
     let entry: Viewing
     let movie: Movie?
     let pending: Bool
@@ -165,7 +167,7 @@ struct DiaryRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             if let movie {
-                MovieArtwork(movie: movie).frame(width: 66, height: 99).clipShape(.rect(cornerRadius: 10))
+                MovieArtwork(movie: movie).frame(width: 66, height: 99).clipShape(.rect(cornerRadius: theme.radius(10)))
             }
             VStack(alignment: .leading, spacing: 7) {
                 Text(movie?.title ?? "Movie #\(entry.movieId)").font(.headline)
@@ -193,6 +195,7 @@ struct DiaryRow: View {
 struct LogVisitView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     let movie: Movie
     let editing: Viewing?
     @State private var reaction: Reaction?
@@ -221,7 +224,7 @@ struct LogVisitView: View {
             Form {
                 Section {
                     HStack(spacing: 16) {
-                        MovieArtwork(movie: movie).frame(width: 64, height: 96).clipShape(.rect(cornerRadius: 10))
+                        MovieArtwork(movie: movie).frame(width: 64, height: 96).clipShape(.rect(cornerRadius: theme.radius(10)))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(movie.title).font(.headline)
                             Text(editing == nil ? "Another night. A new memory." : "Make this memory yours.").font(.caption).foregroundStyle(.secondary)
@@ -239,8 +242,8 @@ struct LogVisitView: View {
                                     Text(value.title).font(.caption)
                                 }
                                 .frame(maxWidth: .infinity).padding(.vertical, 10)
-                                .background(reaction == value ? Color.cinemaGold.opacity(0.2) : .clear,
-                                            in: .rect(cornerRadius: 14))
+                                .background(reaction == value ? theme.accent.opacity(0.2) : .clear,
+                                            in: .rect(cornerRadius: theme.radius(14)))
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(reaction == value ? .isSelected : [])
@@ -293,6 +296,8 @@ struct LogVisitView: View {
                 }
                 if let savingError { Section { Text(savingError).foregroundStyle(.red) } }
             }
+            .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
+            .theaterFormBackground(theme: theme)
             .navigationTitle(editing == nil ? "Log a movie viewing" : "Edit movie viewing").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -324,6 +329,7 @@ struct LogVisitView: View {
 
 struct ConflictView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
     var body: some View {
         List {
             Section {
@@ -342,6 +348,9 @@ struct ConflictView: View {
                     }.disabled(model.isSyncing || model.isBusy)
                 }
             }
-        }.navigationTitle("Resolve changes")
+        }
+        .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
+        .theaterFormBackground(theme: theme)
+        .navigationTitle("Resolve changes")
     }
 }

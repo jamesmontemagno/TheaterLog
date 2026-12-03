@@ -268,11 +268,11 @@ public struct CrewViewingSummary: Sendable {
     public let group: GroupAccessSignature
     public let viewers: [Member]
 
-    public init(stats: MovieStats, identityId: String, group: Group) {
+    public init(stats: MovieStats, identityId: String, group: Group, includeCurrentUser: Bool = false) {
         self.identityId = identityId
         self.group = GroupAccessSignature(group)
         var seen = Set(stats.seen.map(\.identityId))
-        seen.remove(identityId)
+        if !includeCurrentUser { seen.remove(identityId) }
         viewers = group.members.filter { seen.remove($0.identityId) != nil }
     }
 
@@ -285,7 +285,10 @@ public struct CrewViewingSummary: Sendable {
     }
 
     public var accessibilityLabel: String? {
-        label.map { "\($0): \(viewers.map(\.displayName).joined(separator: ", "))" }
+        label.map { summary in
+            let names = viewers.map { $0.identityId == identityId ? "You" : $0.displayName }
+            return "\(summary): \(names.joined(separator: ", "))"
+        }
     }
 }
 

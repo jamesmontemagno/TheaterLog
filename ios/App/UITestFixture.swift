@@ -17,5 +17,14 @@ import TheaterLogCore
         try store.setWishlistMovies([movie])
         try store.context.save()
     }
+
+    static func seedCircle(_ store: LocalStore, disabled: Bool, member: Bool) throws {
+        store.state.identityId = DemoCatalog.identityId
+        var group = DemoCatalog.group
+        if disabled { group.joinCode = nil }
+        if member { group.ownerId = "demo-sam" }
+        try store.setGroup(group)
+        try store.context.save()
+    }
 }
 #endif

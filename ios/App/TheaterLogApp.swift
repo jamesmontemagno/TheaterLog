@@ -27,6 +27,11 @@ struct TheaterLogApp: App {
                 if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-diary") {
                     try UITestFixture.seed(store)
                 }
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-invite") {
+                    let arguments = ProcessInfo.processInfo.arguments
+                    try UITestFixture.seedCircle(store, disabled: arguments.contains("-ui-testing-invite-disabled"),
+                                                 member: arguments.contains("-ui-testing-invite-member"))
+                }
                 #endif
                 let appModel = AppModel(store: store, isolated: isolated)
                 #if DEBUG

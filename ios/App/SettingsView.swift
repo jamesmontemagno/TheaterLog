@@ -3,6 +3,8 @@ import TheaterLogCore
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
+    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.midnight.rawValue
     @State private var setup = false
     @State private var recover = false
     @State private var action: DestructiveAction?
@@ -39,6 +41,30 @@ struct SettingsView: View {
     }
     var body: some View {
         List {
+                Section("Appearance") {
+                    ForEach(AppTheme.allCases, id: \.self) { option in
+                        Button {
+                            themeName = option.rawValue
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(option.name).foregroundStyle(.primary)
+                                    Text(option.tagline).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if theme == option {
+                                    Image(systemName: "checkmark").foregroundStyle(theme.accent)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue(theme == option ? "Selected" : "Not selected")
+                        .accessibilityIdentifier("appearance-\(option.rawValue)")
+                    }
+                }
                 if model.isDemo {
                     Section("Demo mode") {
                         Text("Explore sample movies and friends. Logs and edits stay in memory and reset when the app restarts. No backend or Keychain access is used.")
@@ -75,7 +101,7 @@ struct SettingsView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(member.displayName)
-                                    if member.id == group.ownerId { Text("Owner").font(.caption).foregroundStyle(Color.cinemaGold) }
+                                    if member.id == group.ownerId { Text("Owner").font(.caption).foregroundStyle(theme.accent) }
                                 }
                                 Spacer()
                                 if member.id == model.identityId {
@@ -117,6 +143,8 @@ struct SettingsView: View {
                 }.font(.footnote).foregroundStyle(.secondary)
                 Section { TMDBAttribution() }.listRowBackground(Color.clear)
             }
+            .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
+            .theaterFormBackground(theme: theme)
             .navigationTitle("Settings")
             .disabled(model.isBusy)
             .sheet(isPresented: $setup) { GroupSetupView() }

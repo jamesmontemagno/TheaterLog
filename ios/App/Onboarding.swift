@@ -3,18 +3,19 @@ import UIKit
 
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
     @State private var recovering = false
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     ZStack {
-                        Circle().fill(Color.cinemaGold.opacity(0.14)).frame(width: 220, height: 220).blur(radius: 32)
+                        Circle().fill(theme.accent.opacity(0.14)).frame(width: 220, height: 220).blur(radius: 32)
                         Image(systemName: "ticket.fill")
-                            .font(.system(size: 86)).rotationEffect(.degrees(-18)).foregroundStyle(Color.cinemaGold)
+                            .font(.system(size: 86)).rotationEffect(.degrees(-18)).foregroundStyle(theme.accent)
                     }.frame(maxWidth: .infinity).padding(.top, 35)
                     Text("Keep the\nbig-screen feeling.")
-                        .font(.system(.largeTitle, design: .serif).weight(.bold))
+                        .font(.system(.largeTitle, design: theme.isRetro ? .rounded : .serif).weight(.bold))
                         .accessibilityIdentifier("welcomeTitle")
                     Text("Your cinema diary. Your people.\nLog the nights that stay with you, and see what your circle thinks.")
                         .font(.title3).foregroundStyle(.secondary)
@@ -23,7 +24,7 @@ struct WelcomeView: View {
                             Label(model.isBusy ? "Creating your diary…" : "Start my diary", systemImage: "ticket")
                                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
-                        .buttonStyle(.glassProminent).disabled(model.isBusy).accessibilityIdentifier("createIdentity")
+                        .theaterPrimaryButton(theme: theme).disabled(model.isBusy).accessibilityIdentifier("createIdentity")
                         Button("I have a recovery code") { recovering = true }
                             .buttonStyle(.glass).disabled(model.isBusy)
                             .accessibilityIdentifier("recoverIdentity")
@@ -33,7 +34,7 @@ struct WelcomeView: View {
                     TMDBAttribution()
                 }.padding(28)
             }
-            .background(Color.cinemaBlack)
+            .theaterBackground()
             .sheet(isPresented: $recovering) { RecoverIdentityView() }
         }
     }
@@ -42,6 +43,7 @@ struct WelcomeView: View {
 struct RecoveryCodeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var acknowledged = false
     @State private var revealed = false
     @State private var copied = false
@@ -49,7 +51,7 @@ struct RecoveryCodeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Image(systemName: "key.horizontal.fill").font(.largeTitle).foregroundStyle(Color.cinemaGold)
+                    Image(systemName: "key.horizontal.fill").font(.largeTitle).foregroundStyle(theme.accent)
                     Text("Your one way back.").font(.largeTitle.bold())
                     Text("Save this code in your password manager now. It is shown only once and is not stored in your diary, backups, or app settings. Recovery rotates your credentials and generates a new recovery code.")
                         .foregroundStyle(.secondary)
@@ -71,7 +73,7 @@ struct RecoveryCodeView: View {
                             .accessibilityLabel("Copy recovery code")
                             .accessibilityIdentifier("copyRecoveryCode")
                         }
-                        .padding().background(.quaternary, in: .rect(cornerRadius: 16))
+                        .padding().background(.quaternary, in: .rect(cornerRadius: theme.radius(16)))
                         if copied {
                             Text("Recovery code copied. The clipboard copy expires in 2 minutes.")
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -87,10 +89,11 @@ struct RecoveryCodeView: View {
                     Button("Continue to TheaterLog") {
                         model.recoveryCode = nil
                         dismiss()
-                    }.buttonStyle(.glassProminent).disabled(!acknowledged)
+                    }.theaterPrimaryButton(theme: theme).disabled(!acknowledged)
                 }
                 .padding(24)
             }
+            .theaterFormBackground(theme: theme)
             .navigationTitle("Save your recovery code").navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled()
         }
@@ -100,6 +103,7 @@ struct RecoveryCodeView: View {
 struct RecoverIdentityView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var code = ""
     @State private var confirmed = false
     var body: some View {
@@ -129,6 +133,8 @@ struct RecoverIdentityView: View {
                 .disabled(!confirmed || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isBusy)
                 .accessibilityIdentifier("submitRecovery")
             }
+            .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
+            .theaterFormBackground(theme: theme)
             .navigationTitle("Recover identity")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { code = ""; dismiss() } } }
         }
@@ -138,6 +144,7 @@ struct RecoverIdentityView: View {
 struct GroupSetupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var joining = false
     @State private var name = ""
     @State private var code = ""
@@ -166,6 +173,8 @@ struct GroupSetupView: View {
                 }
                 .disabled(displayName.trimmed.isEmpty || (joining ? code.trimmed.isEmpty : name.trimmed.isEmpty) || model.isBusy || !model.isAuthenticated)
             }
+            .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
+            .theaterFormBackground(theme: theme)
             .navigationTitle(joining ? "Join your people" : "Make a circle")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

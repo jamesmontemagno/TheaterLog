@@ -23,6 +23,38 @@ import XCTest
         if keep.waitForExistence(timeout: 2) { keep.tap() }
     }
 
+    func testAppearanceChangesImmediatelyAndPersistsAcrossLaunches() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let midnight = app.buttons["appearance-midnight"]
+        let retro = app.buttons["appearance-retroWeb"]
+        XCTAssertTrue(retro.waitForExistence(timeout: 5))
+        XCTAssertEqual(midnight.value as? String, "Selected")
+        retro.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].exists)
+        XCTAssertEqual(retro.value as? String, "Selected")
+        XCTAssertEqual(midnight.value as? String, "Not selected")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["THE GOOD STUFF, TOGETHER"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Discover"].tap()
+        XCTAssertTrue(app.staticTexts["SAMPLE FILMS"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments.append("-ui-testing-preserve-appearance")
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(retro.waitForExistence(timeout: 5))
+        XCTAssertEqual(retro.value as? String, "Selected")
+        midnight.tap()
+        XCTAssertEqual(midnight.value as? String, "Selected")
+    }
+
     func testToolbarWishlistAddOffersExplicitCrewShare() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
@@ -180,7 +212,7 @@ import XCTest
         alert.buttons["Open Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let recover = app.buttons["Recover or switch identity"]
-        if !recover.isHittable { app.swipeUp() }
+        reveal(recover, in: app)
         XCTAssertTrue(recover.isHittable)
         recover.tap()
         XCTAssertTrue(app.secureTextFields["recoveryCodeInput"].waitForExistence(timeout: 3))

@@ -43,11 +43,22 @@ import XCTest
         app.launch()
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        checkTabSelections(in: app, theme: "midnight")
+        checkTabSelections(in: app, theme: "automatic")
         settings.tap()
+        let automatic = app.buttons["appearance-automatic"]
+        let light = app.buttons["appearance-light"]
         let midnight = app.buttons["appearance-midnight"]
         let retro = app.buttons["appearance-retroWeb"]
         XCTAssertTrue(retro.waitForExistence(timeout: 5))
+        XCTAssertEqual(automatic.value as? String, "Selected")
+        light.tap()
+        XCTAssertEqual(light.value as? String, "Selected")
+        XCTAssertEqual(automatic.value as? String, "Not selected")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        checkTabSelections(in: app, theme: "light")
+        settings.tap()
+        midnight.tap()
         XCTAssertEqual(midnight.value as? String, "Selected")
         retro.tap()
         XCTAssertTrue(app.navigationBars["Settings"].exists)
@@ -69,6 +80,8 @@ import XCTest
         XCTAssertEqual(retro.value as? String, "Selected")
         midnight.tap()
         XCTAssertEqual(midnight.value as? String, "Selected")
+        automatic.tap()
+        XCTAssertEqual(automatic.value as? String, "Selected")
     }
 
     func testToolbarWishlistAddOffersExplicitCrewShare() {

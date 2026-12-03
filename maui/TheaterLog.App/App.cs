@@ -13,9 +13,10 @@ public sealed class App : Application
     {
         this.host = host;
         this.navigator = navigator;
-        UserAppTheme = AppTheme.Dark;
-        Themes.Load();
+        Themes.Load(RequestedTheme);
+        UserAppTheme = Themes.NativeTheme;
         Resources = Theme.CreateResources();
+        RequestedThemeChanged += async (_, _) => await navigator.RefreshSystemThemeAsync();
     }
 
     /// <summary>Raised when the app leaves the foreground, so open editors can persist their drafts.</summary>
@@ -29,7 +30,11 @@ public sealed class App : Application
             Backgrounded?.Invoke();
             host.SetForeground(false);
         };
-        window.Resumed += (_, _) => host.SetForeground(true);
+        window.Resumed += async (_, _) =>
+        {
+            host.SetForeground(true);
+            await navigator.RefreshSystemThemeAsync();
+        };
         navigator.Attach(window);
         _ = navigator.StartAsync();
         return window;

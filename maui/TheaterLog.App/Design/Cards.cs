@@ -72,7 +72,7 @@ public sealed class FeedCard : PressableView
         // The frame is decoration behind both rows so the reaction controls stay outside the card's tap overlay.
         var frame = new Border
         {
-            BackgroundColor = Colors.White.WithAlpha(0.045f),
+            BackgroundColor = Palette.SurfaceLow,
             Stroke = Palette.Hairline,
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(22) }

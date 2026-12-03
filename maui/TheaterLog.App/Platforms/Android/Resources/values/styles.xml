@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    TheaterLog is dark-only ("The Midnight Marquee"). This overrides MAUI's Material 3 base theme so native Material
+    TheaterLog follows the selected appearance. This overrides MAUI's Material 3 base theme so native Material
     components share the same colour roles as Design/Theme.cs, and opts in to edge-to-edge so pages control safe areas.
 -->
 <resources>
-    <style name="Maui.Material3.Theme.Base" parent="Theme.Material3.Dark">
+    <style name="Maui.Material3.Theme.Base" parent="Theme.Material3.DayNight">
         <item name="maui_edgetoedge_optout">false</item>
         <item name="maui_splash">false</item>
         <item name="bottomNavigationViewStyle">@style/Widget.Material3.BottomNavigationView</item>
         <item name="materialButtonStyle">@style/MauiMaterialButton</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">@bool/lightSystemBars</item>
+        <item name="android:windowLightNavigationBar">@bool/lightSystemBars</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:colorBackground">@color/colorCanvas</item>

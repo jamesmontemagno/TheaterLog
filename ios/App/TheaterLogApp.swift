@@ -4,7 +4,7 @@ import SwiftData
 @main
 struct TheaterLogApp: App {
     @State private var model: AppModel?
-    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.midnight.rawValue
+    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.automatic.rawValue
     private let startupError: String?
 
     init() {
@@ -51,20 +51,20 @@ struct TheaterLogApp: App {
         }
     }
     var body: some Scene {
-        let theme = AppTheme(rawValue: themeName) ?? .midnight
+        let theme = AppTheme(rawValue: themeName) ?? .automatic
         WindowGroup {
             if let model {
                 RootView()
                     .environment(model)
                     .environment(\.appTheme, theme)
                     .modelContainer(model.store.container)
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(theme.preferredColorScheme)
                     .font(.system(.body, design: theme.isRetro ? .serif : .default))
                     .task { await model.start() }
             } else {
                 ContentUnavailableView("Your diary is safe", systemImage: "externaldrive.badge.exclamationmark",
                     description: Text("The local store could not open. No data was reset. Restart the app or contact support.\n\(startupError ?? "")"))
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(theme.preferredColorScheme)
             }
         }
     }

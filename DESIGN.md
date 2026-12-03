@@ -46,7 +46,9 @@ The interface is personal and craft-led rather than performative. Poster art car
 
 ## Colors
 
-The palette is restrained: one app-owned dark canvas and one warm accent, with iOS semantic colors and materials handling supporting roles.
+The palette is restrained: an app-owned canvas and one warm accent, with iOS semantic colors and materials handling supporting roles. Settings offers Automatic (the default, following system Light/Dark), Light, Dark (Midnight Marquee), and opt-in Retro Web '98. Explicit choices persist on-device; Automatic never selects Retro.
+
+Light keeps the same typography, hierarchy, and component geometry: warm ivory (`#FFFBF4`) replaces Cinema Black, and deep gold (`#734A00`) replaces bright Marquee Gold for readable actions, ratings, and headings. Native semantic text, form surfaces, and materials follow the selected appearance. Dark retains the original palette; Retro retains its neon starfield and square geometry.
 
 ### Primary
 - **Marquee Gold** (`colors.marquee-gold`): Use for eyebrow labels, ratings, status markers, ownership cues, and selected reactions. It is also the Midnight Marquee tint within screens, not a general-purpose surface color.
@@ -129,7 +131,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 ## Do's and Don'ts
 
 ### Do
-- Do keep Cinema Black as the main app canvas and use Marquee Gold for meaningful emphasis.
+- Do keep Cinema Black and Marquee Gold in Dark, and warm ivory and deep gold in Light, with accents reserved for meaningful emphasis.
 - Do pair display serif moments with system typography for reading, forms, and controls.
 - Do let poster artwork anchor discovery, feed, and diary cards while keeping surrounding chrome restrained.
 - Do build on native SwiftUI navigation, search, forms, and glass button styles.

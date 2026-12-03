@@ -44,4 +44,11 @@ public class MainActivity : MauiAppCompatActivity
         base.OnResume();
         if (privacyCover?.Parent is ViewGroup parent) parent.RemoveView(privacyCover);
     }
+
+    public override async void OnConfigurationChanged(Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        if (IPlatformApplication.Current is { } platform)
+            await platform.Services.GetRequiredService<AppNavigator>().RefreshSystemThemeAsync();
+    }
 }

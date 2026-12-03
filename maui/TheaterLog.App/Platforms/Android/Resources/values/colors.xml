@@ -1,27 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mirrors ColorScheme.Midnight in Design/Theme.cs so native surfaces (dialogs, pickers, ripples) match the MAUI views. The Retro Web theme keeps these native accents. -->
+<!-- Mirrors ColorScheme.Light in Design/Theme.cs for native dialogs, pickers and system bars. -->
 <resources>
-    <color name="colorPrimary">#FFC25C</color>
-    <color name="colorPrimaryDark">#090A0F</color>
-    <color name="colorAccent">#FFC25C</color>
-    <color name="colorOnPrimary">#090A0F</color>
-    <color name="colorPrimaryContainer">#3C2F1B</color>
-    <color name="colorOnPrimaryContainer">#FFDEA8</color>
-    <color name="colorCanvas">#090A0F</color>
-    <color name="colorSurfaceLowest">#050608</color>
-    <color name="colorSurfaceLow">#111219</color>
-    <color name="colorSurfaceContainer">#181A22</color>
-    <color name="colorSurfaceHigh">#21232C</color>
-    <color name="colorSurfaceHighest">#2B2D37</color>
-    <color name="colorOnSurface">#F5F5F7</color>
-    <color name="colorOnSurfaceVariant">#BABCC7</color>
-    <color name="colorInverseSurface">#F5F5F7</color>
-    <color name="colorInverseOnSurface">#181A22</color>
-    <color name="colorOutline">#8E9099</color>
-    <color name="colorOutlineVariant">#2E3039</color>
-    <color name="colorError">#FFB4AB</color>
-    <color name="colorOnError">#690005</color>
-    <color name="colorErrorContainer">#93000A</color>
-    <color name="colorOnErrorContainer">#FFDAD6</color>
-    <color name="colorRipple">#29FFFFFF</color>
+    <bool name="lightSystemBars">true</bool>
+    <color name="colorPrimary">#734A00</color>
+    <color name="colorPrimaryDark">#FFFBF4</color>
+    <color name="colorAccent">#734A00</color>
+    <color name="colorOnPrimary">#FFFFFF</color>
+    <color name="colorPrimaryContainer">#FFDEA8</color>
+    <color name="colorOnPrimaryContainer">#281800</color>
+    <color name="colorCanvas">#FFFBF4</color>
+    <color name="colorSurfaceLowest">#FFFFFF</color>
+    <color name="colorSurfaceLow">#FAF5ED</color>
+    <color name="colorSurfaceContainer">#F5EFE6</color>
+    <color name="colorSurfaceHigh">#EEE7DD</color>
+    <color name="colorSurfaceHighest">#E8E0D5</color>
+    <color name="colorOnSurface">#201B14</color>
+    <color name="colorOnSurfaceVariant">#534A3E</color>
+    <color name="colorInverseSurface">#201B14</color>
+    <color name="colorInverseOnSurface">#F5EFE6</color>
+    <color name="colorOutline">#7D7366</color>
+    <color name="colorOutlineVariant">#CFC5B7</color>
+    <color name="colorError">#BA1A1A</color>
+    <color name="colorOnError">#FFFFFF</color>
+    <color name="colorErrorContainer">#FFDAD6</color>
+    <color name="colorOnErrorContainer">#410002</color>
+    <color name="colorRipple">#29000000</color>
 </resources>

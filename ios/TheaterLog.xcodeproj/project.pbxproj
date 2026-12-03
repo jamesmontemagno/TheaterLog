@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B17A926ACA84B1CA3CBAD001 /* AppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */; };
 		1090D2BDBE184F7BAB4D81D0 /* ExtendedDetailsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040AA011CC10484FBADE728C /* ExtendedDetailsStore.swift */; };
 		159020DE6C4C470CB64D39AB /* MovieExtendedDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 480D63D32D5F4F509CB769B5 /* MovieExtendedDetailsView.swift */; };
 		1BBBFD7BBD5C2CC1E1E33DA9 /* KeychainVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46FAA8A12FC091BED56822D9 /* KeychainVault.swift */; };
@@ -48,6 +49,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceTests.swift; sourceTree = "<group>"; };
 		040AA011CC10484FBADE728C /* ExtendedDetailsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedDetailsStore.swift; sourceTree = "<group>"; };
 		26BD13B0A52E3EE7390E70A3 /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Onboarding.swift; sourceTree = "<group>"; };
 		2B754D1AB3E042ADB4AF33C3 /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
@@ -96,6 +98,7 @@
 		03F5E6BB4D70A28C7EE4CCD0 /* AppTests */ = {
 			isa = PBXGroup;
 			children = (
+				B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */,
 				E85AB4F35CF884D2FD3029F6 /* DemoModeTests.swift */,
 				A638097594EA47F88BBFA5F0 /* MovieDetailsTests.swift */,
 				A09034F7BA426DB8A24968F2 /* PersistenceTests.swift */,
@@ -281,6 +284,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B17A926ACA84B1CA3CBAD001 /* AppearanceTests.swift in Sources */,
 				65F99AAABD2B8424F0575FC8 /* DemoModeTests.swift in Sources */,
 				9E22A6982BBF43B7B2BA8055 /* MovieDetailsTests.swift in Sources */,
 				A4B12230E314AD21BB34EAA1 /* PersistenceTests.swift in Sources */,
@@ -347,7 +351,6 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -570,7 +573,6 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

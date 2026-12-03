@@ -89,7 +89,7 @@ See [Storage architecture](docs/storage.md) for the partition and row-key layout
 
 The Android client is at feature parity with the iOS app: identity setup and recovery, movie search with recent searches and upcoming releases, movie details with circle statistics, a wishlist and private Favorites, repeat-viewing logging with reactions, ratings, reviews, venues, and private/shared visibility, editing and deleting visits with draft protection, a personal diary with date/rating/Favorites sorting, statistics and JSON export, circle creation, joining, and a paginated feed, and group administration (invites, member removal, ownership transfer, leaving, withdrawing shares). Changes are saved locally first and synchronized by an offline outbox; conflicts are presented for explicit resolution. Favorites remain device-local and private, like the personal wishlist. iOS continues to use the native Swift app. The launcher icon reuses the iOS app icon.
 
-The UI is a dark-only, black-and-gold Material 3 design built in C# on .NET 10 MAUI's Material 3 controls: a bottom navigation bar with filled/outlined Material Symbols Rounded icons, Roboto Serif display type, edge-to-edge movie details with a collapsing app bar, snackbars, and the Material calendar date picker. A GeoCities-inspired **Retro Web ’98** theme can be chosen side by side with it under **Settings → Appearance**. Recents thumbnails are hidden and the recovery-code screen blocks screenshots. See [docs/android-design.md](docs/android-design.md) for tokens, components, and how to rebuild the icon font subsets. Font licenses (Apache 2.0 and SIL OFL 1.1) are packaged with the app and listed under **Settings → Licenses**.
+The UI is a cinematic Material 3 design built in C# on .NET 10 MAUI's Material 3 controls: a bottom navigation bar with filled/outlined Material Symbols Rounded icons, Roboto Serif display type, edge-to-edge movie details with a collapsing app bar, snackbars, and the Material calendar date picker. **Settings → Appearance** offers **Automatic**, **Light**, **Dark** (Midnight Marquee), and opt-in **Retro Web ’98**. Recents thumbnails are hidden and the recovery-code screen blocks screenshots. See [docs/android-design.md](docs/android-design.md) for tokens, components, and how to rebuild the icon font subsets. Font licenses (Apache 2.0 and SIL OFL 1.1) are packaged with the app and listed under **Settings → Licenses**.
 
 Requirements: .NET 10 SDK, the `maui-android` workload, JDK 21, Android SDK API 36, and an Android 8 (API 26) or newer emulator/device. Install tooling after accepting the relevant Android SDK licenses:
 
@@ -187,7 +187,19 @@ Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_UR
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 
-In **Settings → Appearance**, choose the default **Midnight Marquee** or **Retro Web ’98**: a navy starfield with neon accents, square cards, and retro typography. The choice is saved on this device and applies immediately. Toolbar action icons use the theme accent (gold for Midnight, yellow for Retro). In both themes, iOS supplies the tab bar background and the colors for selected and unselected tabs. Native iOS navigation, disabled controls, and prominent confirmation buttons retain system styling.
+In **Settings → Appearance**, choose **Automatic** (the default), **Light**, **Dark** (Midnight Marquee), or **Retro Web ’98**: a navy starfield with neon accents, square cards, and retro typography. Automatic follows the device's Light/Dark appearance, never Retro. The choice is saved on this device and applies immediately. Existing explicit Midnight or Retro choices are retained. Light uses warm ivory and a deeper gold for readable actions; Dark retains Cinema Black and Marquee Gold. iOS supplies semantic foreground colors, native form surfaces, tab bars, navigation, disabled controls, and prominent confirmation buttons.
+
+### Appearance and accessibility
+
+Both platforms default to Automatic, support explicit Light/Dark overrides, and keep Retro opt-in. iOS follows system changes live without recreating the view hierarchy. Android refreshes its C#-built pages at a main-tab or Settings navigation boundary; open forms and detail flows retain their palette until closed so a scheduled change does not discard input. The preference is device-local and survives restart and identity changes.
+
+Acceptance checks for each platform:
+
+- Exercise onboarding, Circle/feed, Discover/search, film details, Log/editor and date picker, Diary, wishlist, Settings, recovery, empty/loading/offline/error states, and sheets/dialogs in Light and Dark. Check Retro remains selected across system changes.
+- Switch the device appearance while Automatic is selected, including background/resume and scheduled transitions. Explicit Light/Dark must not follow it; Automatic must never select Retro. Restart to confirm persistence.
+- Require 4.5:1 contrast for normal text and 3:1 for large text and meaningful controls. Check ratings, placeholder artwork, selected reactions, chips, disabled states, and text over images, not just page backgrounds.
+- Verify large Dynamic Type / Android font scaling, VoiceOver / TalkBack reading order and selected-appearance announcements, platform touch targets, and text/icon cues for sync, errors, privacy, and selected states rather than color alone.
+- Check iOS Increase Contrast with semantic system foregrounds, forms, and materials; check Android's system high-contrast text and color-correction settings. No separate app-specific high-contrast mode is introduced; broader accessibility settings remain follow-up scope for #26.
 
 ### Demo mode
 

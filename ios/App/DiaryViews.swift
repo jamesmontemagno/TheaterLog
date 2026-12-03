@@ -78,11 +78,13 @@ struct DiaryView: View {
                     } label: {
                         Label("Sort diary", systemImage: "arrow.up.arrow.down")
                     }
+                    .foregroundStyle(theme.accent)
                     .accessibilityIdentifier("sortDiary")
                     .accessibilityValue(sort.title)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: model.diaryExport) { Label("Export diary", systemImage: "square.and.arrow.up") }
+                        .foregroundStyle(theme.accent)
                 }
             }
             .sheet(item: $editing) { entry in

@@ -34,69 +34,9 @@ enum AppTheme: String, CaseIterable {
     var surface: Color { isRetro ? Color(red: 0, green: 0, blue: 80 / 255) : .white.opacity(0.045) }
     var border: Color { isRetro ? Color(white: 0.75) : .white.opacity(0.08) }
     var outline: Color { isRetro ? Color(red: 51 / 255, green: 1, blue: 51 / 255) : .white.opacity(0.12) }
-    var inactiveTab: Color { isRetro ? secondary : Color(white: 0.8) }
-    @MainActor var tabBarAppearance: UITabBarAppearance {
-        let appearance = UITabBarAppearance()
-        appearance.configureWithDefaultBackground()
-        appearance.backgroundColor = UIColor(canvas)
-        for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
-                       appearance.compactInlineLayoutAppearance] {
-            layout.normal.iconColor = UIColor(inactiveTab)
-            layout.normal.titleTextAttributes = [.foregroundColor: UIColor(inactiveTab)]
-            layout.selected.iconColor = UIColor(accent)
-            layout.selected.titleTextAttributes = [.foregroundColor: UIColor(accent)]
-        }
-        return appearance
-    }
     func radius(_ value: CGFloat) -> CGFloat { isRetro ? 0 : value }
     func bodyFont(_ style: Font.TextStyle) -> Font { .system(style, design: isRetro ? .serif : .default) }
     func labelFont(_ style: Font.TextStyle) -> Font { .system(style, design: isRetro ? .monospaced : .default) }
-}
-
-private struct TheaterTabBarAppearance: UIViewControllerRepresentable {
-    let theme: AppTheme
-
-    func makeUIViewController(context: Context) -> Controller { Controller(theme: theme) }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.theme = theme
-        controller.applyAppearance()
-    }
-
-    final class Controller: UIViewController {
-        var theme: AppTheme
-
-        init(theme: AppTheme) {
-            self.theme = theme
-            super.init(nibName: nil, bundle: nil)
-        }
-
-        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-        override func viewWillAppear(_ animated: Bool) {
-            super.viewWillAppear(animated)
-            applyAppearance()
-        }
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            applyAppearance()
-        }
-
-        override func didMove(toParent parent: UIViewController?) {
-            super.didMove(toParent: parent)
-            applyAppearance()
-        }
-
-        func applyAppearance() {
-            guard let tabBar = tabBarController?.tabBar else { return }
-            tabBar.standardAppearance = theme.tabBarAppearance
-            tabBar.scrollEdgeAppearance = theme.tabBarAppearance
-            tabBar.tintColor = UIColor(theme.accent)
-            tabBar.unselectedItemTintColor = UIColor(theme.inactiveTab)
-            tabBar.overrideUserInterfaceStyle = .dark
-        }
-    }
 }
 
 private struct AppThemeKey: EnvironmentKey {
@@ -149,11 +89,10 @@ struct TheaterBackground: View {
 }
 
 extension View {
-    func theaterTabBar(theme: AppTheme) -> some View {
-        background(TheaterTabBarAppearance(theme: theme))
-            .toolbarColorScheme(.dark, for: .tabBar)
-            .toolbarBackground(theme.canvas, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
+    func theaterContentColors(theme: AppTheme) -> some View {
+        tint(theme.accent)
+            .foregroundStyle(AnyShapeStyle(Color.primary), AnyShapeStyle(theme.secondary),
+                             theme.isRetro ? AnyShapeStyle(theme.secondary) : AnyShapeStyle(.tertiary))
     }
 
     func theaterBackground() -> some View {

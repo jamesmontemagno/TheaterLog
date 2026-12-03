@@ -49,7 +49,7 @@ The interface is personal and craft-led rather than performative. Poster art car
 The palette is restrained: one app-owned dark canvas and one warm accent, with iOS semantic colors and materials handling supporting roles.
 
 ### Primary
-- **Marquee Gold** (`colors.marquee-gold`): Use for eyebrow labels, ratings, status markers, ownership cues, and selected reactions. It is also the app-wide SwiftUI tint, so native tint-aware controls inherit the same accent. It signals a meaningful detail; it is not a general-purpose surface color.
+- **Marquee Gold** (`colors.marquee-gold`): Use for eyebrow labels, ratings, status markers, ownership cues, and selected reactions. It is also the Midnight Marquee tint within screens, not a general-purpose surface color.
 
 ### Neutral
 - **Cinema Black** (`colors.cinema-black`): The main reading canvas for discovery, diary, and circle surfaces. Keep enough contrast for artwork and text to remain the focus.
@@ -120,7 +120,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 - Use `.searchable` for movie search. Do not build a visually separate search field over the native search interaction.
 
 ### Navigation
-- Keep the four top-level destinations in the native tab bar and use native `NavigationStack` titles and toolbars. Settings is reached from Circle's leading toolbar. SF Symbols provide compact navigation and metadata cues; keep labels available where meaning is not self-evident.
+- Keep the four top-level destinations in the native tab bar, with system colors and materials in every theme. Use native `NavigationStack` titles and toolbars. Settings is reached from Circle's leading toolbar. SF Symbols provide compact navigation and metadata cues; keep labels available where meaning is not self-evident.
 
 ### Rating and Status
 - **Rating:** Pair a gold star symbol with a semibold system-formatted value; expose the full rating accessibly.

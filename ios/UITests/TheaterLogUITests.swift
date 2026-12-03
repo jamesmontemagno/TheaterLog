@@ -310,6 +310,63 @@ import XCTest
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
+    func testVisitCharacterLimitsAreVisibleAndRecoverWhenShortened() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Log"].tap()
+        app.buttons["log-movie-42"].tap()
+        app.buttons["logVisit"].tap()
+
+        let venue = app.textFields["visitLocation"]
+        XCTAssertTrue(venue.waitForExistence(timeout: 5))
+        let review = app.descendants(matching: .any)["visitReview"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        let save = app.buttons["saveVisit"]
+        let venueLimit = app.staticTexts["visitLocationLimit"]
+        let reviewLimit = app.staticTexts["visitReviewLimit"]
+
+        reveal(venue, in: app)
+        venue.doubleTap()
+        venue.typeText(String(repeating: "v", count: 200))
+        XCTAssertEqual(venueLimit.label, "200 / 200 characters")
+        XCTAssertTrue(save.isEnabled)
+        venue.typeText("v")
+        XCTAssertEqual(venueLimit.label, "Venue exceeds the 200-character limit. Shorten it to enable Save.")
+        XCTAssertFalse(save.isEnabled)
+        venue.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(venueLimit.label, "200 / 200 characters")
+        XCTAssertTrue(save.isEnabled)
+
+        reveal(review, in: app)
+        review.tap()
+        review.typeText(String(repeating: "r", count: 4_000))
+        XCTAssertEqual(reviewLimit.label, "4,000 / 4,000 characters")
+        XCTAssertTrue(save.isEnabled)
+        review.typeText("r")
+        XCTAssertEqual(reviewLimit.label, "Review exceeds the 4,000-character limit. Shorten it to enable Save.")
+        XCTAssertFalse(save.isEnabled)
+        review.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(reviewLimit.label, "4,000 / 4,000 characters")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+    }
+
+    func testExistingVisitEditorShowsCharacterCountsForSavedValues() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"].tap()
+
+        let reviewLimit = app.staticTexts["visitReviewLimit"]
+        reveal(reviewLimit, in: app)
+        XCTAssertEqual(app.staticTexts["visitLocationLimit"].label, "11 / 200 characters")
+        XCTAssertEqual(reviewLimit.label, "14 / 4,000 characters")
+        XCTAssertTrue(app.buttons["saveVisit"].isEnabled)
+    }
+
     func testLogWishlistShowsOtherCrewViewersAtLargeText() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-UIPreferredContentSizeCategoryName",

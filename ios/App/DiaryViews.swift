@@ -272,6 +272,12 @@ struct LogVisitView: View {
                         .textInputAutocapitalization(.words)
                         .disabled(atHome)
                         .accessibilityIdentifier("visitLocation")
+                    Text(location.count > 200
+                         ? "Venue exceeds the 200-character limit. Shorten it to enable Save."
+                         : "\(location.count.formatted()) / 200 characters")
+                        .font(.footnote)
+                        .foregroundStyle(location.count > 200 ? Color.red : Color.secondary)
+                        .accessibilityIdentifier("visitLocationLimit")
                     if !atHome && !model.recentLocations.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack {
@@ -284,6 +290,12 @@ struct LogVisitView: View {
                     TextField("A few words to remember it…", text: $review, axis: .vertical)
                         .lineLimit(3...8)
                         .accessibilityIdentifier("visitReview")
+                    Text(review.count > 4_000
+                         ? "Review exceeds the 4,000-character limit. Shorten it to enable Save."
+                         : "\(review.count.formatted()) / 4,000 characters")
+                        .font(.footnote)
+                        .foregroundStyle(review.count > 4_000 ? Color.red : Color.secondary)
+                        .accessibilityIdentifier("visitReviewLimit")
                 }
                 Section {
                     if let group = model.group {

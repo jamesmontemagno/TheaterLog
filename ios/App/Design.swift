@@ -8,6 +8,8 @@ extension Color {
 }
 
 enum AppTheme: String, CaseIterable {
+    case automatic
+    case light
     case midnight
     case retroWeb
 
@@ -22,25 +24,70 @@ enum AppTheme: String, CaseIterable {
     }()
 
     var isRetro: Bool { self == .retroWeb }
-    var name: String { isRetro ? "Retro Web ’98" : "Midnight Marquee" }
-    var tagline: String {
-        isRetro ? "Neon on a starfield, like your first GeoCities homepage" :
-            "Black and gold, like the lights going down"
+    var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .automatic: nil
+        case .light: .light
+        case .midnight, .retroWeb: .dark
+        }
     }
-    var canvas: Color { isRetro ? Color(red: 0, green: 0, blue: 32 / 255) : .cinemaBlack }
-    var accent: Color { isRetro ? .yellow : .cinemaGold }
+    var name: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .light: "Light"
+        case .midnight: "Dark"
+        case .retroWeb: "Retro Web ’98"
+        }
+    }
+    var tagline: String {
+        switch self {
+        case .automatic: "Follows your device's Light and Dark appearance"
+        case .light: "Warm ivory and gold, with the lights up"
+        case .midnight: "Midnight Marquee, with the lights down"
+        case .retroWeb: "Neon on a starfield, like your first GeoCities homepage"
+        }
+    }
+    private func adaptive(light: UIColor, dark: UIColor) -> Color {
+        switch self {
+        case .light: Color(uiColor: light)
+        case .midnight, .retroWeb: Color(uiColor: dark)
+        case .automatic:
+            Color(uiColor: UIColor { traits in
+                (traits.userInterfaceStyle == .dark ? dark : light).resolvedColor(with: traits)
+            })
+        }
+    }
+    var canvas: Color {
+        isRetro ? Color(red: 0, green: 0, blue: 32 / 255) :
+            adaptive(light: UIColor(red: 1, green: 0.984, blue: 0.957, alpha: 1),
+                     dark: UIColor(red: 0.035, green: 0.04, blue: 0.06, alpha: 1))
+    }
+    var accent: Color {
+        isRetro ? .yellow :
+            adaptive(light: UIColor(red: 0.451, green: 0.290, blue: 0, alpha: 1),
+                     dark: UIColor(red: 1, green: 0.76, blue: 0.36, alpha: 1))
+    }
     var secondary: Color { isRetro ? Color(red: 127 / 255, green: 1, blue: 1) : .secondary }
-    var heading: Color { isRetro ? Color(red: 1, green: 102 / 255, blue: 1) : .cinemaGold }
-    var surface: Color { isRetro ? Color(red: 0, green: 0, blue: 80 / 255) : .white.opacity(0.045) }
-    var border: Color { isRetro ? Color(white: 0.75) : .white.opacity(0.08) }
-    var outline: Color { isRetro ? Color(red: 51 / 255, green: 1, blue: 51 / 255) : .white.opacity(0.12) }
+    var heading: Color { isRetro ? Color(red: 1, green: 102 / 255, blue: 1) : accent }
+    var surface: Color {
+        isRetro ? Color(red: 0, green: 0, blue: 80 / 255) :
+            adaptive(light: .secondarySystemGroupedBackground, dark: .white.withAlphaComponent(0.045))
+    }
+    var border: Color {
+        isRetro ? Color(white: 0.75) :
+            adaptive(light: .separator, dark: .white.withAlphaComponent(0.08))
+    }
+    var outline: Color {
+        isRetro ? Color(red: 51 / 255, green: 1, blue: 51 / 255) :
+            adaptive(light: .separator, dark: .white.withAlphaComponent(0.12))
+    }
     func radius(_ value: CGFloat) -> CGFloat { isRetro ? 0 : value }
     func bodyFont(_ style: Font.TextStyle) -> Font { .system(style, design: isRetro ? .serif : .default) }
     func labelFont(_ style: Font.TextStyle) -> Font { .system(style, design: isRetro ? .monospaced : .default) }
 }
 
 private struct AppThemeKey: EnvironmentKey {
-    static let defaultValue = AppTheme.midnight
+    static let defaultValue = AppTheme.automatic
 }
 
 extension EnvironmentValues {
@@ -179,7 +226,7 @@ struct MovieArtwork: View {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "film.stack").font(.largeTitle).foregroundStyle(.white.opacity(0.35))
+                    Image(systemName: "film.stack").font(.largeTitle).foregroundStyle(theme.secondary)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -395,7 +442,7 @@ struct ReactionBar: View {
     @ViewBuilder private func chip(_ group: ReactionGroup, canReact: Bool) -> some View {
         let label = Text("\(group.kind.emoji) \(group.count)").font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(group.isMine ? theme.accent.opacity(0.25) : Color.white.opacity(0.06),
+            .background(group.isMine ? theme.accent.opacity(0.15) : theme.surface,
                         in: .rect(cornerRadius: theme.radius(1_000)))
             .overlay(RoundedRectangle(cornerRadius: theme.radius(1_000)).strokeBorder(group.isMine ? theme.accent : theme.outline))
         let description = group.isMine ? "\(group.accessibilityLabel). Your reaction" : group.accessibilityLabel
@@ -425,7 +472,7 @@ struct ReactionBar: View {
             }
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(Color.white.opacity(0.06), in: .rect(cornerRadius: theme.radius(1_000)))
+            .background(theme.surface, in: .rect(cornerRadius: theme.radius(1_000)))
         }
         .disabled(isSending)
         .accessibilityLabel("React to \(item.displayName)'s visit")

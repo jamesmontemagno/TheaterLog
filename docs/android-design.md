@@ -1,6 +1,6 @@
 # Android design system
 
-The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `UseMaterial3=true`. It mirrors the iOS app's cinematic black-and-gold look using Material 3 components, roles, and motion. The app is dark-only, with two selectable themes under **Settings → Appearance** (see [Themes](#themes)).
+The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `UseMaterial3=true`. It mirrors the iOS app's cinematic identity using Material 3 components, roles, and motion. **Settings → Appearance** offers Automatic, Light, Dark, and opt-in Retro (see [Themes](#themes)).
 
 ## Tokens
 
@@ -15,24 +15,29 @@ The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `Use
 | `OnSurface` / `OnSurfaceVariant` | `#F5F5F7` / `#BABCC7` | Primary and secondary text |
 | `Error*` | Material 3 dark error roles | Failed sync, conflicts, destructive confirmation |
 
-The table lists the default Midnight Marquee values; `Palette` reads every role from the active `ColorScheme`.
+The table lists the Dark (Midnight Marquee) values; `Palette` reads every role from the active `ColorScheme`.
 
 Type follows the Material 3 scale (`TextRole`). Display and headline roles use **Roboto Serif SemiBold** for the cinematic feel of the iOS titles; title, body, and label roles use the system Roboto (`sans-serif-medium` for emphasis). Recovery and invite codes use `monospace`.
 
 ## Themes
 
-`ColorScheme` in `Design/Theme.cs` defines each theme; `Themes.Current` is the active one, saved in Preferences (`app_theme`).
+`ColorScheme` in `Design/Theme.cs` defines each palette; `Themes.Current` is the resolved palette. `Themes.Selected` is the choice saved in Preferences (`app_theme`), independently of the resolved system appearance.
 
 | Theme | Look |
 | --- | --- |
-| **Midnight Marquee** (default) | The black-and-gold Material 3 design above. |
+| **Automatic** (default) | Follows the device's Light/Dark appearance, including scheduled changes. Never selects Retro. |
+| **Light** | Warm ivory canvas (`#FFFBF4`), dark ink (`#201B14`), and a deep gold accent (`#734A00`) for readable actions and ratings. |
+| **Dark** | The black-and-gold Midnight Marquee design above. |
 | **Retro Web ’98** | A GeoCities-style homepage: navy canvas behind a drawn `Starfield`, yellow stars and accents, hot-pink `★ OVERLINES ★`, cyan secondary text, lime outlines, silver table borders and grey bevel-style filled buttons. Corners are square (`CornerScale = 0`); headlines use Android's `casual` face, titles and body `serif`, labels and buttons `monospace`. |
 
 Rules for theme-safe UI:
 
 - Read `Palette`, `Fonts.Serif`/`Fonts.Medium` and `Themes.Radius(...)` when building a view, never in `static readonly` fields. Choosing a theme rebuilds the resources and the main shell (`AppNavigator.ChangeTheme`), then reopens Settings.
+- Automatic changes rebuild at a safe navigation boundary (a main tab, Settings, or the idle welcome page), retaining the selected tab. Open forms and detail flows keep their current palette until closed; editor drafts are flushed before a rebuild. Android's activity configuration callback handles live system changes; startup and foreground resume also resolve the system appearance.
 - Scale every corner radius with `Themes.Radius`; `Ui.Card`, `PressableView` and `Artwork` already do.
-- Native Android resources (`colors.xml`, `styles.xml`, splash) keep the Midnight values, so system dialogs and pickers use the gold accent in both themes.
+- Native Android resources use Material DayNight, with matching `values` (Light) and `values-night` (Dark) roles for dialogs, pickers, ripples, and readable system-bar icons. Retro forces native dark controls while retaining its custom neon content. The launch splash remains Cinema Black.
+
+See the cross-platform appearance and accessibility acceptance checklist in [the README](../README.md#appearance-and-accessibility).
 
 ## Fonts and icons
 

@@ -5,7 +5,7 @@ import UIKit
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
-    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.midnight.rawValue
+    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.automatic.rawValue
     @State private var setup = false
     @State private var recover = false
     @State private var action: DestructiveAction?

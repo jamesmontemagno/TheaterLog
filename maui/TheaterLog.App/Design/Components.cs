@@ -79,7 +79,7 @@ public static class Ui
     /// Makes arbitrary content one activatable control: the content is hidden from accessibility and a transparent Material
     /// button on top supplies the ripple, focus and a single TalkBack description.
     /// </summary>
-    public static Grid Pressable(View content, string description, EventHandler clicked, double radius = 0, string? hint = null)
+    public static PressableView Pressable(View content, string description, EventHandler clicked, double radius = 0, string? hint = null)
     {
         var pressable = new PressableView(radius) { Body = content, Description = description, Hint = hint };
         pressable.Clicked += clicked;

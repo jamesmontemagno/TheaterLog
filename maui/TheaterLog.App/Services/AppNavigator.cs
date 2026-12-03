@@ -32,15 +32,23 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
         Show(await host.RestartAsync());
     }
 
-    public void ShowWelcome() => SetRoot(Onboarding(services.GetRequiredService<WelcomePage>()));
+    public void ShowWelcome()
+    {
+        PrepareAppearance();
+        SetRoot(Onboarding(services.GetRequiredService<WelcomePage>()));
+    }
 
     /// <summary>Shows a newly issued recovery code; the user must acknowledge it before entering the app.</summary>
-    public void ShowRecoveryCode(IdentityResult identity) =>
+    public void ShowRecoveryCode(IdentityResult identity)
+    {
+        PrepareAppearance();
         SetRoot(Onboarding(RecoveryCodePage.ForOnboarding(host, this, identity)));
+    }
 
     public void ShowMain()
     {
         if (window?.Page is MainShell) return;
+        PrepareAppearance();
         SetRoot(services.GetRequiredService<MainShell>());
     }
 
@@ -54,6 +62,8 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
         changingTheme = true;
         try
         {
+            app.UserAppTheme = Themes.NativeTheme;
+            Themes.Refresh(app.RequestedTheme);
             app.Resources = Theme.CreateResources();
             if (window?.Page is not MainShell oldShell) return;
             await oldShell.FlushEditorsAsync();
@@ -73,8 +83,50 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
         }
     }
 
+    /// <summary>Rebuild at a navigation boundary, never while a form or detail flow is open.</summary>
+    public async Task RefreshSystemThemeAsync()
+    {
+        if (changingTheme || Themes.Selected != AppThemeKind.Automatic || Application.Current is not { } app) return;
+        if (ColorScheme.For(Themes.Selected, app.RequestedTheme) == Themes.Current) return;
+        if (window?.Page is NavigationPage { CurrentPage: WelcomePage { CanRefreshAppearance: true } })
+        {
+            ShowWelcome();
+            return;
+        }
+        if (window?.Page is not MainShell shell ||
+            (shell.CurrentPage is not SettingsPage && shell.Navigation.NavigationStack.Count > 1)) return;
+        await RefreshShellAsync(shell);
+    }
+
+    private async Task RefreshShellAsync(MainShell oldShell)
+    {
+        changingTheme = true;
+        try
+        {
+            var tab = oldShell.CurrentItem?.CurrentItem?.Route ?? "circle";
+            var route = $"//{tab}" + (oldShell.CurrentPage is SettingsPage ? $"/{Routes.Settings}" : "");
+            await oldShell.FlushEditorsAsync();
+            if (window?.Page != oldShell || Application.Current is not { } app) return;
+            Themes.Refresh(app.RequestedTheme);
+            app.Resources = Theme.CreateResources();
+            var shell = services.GetRequiredService<MainShell>();
+            async void Restore(object? sender, EventArgs e)
+            {
+                shell.Loaded -= Restore;
+                await shell.GoToAsync(route, false);
+            }
+            shell.Loaded += Restore;
+            SetRoot(shell);
+        }
+        finally
+        {
+            changingTheme = false;
+        }
+    }
+
     private void Show(StartResult result)
     {
+        PrepareAppearance();
         switch (result)
         {
             case StartResult.InvalidEndpoint:
@@ -105,6 +157,23 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
 
     private void SetRoot(Page page)
     {
-        if (window is not null) window.Page = page;
+        if (window is null) return;
+        if (window.Page is MainShell oldShell) oldShell.Navigated -= OnNavigated;
+        if (window.Page is NavigationPage oldNavigation) oldNavigation.Popped -= OnPopped;
+        window.Page = page;
+        if (page is MainShell shell) shell.Navigated += OnNavigated;
+        if (page is NavigationPage navigation) navigation.Popped += OnPopped;
+    }
+
+    private async void OnNavigated(object? sender, ShellNavigatedEventArgs e) =>
+        await MainThread.InvokeOnMainThreadAsync(RefreshSystemThemeAsync);
+
+    private async void OnPopped(object? sender, NavigationEventArgs e) =>
+        await MainThread.InvokeOnMainThreadAsync(RefreshSystemThemeAsync);
+
+    private static void PrepareAppearance()
+    {
+        if (Application.Current is { } app && Themes.Refresh(app.RequestedTheme))
+            app.Resources = Theme.CreateResources();
     }
 }

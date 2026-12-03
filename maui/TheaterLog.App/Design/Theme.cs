@@ -1,13 +1,15 @@
 namespace TheaterLog.App.Design;
 
-/// <summary>The selectable looks. Both are dark; the app never follows the system light theme.</summary>
+/// <summary>Persisted appearance choices. Automatic resolves only to Light or Midnight.</summary>
 public enum AppThemeKind
 {
     /// <summary>"The Midnight Marquee": black and gold Material 3, the original TheaterLog identity.</summary>
     Midnight,
 
     /// <summary>"Retro Web ’98": neon text on a starfield, square corners and system fonts, after ’90s GeoCities homepages.</summary>
-    RetroWeb
+    RetroWeb,
+    Light,
+    Automatic
 }
 
 /// <summary>Color roles, shapes and type faces for one <see cref="AppThemeKind"/>.</summary>
@@ -58,12 +60,12 @@ public sealed class ColorScheme
     public string? LabelFont { get; init; }
     public bool BoldTitles { get; init; }
 
-    /// <summary>Keep in sync with <c>Platforms/Android/Resources/values/colors.xml</c>, which themes native widgets and dialogs.</summary>
+    /// <summary>Keep in sync with <c>Platforms/Android/Resources/values-night/colors.xml</c> for native widgets and dialogs.</summary>
     public static readonly ColorScheme Midnight = new()
     {
         Kind = AppThemeKind.Midnight,
-        Name = "Midnight Marquee",
-        Tagline = "Black and gold, like the lights going down",
+        Name = "Dark",
+        Tagline = "Midnight Marquee, with the lights down",
         Canvas = Color.FromArgb("#090A0F"),
         SurfaceLow = Color.FromArgb("#111219"),
         Surface = Color.FromArgb("#181A22"),
@@ -86,6 +88,35 @@ public sealed class ColorScheme
         FilledButton = Color.FromArgb("#FFC25C"),
         OnFilledButton = Color.FromArgb("#090A0F"),
         ArtworkTint = Color.FromArgb("#2B2961")
+    };
+
+    public static readonly ColorScheme Light = new()
+    {
+        Kind = AppThemeKind.Light,
+        Name = "Light",
+        Tagline = "Warm ivory and gold, with the lights up",
+        Canvas = Color.FromArgb("#FFFBF4"),
+        SurfaceLow = Color.FromArgb("#FAF5ED"),
+        Surface = Color.FromArgb("#F5EFE6"),
+        SurfaceHigh = Color.FromArgb("#EEE7DD"),
+        SurfaceHighest = Color.FromArgb("#E8E0D5"),
+        Gold = Color.FromArgb("#734A00"),
+        OnGold = Color.FromArgb("#FFFFFF"),
+        GoldContainer = Color.FromArgb("#FFDEA8"),
+        OnGoldContainer = Color.FromArgb("#281800"),
+        OnSurface = Color.FromArgb("#201B14"),
+        OnSurfaceVariant = Color.FromArgb("#534A3E"),
+        Outline = Color.FromArgb("#7D7366"),
+        OutlineVariant = Color.FromArgb("#CFC5B7"),
+        Error = Color.FromArgb("#BA1A1A"),
+        OnError = Color.FromArgb("#FFFFFF"),
+        ErrorContainer = Color.FromArgb("#FFDAD6"),
+        OnErrorContainer = Color.FromArgb("#410002"),
+        Hairline = Color.FromArgb("#DAD0C2"),
+        Heading = Color.FromArgb("#734A00"),
+        FilledButton = Color.FromArgb("#734A00"),
+        OnFilledButton = Color.FromArgb("#FFFFFF"),
+        ArtworkTint = Color.FromArgb("#DDD9F0")
     };
 
     /// <summary>
@@ -132,26 +163,58 @@ public sealed class ColorScheme
         BoldTitles = true
     };
 
-    public static IReadOnlyList<ColorScheme> All { get; } = [Midnight, RetroWeb];
-
-    public static ColorScheme For(AppThemeKind kind) => kind == AppThemeKind.RetroWeb ? RetroWeb : Midnight;
+    public static ColorScheme For(AppThemeKind kind, AppTheme systemTheme) => kind switch
+    {
+        AppThemeKind.RetroWeb => RetroWeb,
+        AppThemeKind.Midnight => Midnight,
+        AppThemeKind.Light => Light,
+        _ => systemTheme == AppTheme.Dark ? Midnight : Light
+    };
 }
 
-/// <summary>The active <see cref="ColorScheme"/>, persisted in Preferences. Views read it when they are built.</summary>
+/// <summary>The persisted appearance choice and its resolved palette. Views read the palette when built.</summary>
 public static class Themes
 {
     private const string PreferenceKey = "app_theme";
 
+    public static IReadOnlyList<(AppThemeKind Kind, string Name, string Tagline)> Options { get; } =
+    [
+        (AppThemeKind.Automatic, "Automatic", "Follows your device's Light and Dark appearance"),
+        (AppThemeKind.Light, ColorScheme.Light.Name, ColorScheme.Light.Tagline),
+        (AppThemeKind.Midnight, ColorScheme.Midnight.Name, ColorScheme.Midnight.Tagline),
+        (AppThemeKind.RetroWeb, ColorScheme.RetroWeb.Name, ColorScheme.RetroWeb.Tagline)
+    ];
+
+    public static AppThemeKind Selected { get; private set; } = AppThemeKind.Automatic;
     public static ColorScheme Current { get; private set; } = ColorScheme.Midnight;
 
-    public static void Load() =>
-        Current = ColorScheme.For(Enum.TryParse<AppThemeKind>(Preferences.Default.Get(PreferenceKey, ""), out var kind) ? kind : AppThemeKind.Midnight);
+    public static AppTheme NativeTheme => Selected switch
+    {
+        AppThemeKind.Automatic => AppTheme.Unspecified,
+        AppThemeKind.Light => AppTheme.Light,
+        _ => AppTheme.Dark
+    };
+
+    public static void Load(AppTheme systemTheme)
+    {
+        Selected = Enum.TryParse<AppThemeKind>(Preferences.Default.Get(PreferenceKey, ""), out var kind) && Enum.IsDefined(kind)
+            ? kind : AppThemeKind.Automatic;
+        Refresh(systemTheme);
+    }
+
+    public static bool Refresh(AppTheme systemTheme)
+    {
+        var scheme = ColorScheme.For(Selected, systemTheme);
+        if (scheme == Current) return false;
+        Current = scheme;
+        return true;
+    }
 
     /// <summary>Selects and saves <paramref name="kind"/>; returns false when it is already active.</summary>
     public static bool Select(AppThemeKind kind)
     {
-        if (kind == Current.Kind) return false;
-        Current = ColorScheme.For(kind);
+        if (kind == Selected) return false;
+        Selected = kind;
         Preferences.Default.Set(PreferenceKey, kind.ToString());
         return true;
     }

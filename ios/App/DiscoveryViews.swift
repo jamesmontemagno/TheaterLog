@@ -149,7 +149,7 @@ struct CircleWishlistView: View {
                     WishlistPendingView(movieId: item.id)
                 }
                 .padding(16)
-                .background(theme.isRetro ? theme.surface : .white.opacity(0.04), in: .rect(cornerRadius: theme.radius(18)))
+                .background(theme.surface, in: .rect(cornerRadius: theme.radius(18)))
                 .overlay {
                     if theme.isRetro { Rectangle().strokeBorder(theme.border, lineWidth: 2) }
                 }
@@ -161,7 +161,7 @@ struct CircleWishlistView: View {
                     WishlistPendingView(movieId: movieId)
                 }
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.isRetro ? theme.surface : .white.opacity(0.04), in: .rect(cornerRadius: theme.radius(18)))
+                .background(theme.surface, in: .rect(cornerRadius: theme.radius(18)))
                 .overlay {
                     if theme.isRetro { Rectangle().strokeBorder(theme.border, lineWidth: 2) }
                 }

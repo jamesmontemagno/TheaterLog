@@ -59,9 +59,6 @@ struct TheaterLogApp: App {
                     .environment(\.appTheme, theme)
                     .modelContainer(model.store.container)
                     .preferredColorScheme(.dark)
-                    .tint(theme.accent)
-                    .foregroundStyle(AnyShapeStyle(Color.primary), AnyShapeStyle(theme.secondary),
-                                     theme.isRetro ? AnyShapeStyle(theme.secondary) : AnyShapeStyle(.tertiary))
                     .font(.system(.body, design: theme.isRetro ? .serif : .default))
                     .task { await model.start() }
             } else {
@@ -85,19 +82,18 @@ struct RootView: View {
             if model.hasIdentity {
                 TabView(selection: $selectedTab) {
                     Tab("Circle", systemImage: "person.3.fill", value: 0) {
-                        FeedView(showSettings: $settings).theaterTabBar(theme: theme)
+                        FeedView(showSettings: $settings).theaterContentColors(theme: theme)
                     }
                     Tab("Discover", systemImage: "magnifyingglass", value: 1) {
-                        SearchView().theaterTabBar(theme: theme)
+                        SearchView().theaterContentColors(theme: theme)
                     }
                     Tab("Log", systemImage: "plus.circle.fill", value: 2) {
-                        SearchView(loggingMode: true).theaterTabBar(theme: theme)
+                        SearchView(loggingMode: true).theaterContentColors(theme: theme)
                     }
                     Tab("Diary", systemImage: "ticket.fill", value: 3) {
-                        DiaryView().theaterTabBar(theme: theme)
+                        DiaryView().theaterContentColors(theme: theme)
                     }
                 }
-                .tint(theme.accent)
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if model.isDemo {
@@ -110,6 +106,7 @@ struct RootView: View {
                             Label(syncError, systemImage: "arrow.triangle.2.circlepath")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button("Retry") { Task { await model.sync() } }
+                                .tint(theme.accent)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .disabled(model.isSyncing || model.isBusy)
                                 .accessibilityLabel("Retry sync")
@@ -125,7 +122,9 @@ struct RootView: View {
                                     icon: syncing ? "arrow.triangle.2.circlepath" : "externaldrive")
                     }
                 }
-            } else { WelcomeView() }
+            } else {
+                WelcomeView().theaterContentColors(theme: theme)
+            }
         }
         .alert(model.errorMessage == AppModel.revokedCredentialMessage ? "Credential revoked" : "TheaterLog",
                isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
@@ -139,7 +138,7 @@ struct RootView: View {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .sheet(isPresented: Binding(get: { model.recoveryCode != nil }, set: { if !$0 { model.recoveryCode = nil } })) {
-            RecoveryCodeView()
+            RecoveryCodeView().theaterContentColors(theme: theme)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.sync() } }

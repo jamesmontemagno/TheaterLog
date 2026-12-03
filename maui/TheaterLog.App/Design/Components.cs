@@ -24,9 +24,19 @@ public static class Ui
 
     public static Label Overline(string text)
     {
-        var label = Text(text.ToUpperInvariant(), TextRole.Overline, Palette.Gold);
+        var label = Text(null, TextRole.Overline, Palette.Heading);
         SemanticProperties.SetHeadingLevel(label, SemanticHeadingLevel.Level2);
+        SetOverline(label, text);
         return label;
+    }
+
+    /// <summary>Sets an overline's text with the active scheme's decoration; screen readers hear only <paramref name="text"/>.</summary>
+    public static void SetOverline(Label label, string text)
+    {
+        var scheme = Themes.Current;
+        var decorated = scheme.OverlinePrefix.Length + scheme.OverlineSuffix.Length > 0 && text.Length > 0;
+        label.Text = decorated ? scheme.OverlinePrefix + text.ToUpperInvariant() + scheme.OverlineSuffix : text.ToUpperInvariant();
+        SemanticProperties.SetDescription(label, decorated ? text : null);
     }
 
     public static Button Button(string text, ButtonKind kind = ButtonKind.Filled, string? icon = null, EventHandler? clicked = null)
@@ -56,7 +66,7 @@ public static class Ui
             WidthRequest = 48,
             HeightRequest = 48,
             Padding = 12,
-            CornerRadius = 24,
+            CornerRadius = (int)Themes.Radius(24),
             BackgroundColor = background ?? Colors.Transparent
         };
         SemanticProperties.SetDescription(button, description);
@@ -82,8 +92,8 @@ public static class Ui
         Padding = padding ?? new Thickness(16),
         BackgroundColor = background ?? Palette.SurfaceLow,
         Stroke = Palette.Hairline,
-        StrokeThickness = 1,
-        StrokeShape = new RoundRectangle { CornerRadius = radius }
+        StrokeThickness = Themes.Current.CardStrokeThickness,
+        StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(radius) }
     };
 
     public static BoxView Divider() => new() { HeightRequest = 1, Color = Palette.OutlineVariant, Margin = new Thickness(16, 0) };
@@ -144,7 +154,7 @@ public static class Ui
         {
             Text = text,
             Style = ButtonStyles.Get(selected ? ButtonKind.Tonal : ButtonKind.Outlined),
-            CornerRadius = 8,
+            CornerRadius = (int)Themes.Radius(8),
             MinimumHeightRequest = 40,
             HeightRequest = 40,
             Padding = new Thickness(16, 0),
@@ -213,7 +223,7 @@ public static class Ui
             HorizontalOptions = LayoutOptions.Center,
             BackgroundColor = Palette.GoldContainer,
             StrokeThickness = 0,
-            StrokeShape = new RoundRectangle { CornerRadius = 44 },
+            StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(44) },
             Content = Icons.Glyph(glyph, Palette.Gold, 40)
         };
         var stack = new VerticalStackLayout
@@ -286,26 +296,59 @@ public static class Ui
 /// </summary>
 public class PressableView : Grid
 {
-    private readonly Button overlay;
+    private readonly int cornerRadius;
+    private Button overlay;
     private View? body;
 
     public PressableView(double radius = 0)
     {
-        overlay = new Button
+        cornerRadius = (int)Themes.Radius(radius);
+        overlay = CreateOverlay();
+        Add(overlay);
+    }
+
+    private Button CreateOverlay(string? automationId = null)
+    {
+        var button = new Button
         {
+            AutomationId = automationId,
             BackgroundColor = Colors.Transparent,
             BorderWidth = 0,
-            CornerRadius = (int)radius,
+            CornerRadius = cornerRadius,
             Padding = 0,
             MinimumHeightRequest = 0,
             MinimumWidthRequest = 0,
             Text = ""
         };
-        overlay.Clicked += (_, e) => Clicked?.Invoke(this, e);
-        Add(overlay);
+        button.Clicked += OnOverlayClicked;
+        return button;
     }
 
+    private void OnOverlayClicked(object? sender, EventArgs e) => Clicked?.Invoke(this, e);
+
     public event EventHandler? Clicked;
+
+    public string? ActionAutomationId
+    {
+        set
+        {
+            if (overlay.AutomationId == value) return;
+            if (overlay.AutomationId is null)
+            {
+                overlay.AutomationId = value;
+                return;
+            }
+
+            // AutomationId is immutable; recycled cards need a new button when their target changes.
+            var replacement = CreateOverlay(value);
+            SemanticProperties.SetDescription(replacement, SemanticProperties.GetDescription(overlay));
+            SemanticProperties.SetHint(replacement, SemanticProperties.GetHint(overlay));
+            var index = Children.IndexOf(overlay);
+            overlay.Clicked -= OnOverlayClicked;
+            overlay = replacement;
+            Children[index] = replacement;
+        }
+    }
 
     public View? Body
     {
@@ -350,7 +393,7 @@ public sealed class Field : VerticalStackLayout
             BackgroundColor = Palette.SurfaceLow,
             Stroke = Palette.Outline,
             StrokeThickness = 1,
-            StrokeShape = new RoundRectangle { CornerRadius = 12 }
+            StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(12) }
         };
         support = Ui.Secondary(help, TextRole.BodySmall);
         support.IsVisible = help is not null;
@@ -391,7 +434,7 @@ public sealed class SegmentedControl : Border
         this.options = options;
         Stroke = Palette.Outline;
         StrokeThickness = 1;
-        StrokeShape = new RoundRectangle { CornerRadius = 20 };
+        StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(20) };
         HeightRequest = 44;
         var grid = new Grid { ColumnSpacing = 0 };
         for (var i = 0; i < options.Length; i++)
@@ -446,11 +489,11 @@ public sealed class SegmentedControl : Border
     }
 }
 
-/// <summary>Poster or backdrop artwork over an indigo-to-black placeholder, clipped to a rounded rectangle.</summary>
+/// <summary>Poster or backdrop artwork over a tinted-to-canvas placeholder, clipped to a rounded rectangle.</summary>
 public sealed class Artwork : Border
 {
-    private static readonly Brush Placeholder = new LinearGradientBrush(
-        [new GradientStop(Color.FromArgb("#2B2961"), 0), new GradientStop(Palette.Canvas, 1)], new Point(0, 0), new Point(1, 1));
+    private static Brush Placeholder() => new LinearGradientBrush(
+        [new GradientStop(Themes.Current.ArtworkTint, 0), new GradientStop(Palette.Canvas, 1)], new Point(0, 0), new Point(1, 1));
 
     private readonly Image image = new() { Aspect = Aspect.AspectFill };
     private readonly Label glyph;
@@ -458,10 +501,10 @@ public sealed class Artwork : Border
 
     public Artwork(double radius = 16, double glyphSize = 32)
     {
-        StrokeShape = new RoundRectangle { CornerRadius = radius };
+        StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(radius) };
         Stroke = Palette.Hairline;
         StrokeThickness = 1;
-        Background = Placeholder;
+        Background = Placeholder();
         glyph = Icons.Glyph(Icons.Movie, Palette.OnSurfaceVariant.WithAlpha(0.6f), glyphSize);
         Content = new Grid { Children = { glyph, image } };
         AutomationProperties.SetIsInAccessibleTree(this, false);
@@ -510,7 +553,7 @@ public sealed class Snackbar : Border
         Opacity = 0;
         BackgroundColor = Palette.OnSurface;
         StrokeThickness = 0;
-        StrokeShape = new RoundRectangle { CornerRadius = 8 };
+        StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(8) };
         Padding = new Thickness(16, 14);
         Margin = new Thickness(16, 16, 16, 24);
         VerticalOptions = LayoutOptions.End;

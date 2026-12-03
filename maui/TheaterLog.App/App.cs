@@ -14,6 +14,7 @@ public sealed class App : Application
         this.host = host;
         this.navigator = navigator;
         UserAppTheme = AppTheme.Dark;
+        Themes.Load();
         Resources = Theme.CreateResources();
     }
 

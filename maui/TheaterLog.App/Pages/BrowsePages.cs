@@ -124,7 +124,7 @@ public abstract class BrowsePage : DestinationPage
         {
             BackgroundColor = Palette.SurfaceHigh,
             StrokeThickness = 0,
-            StrokeShape = new RoundRectangle { CornerRadius = 28 },
+            StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(28) },
             HeightRequest = 56,
             Padding = new Thickness(16, 0, 4, 0),
             Margin = new Thickness(Theme.PagePadding - 4, 8, Theme.PagePadding - 4, 8),
@@ -319,10 +319,10 @@ public abstract class BrowsePage : DestinationPage
             refreshCrew.IsVisible = State.Group is not null;
             refreshCrew.IsEnabled = State.CanEdit && !State.Sync.IsSyncing && !refreshingCrew;
         }
-        heading.Text = logging ? "ON YOUR RADAR"
-            : ShowingRecent ? "RECENT SEARCH RESULTS"
-            : Host.IsDemo ? "SAMPLE FILMS"
-            : savedFallback ? "SAVED FILMS" : "UPCOMING IN THEATERS";
+        Ui.SetOverline(heading, logging ? "On your radar"
+            : ShowingRecent ? "Recent search results"
+            : Host.IsDemo ? "Sample films"
+            : savedFallback ? "Saved films" : "Upcoming in theaters");
         heading.IsVisible = term.Length == 0;
         messageRow.IsVisible = message.Text is not null && (term.Length > 0 || !ShowingRecent);
         finding.IsVisible = spinner.IsRunning = loading && results.Count == 0;

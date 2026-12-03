@@ -203,6 +203,41 @@ import XCTest
         XCTAssertTrue(app.staticTexts["recoveryCodeCopied"].waitForExistence(timeout: 3))
     }
 
+    func testOwnerCanCopyInviteCodeAtLargeTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-invite", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let copy = app.buttons["copyInviteCode"]
+        reveal(copy, in: app)
+        XCTAssertTrue(copy.isHittable)
+        XCTAssertEqual(copy.label, "Copy invite code")
+        XCTAssertGreaterThanOrEqual(copy.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
+        copy.tap()
+        XCTAssertTrue(app.staticTexts["inviteCodeCopied"].waitForExistence(timeout: 3))
+        let share = app.buttons["Share invite code"]
+        reveal(share, in: app)
+        XCTAssertTrue(share.isHittable)
+    }
+
+    func testCopyInviteIsHiddenForDisabledInvitesAndMembers() {
+        for fixture in ["-ui-testing-invite-disabled", "-ui-testing-invite-member"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-ui-testing", "-ui-testing-invite", fixture]
+            app.launch()
+            let settings = app.buttons["openSettings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["copyInviteCode"].exists)
+            app.terminate()
+        }
+    }
+
     func testRevokedCredentialPopupOpensSettingsWithoutCoveringToolbar() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary", "-ui-testing-revoked"]

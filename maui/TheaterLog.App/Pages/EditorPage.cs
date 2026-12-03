@@ -47,6 +47,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     private bool loaded;
     private bool allowClose;
     private bool applying;
+    private bool detached;
     private CancellationTokenSource? draftTimer;
 
     public EditorPage(SessionHost host) : base(host, "Log a movie viewing")
@@ -170,6 +171,18 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     {
         base.OnDisappearing();
         if (Navigation.NavigationStack.Contains(this)) return;
+        Detach();
+    }
+
+    internal Task FlushAndDetachAsync()
+    {
+        Detach();
+        return PersistDraft(flush: true);
+    }
+
+    private void Detach()
+    {
+        detached = true;
         App.Backgrounded -= OnBackgrounded;
         draftTimer?.Cancel();
     }
@@ -256,7 +269,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
     private void Changed()
     {
-        if (applying || !loaded || allowClose) return;
+        if (applying || !loaded || allowClose || detached) return;
         draftTimer?.Cancel();
         var cancel = draftTimer = new CancellationTokenSource();
         _ = Task.Delay(600, cancel.Token).ContinueWith(_ => MainThread.BeginInvokeOnMainThread(() => _ = PersistDraft()),
@@ -269,9 +282,9 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         _ = PersistDraft();
     }
 
-    private async Task PersistDraft()
+    private async Task PersistDraft(bool flush = false)
     {
-        if (!loaded || allowClose || draftKey.Length == 0) return;
+        if ((!flush && detached) || !loaded || allowClose || draftKey.Length == 0) return;
         try
         {
             if (Snapshot() == initial) await Session.DeleteEditorDraftAsync(draftKey);

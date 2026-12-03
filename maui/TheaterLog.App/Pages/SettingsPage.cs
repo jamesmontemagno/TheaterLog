@@ -175,7 +175,7 @@ public sealed class SettingsPage : AppPage
             var row = Ui.ListItem(scheme.Name, scheme.Tagline, glyph,
                 selected ? Icons.Glyph(Icons.CheckCircle, Palette.Gold, filled: true) : null, iconColor: Palette.Gold);
             var description = $"{scheme.Name}. {scheme.Tagline}" + (selected ? ", selected" : "");
-            return (View)Ui.Pressable(row, description, (_, _) => navigator.ChangeTheme(scheme.Kind),
+            return (View)Ui.Pressable(row, description, async (_, _) => await navigator.ChangeTheme(scheme.Kind),
                 hint: selected ? null : "Switches the app theme");
         });
         return Ui.Section("Appearance", rows);

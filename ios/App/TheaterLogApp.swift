@@ -68,6 +68,19 @@ struct TheaterLogApp: App {
             options.enableNetworkBreadcrumbs = false
             options.enableCaptureFailedRequests = false
         }
+        reportDemoError()
+    }
+
+    // Sentry demo: intentional handled error so the Sentry project has an event. Remove after the demo.
+    private static func reportDemoError() {
+        SentrySDK.capture(message: "Last sync timestamp is missing; using the launch time") { scope in
+            scope.setLevel(.warning)
+        }
+        do {
+            _ = try JSONDecoder().decode(Int.self, from: Data("\"never\"".utf8))
+        } catch {
+            SentrySDK.capture(error: error)
+        }
     }
 
     var body: some Scene {

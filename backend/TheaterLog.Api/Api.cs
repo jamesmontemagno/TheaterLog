@@ -51,6 +51,22 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         }
     }
 
+    // Sentry demo: intentional handled error (clients never send X-Client-Build). Remove after the demo.
+    private void ReportDemoError(HttpRequestData request)
+    {
+        try
+        {
+            var build = request.Headers.TryGetValues("X-Client-Build", out var values) ? values.First() : "";
+            if (build.Length == 0)
+                SentrySdk.CaptureMessage("Client request is missing the X-Client-Build header", SentryLevel.Warning);
+            _ = int.Parse(build, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (FormatException exception)
+        {
+            logger?.LogError(exception, "Could not read the client build number");
+        }
+    }
+
     private async Task<object?> Dispatch(HttpRequestData request, string[] path)
     {
         var method = request.Method.ToUpperInvariant();
@@ -69,7 +85,11 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         await throttle.Check("requests", user.Id, 180);
         if (path is ["me"])
         {
-            if (method == "GET") return await directory.Me(user.Id);
+            if (method == "GET")
+            {
+                ReportDemoError(request);
+                return await directory.Me(user.Id);
+            }
             if (method == "DELETE") { await directory.DeleteIdentity(user.Id); return null; }
         }
         if (method == "POST" && path is ["groups"])

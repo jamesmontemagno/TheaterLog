@@ -19,6 +19,12 @@
     <!-- dotnet build -p:TheaterLogDemoMode=true produces a build that always runs the in-memory demo. -->
     <TheaterLogDemoMode Condition="'$(TheaterLogDemoMode)' == ''">false</TheaterLogDemoMode>
   </PropertyGroup>
+  <!-- Release builds with SENTRY_AUTH_TOKEN set upload PDBs so Sentry stack traces show file names and line numbers. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(SENTRY_AUTH_TOKEN)' != '' And '$(TheaterLogCompileCheck)' != 'true'">
+    <SentryOrg>refractored-llc</SentryOrg>
+    <SentryProject>theaterlog-maui</SentryProject>
+    <SentryUploadSymbols>true</SentryUploadSymbols>
+  </PropertyGroup>
   <!-- dotnet build -c Release -p:TheaterLogCompileCheck=true type-checks the shared app code against plain net10.0
        (no Android SDK, Java or device needed). It produces no runnable app; Platforms/Android is swapped for CompileCheck stubs. -->
   <PropertyGroup Condition="'$(TheaterLogCompileCheck)' == 'true'">

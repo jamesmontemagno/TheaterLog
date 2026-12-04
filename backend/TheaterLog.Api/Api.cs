@@ -15,6 +15,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
     {
         var segments = (path ?? "").Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var operation = SafeTelemetryProcessor.Operation(request.Method.ToUpperInvariant(), segments);
+        using var trace = RequestTrace.Start(request, operation);
         try
         {
             var result = await Dispatch(request, segments);
@@ -26,6 +27,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
                 await response.WriteStringAsync(JsonSerializer.Serialize(result, Json.Options));
             }
             events?.Request(operation, (int)response.StatusCode);
+            trace.Complete((int)response.StatusCode);
             return response;
         }
         catch (Exception exception)
@@ -47,6 +49,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             if (error.Status == 401) response.Headers.Add("WWW-Authenticate", "Bearer");
             await response.WriteStringAsync(JsonSerializer.Serialize(new ApiError(error.Code, error.Message), Json.Options));
             events?.Request(operation, error.Status);
+            trace.Complete(error.Status);
             return response;
         }
     }

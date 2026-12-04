@@ -1,6 +1,8 @@
 import SwiftUI
 import SwiftData
-import Sentry
+// SentrySDK.metrics is a mutable static that predates strict concurrency checking.
+@preconcurrency import Sentry
+import TheaterLogCore
 
 @main
 struct TheaterLogApp: App {
@@ -67,7 +69,11 @@ struct TheaterLogApp: App {
             options.sendDefaultPii = false
             options.enableNetworkBreadcrumbs = false
             options.enableCaptureFailedRequests = false
+            // API calls are traced by SentryTransport with identifier-free routes; never auto-record URLs.
+            options.enableNetworkTracking = false
+            options.tracesSampleRate = 1.0
         }
+        SentrySDK.logger.info("TheaterLog launched")
         reportDemoError()
     }
 
@@ -100,6 +106,72 @@ struct TheaterLogApp: App {
                     .preferredColorScheme(theme.preferredColorScheme)
             }
         }
+    }
+}
+
+/// Sentry tracing, metrics, and logs for API calls. Spans and metrics use a route template such as
+/// "GET /groups/*/feed"; identifiers, query strings, and bodies are never recorded.
+struct SentryTransport: HTTPTransport {
+    private static let knownSegments: Set<String> = [
+        "api", "v1", "identity", "recover", "me", "groups", "join", "membership", "shares", "owner", "name", "invite",
+        "feed", "members", "wishlist", "viewings", "reaction", "comments", "movies", "stats", "search", "upcoming",
+        "details", "diary", "sync"
+    ]
+    private let inner: any HTTPTransport
+
+    init(inner: any HTTPTransport = SessionTransport()) { self.inner = inner }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard SentrySDK.isEnabled else { return try await inner.data(for: request) }
+        let route = (request.httpMethod ?? "GET") + " " + Self.route(request.url)
+        let span: any Span = SentrySDK.span?.startChild(operation: "http.client", description: route)
+            ?? SentrySDK.startTransaction(name: route, operation: "http.client", bindToScope: true)
+        var traced = request
+        traced.setValue(span.toTraceHeader().value(), forHTTPHeaderField: "sentry-trace")
+        let started = Date()
+        do {
+            let result = try await inner.data(for: traced)
+            Self.record(route, span, status: result.1.statusCode, milliseconds: Date().timeIntervalSince(started) * 1000)
+            return result
+        } catch {
+            Self.record(route, span, status: 0, milliseconds: Date().timeIntervalSince(started) * 1000)
+            throw error
+        }
+    }
+
+    static func route(_ url: URL?) -> String {
+        "/" + (url?.pathComponents ?? []).filter { $0 != "/" }
+            .map { knownSegments.contains($0) ? $0 : "*" }.joined(separator: "/")
+    }
+
+    private static func record(_ route: String, _ span: any Span, status: Int, milliseconds: Double) {
+        let outcome = (200..<400).contains(status) ? "ok" : (400..<500).contains(status) ? "rejected" : "error"
+        SentrySDK.metrics.count(key: "theaterlog.client.request", value: 1,
+                                attributes: ["route": route, "status": status, "outcome": outcome])
+        SentrySDK.metrics.distribution(key: "theaterlog.client.duration", value: milliseconds, unit: .millisecond,
+                                       attributes: ["route": route, "status": status, "outcome": outcome])
+        if status == 0 {
+            SentrySDK.logger.warn("API request could not reach the server",
+                                  attributes: ["route": route, "duration_ms": milliseconds])
+        } else if status >= 400 {
+            SentrySDK.logger.warn("API request was rejected",
+                                  attributes: ["route": route, "status": status, "duration_ms": milliseconds])
+        } else {
+            SentrySDK.logger.info("API request completed",
+                                  attributes: ["route": route, "status": status, "duration_ms": milliseconds])
+        }
+        let spanStatus: SentrySpanStatus = switch status {
+        case 0: .unavailable
+        case ..<400: .ok
+        case 401: .unauthenticated
+        case 403: .permissionDenied
+        case 404: .notFound
+        case 429: .resourceExhausted
+        case ..<500: .invalidArgument
+        default: .internalError
+        }
+        span.setData(value: status, key: "http.response.status_code")
+        span.finish(status: spanStatus)
     }
 }
 

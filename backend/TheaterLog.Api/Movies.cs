@@ -46,9 +46,14 @@ public sealed partial class TmdbMovies(HttpClient http, IStore store, Throttle t
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.themoviedb.org/3/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         HttpResponseMessage response;
+        var span = RequestTrace.Upstream(typeof(T).Name);
         try { response = await http.SendAsync(request); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
-        { throw new ApiException(503, "movies_unavailable", "Movie lookup is temporarily unavailable."); }
+        {
+            RequestTrace.Finish(span, 503);
+            throw new ApiException(503, "movies_unavailable", "Movie lookup is temporarily unavailable.");
+        }
+        RequestTrace.Finish(span, (int)response.StatusCode);
         using (response)
         {
             if (response.StatusCode == HttpStatusCode.NotFound) throw ApiException.Missing();

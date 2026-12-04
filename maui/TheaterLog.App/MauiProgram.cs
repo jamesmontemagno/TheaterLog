@@ -31,6 +31,11 @@ public static class MauiProgram
             {
                 options.Dsn = sentryDsn;
                 options.SendDefaultPii = false;
+                options.TracesSampleRate = 1.0;
+                options.EnableLogs = true;
+                // API calls are traced by SentryHttpTelemetry with identifier-free routes.
+                options.CaptureFailedRequests = false;
+                options.TracePropagationTargets.Clear();
             });
         }
 

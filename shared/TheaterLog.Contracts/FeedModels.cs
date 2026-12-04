@@ -7,6 +7,8 @@ public record FeedItem(string Id, string IdentityId, string DisplayName, Movie M
 {
     /// <summary>Circle members' emoji reactions to this log; distinct from the author's own <see cref="Reaction"/>.</summary>
     public IReadOnlyList<FeedReaction> Reactions { get; init; } = [];
+    /// <summary>Circle members' replies to this log, oldest first. The author may reply too.</summary>
+    public IReadOnlyList<FeedComment> Comments { get; init; } = [];
 }
 /// <summary>One member's emoji on a friend's log. <see cref="Kind"/> is a key from <see cref="ReactionKinds.All"/>.</summary>
 public record FeedReaction(string IdentityId, string DisplayName, string Kind);
@@ -16,5 +18,15 @@ public static class ReactionKinds
 {
     public const string Popcorn = "popcorn", Heart = "heart", Laugh = "laugh", Wow = "wow", Sad = "sad", Clap = "clap";
     public static readonly IReadOnlyList<string> All = [Popcorn, Heart, Laugh, Wow, Sad, Clap];
+}
+/// <summary>One member's reply on a shared log. <see cref="Id"/> is a client-generated lowercase UUID.</summary>
+public record FeedComment(string Id, string IdentityId, string DisplayName, string Text, DateTimeOffset CreatedAt);
+public record CommentInput([property: JsonRequired] string Text);
+public record CommentsResult(IReadOnlyList<FeedComment> Comments);
+public static class CommentLimits
+{
+    public const int MaxLength = 500;
+    /// <summary>Bounded so deleting or unsharing a log can drop its replies in the same storage transaction.</summary>
+    public const int MaxPerLog = 30;
 }
 public record Page<T>(IReadOnlyList<T> Items, string? NextCursor);

@@ -9,6 +9,7 @@ public sealed class CirclePage : DestinationPage
 {
     private readonly RefreshView refresh = new();
     private readonly CollectionView feed;
+    private readonly ReplyDrafts drafts = new();
     private readonly Label groupName = Ui.Text(null, TextRole.HeadlineLarge);
     private readonly Label members = Ui.Secondary(null, TextRole.BodyMedium);
     private readonly Label feedError = Ui.Text(null, TextRole.BodySmall, Palette.Error);
@@ -41,7 +42,9 @@ public sealed class CirclePage : DestinationPage
             ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 },
             ItemTemplate = new DataTemplate(() =>
             {
-                var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)))
+                var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)),
+                    reply: (item, text, id) => Run(() => Session.CommentAsync(item, text, id)),
+                    deleteReply: (item, comment) => Run(() => Session.DeleteCommentAsync(item, comment)), drafts: drafts)
                     { Margin = new Thickness(Theme.PagePadding, 0) };
                 card.Clicked += async (_, _) => { if (card.Item is { } item) await Nav.OpenMovie(item.Movie); };
                 return card;

@@ -30,6 +30,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private string? statsScope;
     private string? statsContent;
     private MovieStats? stats;
+    private readonly ReplyDrafts drafts = new();
     private string? statsMessage;
     private CircleInputs? renderedCircle;
     private readonly VerticalStackLayout extendedRows = new() { Spacing = 12, Padding = new Thickness(16, 0, 16, 16), IsVisible = false };
@@ -431,7 +432,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         circle.Add(Members("Not seen yet", Icons.VisibilityOff, stats.NotSeen));
         foreach (var review in stats.Reviews)
         {
-            var card = new FeedCard(expandable: true, () => State.IdentityId, ReactToReview);
+            var card = new FeedCard(expandable: true, () => State.IdentityId, ReactToReview, ReplyToReview, DeleteReviewReply, drafts);
             card.Show(review);
             circle.Add(card);
         }
@@ -456,6 +457,38 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
 
     private static MovieStats WithReactions(MovieStats value, string reviewId, IReadOnlyList<FeedReaction> reactions) =>
         value with { Reviews = value.Reviews.Select(r => r.Id == reviewId ? r with { Reactions = reactions } : r).ToList() };
+
+    /// <summary>Replies on circle reviews appear in place, then settle to the server's thread or are withdrawn on failure.</summary>
+    private Task<bool> ReplyToReview(FeedItem review, string text, string commentId)
+    {
+        var me = State.IdentityId ?? "";
+        var name = State.Group?.Members.FirstOrDefault(m => m.IdentityId == me)?.DisplayName ?? "You";
+        var pending = new FeedComment(commentId, me, name, text, DateTimeOffset.UtcNow);
+        return UpdateReplies(review, CommentPresentation.Insert(review.Comments, pending), () => Session.CommentAsync(review, text, commentId));
+    }
+
+    private Task<bool> DeleteReviewReply(FeedItem review, FeedComment comment) =>
+        UpdateReplies(review, CommentPresentation.Remove(review.Comments, comment.Id), () => Session.DeleteCommentAsync(review, comment));
+
+    private async Task<bool> UpdateReplies(FeedItem review, IReadOnlyList<FeedComment> shown, Func<Task<IReadOnlyList<FeedComment>>> send)
+    {
+        if (stats is null || State.IdentityId is null) return false;
+        var original = stats;
+        var optimistic = WithComments(original, review.Id, shown);
+        stats = optimistic;
+        RenderCircle(State);
+        IReadOnlyList<FeedComment>? settled = null;
+        var stored = await Run(async () => settled = await send());
+        if (ReferenceEquals(stats, optimistic))
+        {
+            stats = settled is null ? original : WithComments(optimistic, review.Id, settled);
+            RenderCircle(State);
+        }
+        return stored;
+    }
+
+    private static MovieStats WithComments(MovieStats value, string reviewId, IReadOnlyList<FeedComment> comments) =>
+        value with { Reviews = value.Reviews.Select(r => r.Id == reviewId ? r with { Comments = comments } : r).ToList() };
 
     /// <summary>What the circle section shows; stats compare by reference because each refresh only swaps them on change.</summary>
     private sealed record CircleInputs(MovieStats? Stats, string? Message, string Group, string? Name, string? IdentityId, bool LoadingOnline)

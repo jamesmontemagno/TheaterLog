@@ -26,7 +26,7 @@ People discover films, log a cinema or at-home visit, and optionally share it wi
 
 - Native iOS app built with SwiftUI and SwiftData; a .NET Azure Functions API supports shared groups and sync.
 - Supports repeat visits, optional half-star ratings and reviews, reactions, dates, venues, offline logging, and diary export.
-- No streaming integration, public profiles, followers, ads, GPS tracking, comments, or recommendations.
+- No streaming integration, public profiles, followers, ads, GPS tracking, or recommendations. Replies to shared visits stay inside the private circle.
 - Movie metadata and artwork use TMDB and require current attribution and licensing review before distribution.
 - Group sharing is limited to the current private group; the personal diary remains usable independently.
 

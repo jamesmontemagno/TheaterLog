@@ -248,6 +248,19 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
             Feed[index] = Feed[index] with { Reactions = reactions };
             return TestData.Json(new ReactionsResult(reactions), ClientJson.Default.ReactionsResult);
         }
+        if ((method == HttpMethod.Put || method == HttpMethod.Delete) &&
+            route is ["groups", _, "viewings", var commentOwner, var commentLog, "comments", var commentId])
+        {
+            var index = Feed.FindIndex(f => f.Id == commentLog && f.IdentityId == commentOwner);
+            if (index < 0) return TestData.Error(HttpStatusCode.NotFound, "not_found");
+            var comments = Feed[index].Comments.ToList();
+            if (method == HttpMethod.Delete) comments.RemoveAll(c => c.Id == commentId);
+            else if (comments.All(c => c.Id != commentId))
+                comments.Add(new FeedComment(commentId, Identity.IdentityId, "Me",
+                    JsonSerializer.Deserialize(request.Body, ClientJson.Default.CommentInput)!.Text.Trim(), clock.GetUtcNow()));
+            Feed[index] = Feed[index] with { Comments = comments };
+            return TestData.Json(new CommentsResult(comments), ClientJson.Default.CommentsResult);
+        }
         return TestData.Error(HttpStatusCode.NotFound, "not_found");
     }
 

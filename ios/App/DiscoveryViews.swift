@@ -606,6 +606,9 @@ struct MovieDetailView: View {
                                     CircleFeedCard(item: review, onReactionsChange: { reactions in
                                         guard let index = self.stats?.reviews.firstIndex(where: { $0.id == review.id }) else { return }
                                         self.stats?.reviews[index].reactions = reactions
+                                    }, onCommentsChange: { comments in
+                                        guard let index = self.stats?.reviews.firstIndex(where: { $0.id == review.id }) else { return }
+                                        self.stats?.reviews[index].comments = comments
                                     }) {
                                         FeedCard(item: review, allowsReviewExpansion: true, framed: false)
                                     }

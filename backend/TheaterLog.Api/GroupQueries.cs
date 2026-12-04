@@ -67,7 +67,10 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         }
         return new(viewing.Id, member.IdentityId, member.DisplayName, movie, viewing.SeenDate,
             viewing.RatingHalfStars, viewing.Reaction, viewing.Review, viewing.Location, viewing.UpdatedAt)
-        { Reactions = await ReadReactions(member.IdentityId, viewing, roster) };
+        {
+            Reactions = await ReadReactions(member.IdentityId, viewing, roster),
+            Comments = await ReadComments(member.IdentityId, viewing, roster)
+        };
     }
 
     public async Task<ReactionsResult> React(string identityId, string groupId, string ownerId, string viewingId, string? kind)
@@ -118,4 +121,133 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         }
         return reactions.OrderBy(r => r.At).ThenBy(r => r.Reaction.IdentityId, StringComparer.Ordinal).Select(r => r.Reaction).ToArray();
     }
+
+    /// <summary>Adds a reply to a shared log. Any current member, including the log's author, may reply; retries replay.</summary>
+    public async Task<CommentsResult> Comment(string identityId, string groupId, string ownerId, string viewingId, string commentId, string? text)
+    {
+        Security.Uuid(ownerId);
+        Security.Uuid(viewingId);
+        Security.Uuid(commentId);
+        var body = Security.Text(text, CommentLimits.MaxLength, required: true);
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            var group = await directory.AuthorizeGroup(identityId, groupId);
+            var me = group.Members.Single(m => m.IdentityId == identityId);
+            var (row, viewing) = await SharedLog(group, groupId, ownerId, viewingId);
+            var key = DiaryService.CommentPrefix(viewingId) + commentId;
+            var rows = await store.Query(ownerId, DiaryService.CommentPrefix(viewingId), DiaryService.CommentPrefix(viewingId) + "~", 100);
+            var existing = rows.FirstOrDefault(r => r.Key == key)?.As<LogComment>();
+            if (existing is not null)
+            {
+                if (existing.AuthorIdentityId != identityId || existing.Text != body)
+                    throw ApiException.Conflict("commentId has already been used for a different reply.");
+            }
+            else
+            {
+                // Replies from departed members or an earlier share are never shown again, so prune them here; this
+                // keeps every log at most MaxPerLog rows, which unshare and delete can drop in one transaction.
+                var stale = rows.Where(r => !Visible(r.As<LogComment>(), viewing, group.Members)).ToArray();
+                if (rows.Count - stale.Length >= CommentLimits.MaxPerLog)
+                    throw new ApiException(409, "comment_limit", $"A visit can have at most {CommentLimits.MaxPerLog} replies.");
+                // The unchanged viewing rewrite ties the reply to this shared version (see React) and serializes
+                // concurrent replies, so the cap above holds.
+                var writes = new List<Write>
+                {
+                    new(row.Key, row.Value, row.ETag),
+                    Write.Put(key, new LogComment(commentId, identityId, me.MembershipId, groupId, viewing.MembershipId!, body, clock.GetUtcNow()))
+                };
+                writes.AddRange(stale.Select(Write.Delete));
+                try { await store.Commit(ownerId, writes); }
+                catch (ApiException e) when (e.Status == 409) { continue; }
+            }
+            var fresh = await directory.AuthorizeGroup(identityId, groupId);
+            return new(await ReadComments(ownerId, viewing, fresh.Members));
+        }
+        throw ApiException.Conflict();
+    }
+
+    /// <summary>Removes a reply. Its author or the log's author may delete it; deleting a missing reply succeeds.</summary>
+    public async Task<CommentsResult> DeleteComment(string identityId, string groupId, string ownerId, string viewingId, string commentId)
+    {
+        Security.Uuid(ownerId);
+        Security.Uuid(viewingId);
+        Security.Uuid(commentId);
+        var group = await directory.AuthorizeGroup(identityId, groupId);
+        var (_, viewing) = await SharedLog(group, groupId, ownerId, viewingId);
+        var row = await store.Get(ownerId, DiaryService.CommentPrefix(viewingId) + commentId);
+        if (row is not null)
+        {
+            if (row.As<LogComment>().AuthorIdentityId != identityId && ownerId != identityId) throw ApiException.Forbidden();
+            // Replies are immutable, so a conflict means a concurrent delete already removed it.
+            try { await store.Commit(ownerId, [Write.Delete(row)]); }
+            catch (ApiException e) when (e.Status == 409) { }
+        }
+        var fresh = await directory.AuthorizeGroup(identityId, groupId);
+        return new(await ReadComments(ownerId, viewing, fresh.Members));
+    }
+
+    private async Task<(Stored Row, Viewing Viewing)> SharedLog(GroupState group, string groupId, string ownerId, string viewingId)
+    {
+        var owner = group.Members.FirstOrDefault(m => m.IdentityId == ownerId) ?? throw ApiException.Missing();
+        var row = await store.Get(ownerId, "v_" + viewingId);
+        var viewing = row?.As<Viewing>();
+        if (row is null || viewing is null || viewing.Deleted || viewing.GroupId != groupId || viewing.MembershipId != owner.MembershipId)
+            throw ApiException.Missing();
+        return (row, viewing);
+    }
+
+    // Only replies from a live member incarnation, on the log's current share incarnation, are visible.
+    private static bool Visible(LogComment comment, Viewing viewing, IReadOnlyList<Membership> roster) =>
+        comment.GroupId == viewing.GroupId && comment.OwnerMembershipId == viewing.MembershipId &&
+        roster.Any(m => m.IdentityId == comment.AuthorIdentityId && m.MembershipId == comment.AuthorMembershipId);
+
+    private async Task<IReadOnlyList<FeedComment>> ReadComments(string ownerId, Viewing viewing, IReadOnlyList<Membership> roster)
+    {
+        var prefix = DiaryService.CommentPrefix(viewing.Id);
+        var rows = await store.Query(ownerId, prefix, prefix + "~", 100);
+        return rows.Select(r => r.As<LogComment>()).Where(c => Visible(c, viewing, roster))
+            .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id, StringComparer.Ordinal)
+            .Select(c => new FeedComment(c.Id, c.AuthorIdentityId, roster.First(m => m.IdentityId == c.AuthorIdentityId).DisplayName, c.Text, c.CreatedAt))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Queued with every membership retirement (leave, removal, unshare-all, group or identity deletion). Replies the
+    /// member wrote under that incarnation, and replies on the member's visits shared under it, can never show again,
+    /// so a background sweep erases their text. Members who left earlier already had their own visits swept.
+    /// </summary>
+    public static Write RetireComments(Membership member, IEnumerable<Membership> roster) =>
+        Write.Put($"cc_{member.IdentityId}_{member.MembershipId}", new CommentCleanup(member.IdentityId, member.MembershipId,
+            roster.Select(m => m.IdentityId).Where(id => id != member.IdentityId).Prepend(member.IdentityId).ToArray()));
+
+    public async Task CleanupComments()
+    {
+        foreach (var marker in await store.Query("directory", "cc_", "cc`", 20))
+        {
+            try
+            {
+                var next = await SweepComments(marker.As<CommentCleanup>(), 20);
+                await store.Commit("directory", [next is null ? Write.Delete(marker) : Write.Put(marker.Key, next, marker.ETag)]);
+            }
+            catch (ApiException e) when (e.Status == 409) { }
+        }
+    }
+
+    // Pages through each owner's c_ rows within a budget, saving progress on the marker so large partitions finish over runs.
+    private async Task<CommentCleanup?> SweepComments(CommentCleanup job, int pages)
+    {
+        for (; pages > 0 && job.Owners.Length > 0; pages--)
+        {
+            var owner = job.Owners[0];
+            var rows = await store.Query(owner, job.After ?? "c_", "c`", 100);
+            var retired = rows.Where(r => Retired(r.As<LogComment>(), owner, job)).Select(Write.Delete).ToList();
+            if (retired.Count > 0) await store.Commit(owner, retired);
+            job = rows.Count < 100 ? job with { Owners = job.Owners[1..], After = null } : job with { After = rows[^1].Key + "!" };
+        }
+        return job.Owners.Length == 0 ? null : job;
+    }
+
+    private static bool Retired(LogComment comment, string ownerId, CommentCleanup job) =>
+        (comment.AuthorIdentityId == job.IdentityId && comment.AuthorMembershipId == job.MembershipId) ||
+        (ownerId == job.IdentityId && comment.OwnerMembershipId == job.MembershipId);
 }

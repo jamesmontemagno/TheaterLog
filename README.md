@@ -12,13 +12,13 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
-- Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
+- Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity. React to friends' shared visits with an emoji, and reply inline to any shared visit; replies show under the visit in the Circle feed and on film details.
 - Sort the diary by date seen (newest or oldest first), your rating (highest or lowest first), or Favorites on iOS and Android. Date and Favorites sorts keep year sections; rating sorts rank all visits, with unrated visits last and newest-seen tie-breaks. Favorites puts visits for favorited movies first within each year. The choice is saved on this device for your identity; demo mode keeps it in memory only.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
 - Rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
 
-No streaming integration, public profiles, followers, ads, GPS tracking, comments, or recommendations.
+No streaming integration, public profiles, followers, ads, GPS tracking, or recommendations. Replies stay inside your private circle.
 
 Log's personal wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
 
@@ -280,6 +280,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | GET | `/groups/{id}/feed?cursor=...&limit=...` | Paginated current group activity |
 | GET | `/groups/{id}/movies/{movieId}/stats` | Ratings, reviews, seen/not-seen |
 | PUT / DELETE | `/groups/{id}/viewings/{ownerId}/{viewingId}/reaction` | Set (`{"kind":"popcorn"}`), swap, or clear your emoji reaction on a friend's shared visit; returns its `reactions` |
+| PUT / DELETE | `/groups/{id}/viewings/{ownerId}/{viewingId}/comments/{commentId}` | Reply (`{"text":"..."}`, 1-500 characters) to any shared visit in your circle, including your own, or delete a reply you wrote or one on your visit; returns its `comments` |
 
 Each visit has a client-generated ID. Writes carry a stable `mutationId`; edits/deletions also carry `expectedVersion`. Reusing a mutation identifier with different content is invalid. A version conflict must be resolved explicitly, not silently overwritten. Deleted entries cannot be resurrected; another visit needs a new ID.
 

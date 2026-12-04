@@ -22,6 +22,8 @@ internal sealed class SentryHttpTelemetry(HttpMessageHandler inner) : Delegating
         var route = request.Method.Method + " " + Route(request.RequestUri);
         var parent = SentrySdk.GetSpan();
         var transaction = parent is null ? SentrySdk.StartTransaction(route, "http.client") : null;
+        // Bind standalone requests so their logs and metrics share the transaction's trace.
+        if (transaction is not null) SentrySdk.ConfigureScope(scope => scope.Transaction = transaction);
         var span = parent?.StartChild("http.client", route) ?? transaction!;
         request.Headers.TryAddWithoutValidation("sentry-trace", span.GetTraceHeader().ToString());
         var started = Stopwatch.GetTimestamp();
@@ -36,6 +38,12 @@ internal sealed class SentryHttpTelemetry(HttpMessageHandler inner) : Delegating
             var status = error is OperationCanceledException ? 408 : 0;
             Record(route, span, status, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             throw;
+        }
+        finally
+        {
+            if (!span.IsFinished) span.Finish(SpanStatus.UnknownError);
+            if (transaction is not null)
+                SentrySdk.ConfigureScope(scope => { if (ReferenceEquals(scope.Transaction, transaction)) scope.Transaction = null; });
         }
     }
 

@@ -23,7 +23,15 @@ internal sealed class RequestTrace : IDisposable
     public static RequestTrace Start(HttpRequestData request, string operation)
     {
         var scope = SentrySdk.PushScope();
-        var context = SentrySdk.ContinueTrace(Header(request, "sentry-trace"), Header(request, "baggage"), operation, "http.server");
+        TransactionContext context;
+        try
+        {
+            context = SentrySdk.ContinueTrace(Header(request, "sentry-trace"), Header(request, "baggage"), operation, "http.server");
+        }
+        catch (FormatException)
+        {
+            context = SentrySdk.ContinueTrace((string?)null, null, operation, "http.server");
+        }
         var transaction = SentrySdk.StartTransaction(context);
         SentrySdk.ConfigureScope(current => current.Transaction = transaction);
         return new RequestTrace(scope, transaction, operation);

@@ -125,7 +125,7 @@ struct SentryTransport: HTTPTransport {
         guard SentrySDK.isEnabled else { return try await inner.data(for: request) }
         let route = (request.httpMethod ?? "GET") + " " + Self.route(request.url)
         let span: any Span = SentrySDK.span?.startChild(operation: "http.client", description: route)
-            ?? SentrySDK.startTransaction(name: route, operation: "http.client")
+            ?? SentrySDK.startTransaction(name: route, operation: "http.client", bindToScope: true)
         var traced = request
         traced.setValue(span.toTraceHeader().value(), forHTTPHeaderField: "sentry-trace")
         let started = Date()

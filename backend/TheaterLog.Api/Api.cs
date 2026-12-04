@@ -2,10 +2,11 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
+using Microsoft.Extensions.Logging;
 
 namespace TheaterLog;
 
-public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null)
+public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null, ILogger<HttpApi>? logger = null)
 {
     [Function("TheaterLog")]
     public async Task<HttpResponseData> Run(
@@ -37,6 +38,8 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
                 Azure.RequestFailedException => new ApiException(503, "storage_unavailable", "Storage is temporarily unavailable."),
                 _ => new ApiException(500, "internal_error", "The request could not be completed.")
             };
+            if (error.Status >= 500)
+                logger?.LogError(exception, "Request {Operation} failed with status {Status}", operation, error.Status);
             var response = request.CreateResponse((HttpStatusCode)error.Status);
             response.Headers.Add("Content-Type", "application/json; charset=utf-8");
             response.Headers.Add("Cache-Control", "no-store");

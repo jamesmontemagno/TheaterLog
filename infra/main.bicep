@@ -11,6 +11,13 @@ param location string = resourceGroup().location
 @description('TMDB API read access token. Never commit a parameter file containing this value.')
 param tmdbApiToken string
 
+@secure()
+@description('Sentry DSN for the backend error-monitoring project. Empty disables Sentry.')
+param sentryDsn string = ''
+
+@description('Release identifier included in Sentry error events.')
+param sentryRelease string = ''
+
 @description('Email for cost alerts. Empty disables the optional resource-group budget.')
 param budgetEmail string = ''
 
@@ -163,6 +170,18 @@ resource app 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'TMDB_API_TOKEN'
           value: tmdbApiToken
+        }
+        {
+          name: 'SENTRY_DSN'
+          value: sentryDsn
+        }
+        {
+          name: 'SENTRY_ENVIRONMENT'
+          value: 'production'
+        }
+        {
+          name: 'SENTRY_RELEASE'
+          value: sentryRelease
         }
         {
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'

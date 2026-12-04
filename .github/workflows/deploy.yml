@@ -49,8 +49,10 @@ jobs:
       - name: Verify runtime and provision infrastructure
         env:
           TMDB_API_TOKEN: ${{ secrets.TMDB_API_TOKEN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           test -n "$TMDB_API_TOKEN"
+          test -n "$SENTRY_DSN"
           az functionapp list-flexconsumption-runtimes \
             --location "$LOCATION" --runtime dotnet-isolated --output json > "$RUNNER_TEMP/runtimes.json"
           grep -Eq '"(10\.0|10)"' "$RUNNER_TEMP/runtimes.json" || { echo ".NET 10 is not listed for the selected region."; exit 1; }
@@ -59,6 +61,7 @@ jobs:
             --template-file "$GITHUB_WORKSPACE/infra/main.bicep" \
             --parameters appName="$APP_NAME" location="$LOCATION" \
               tmdbApiToken="$TMDB_API_TOKEN" budgetEmail="$BUDGET_EMAIL" budgetStartDate="$BUDGET_START" \
+              sentryDsn="$SENTRY_DSN" sentryRelease="$GITHUB_SHA" \
             --output none
       - name: Deploy compiled Functions package
         run: |

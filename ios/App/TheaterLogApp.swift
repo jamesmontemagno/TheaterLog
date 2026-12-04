@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import SentrySwift
 
 @main
 struct TheaterLogApp: App {
@@ -8,15 +9,22 @@ struct TheaterLogApp: App {
     private let startupError: String?
 
     init() {
+        #if DEBUG
+        let isolated = ProcessInfo.processInfo.arguments.contains("-ui-testing")
+        #else
+        let isolated = false
+        #endif
+        if !isolated && !AppConfiguration.demoMode &&
+            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            Self.configureSentry()
+        }
         do {
             #if DEBUG
-            let isolated = ProcessInfo.processInfo.arguments.contains("-ui-testing")
             if isolated && !ProcessInfo.processInfo.arguments.contains("-ui-testing-preserve-appearance") {
                 AppTheme.preferences.removeObject(forKey: AppTheme.preferenceKey)
             }
             let demo = isolated ? ProcessInfo.processInfo.arguments.contains("-ui-testing-demo") : AppConfiguration.demoMode
             #else
-            let isolated = false
             let demo = AppConfiguration.demoMode
             #endif
             if demo {
@@ -50,6 +58,16 @@ struct TheaterLogApp: App {
             startupError = error.localizedDescription
         }
     }
+
+    private static func configureSentry() {
+        guard let dsn = Bundle.main.object(forInfoDictionaryKey: "SENTRY_DSN") as? String,
+              !dsn.isEmpty, !dsn.contains("$(") else { return }
+        SentrySDK.start { options in
+            options.dsn = dsn
+            options.sendDefaultPii = false
+        }
+    }
+
     var body: some Scene {
         let theme = AppTheme(rawValue: themeName) ?? .automatic
         WindowGroup {

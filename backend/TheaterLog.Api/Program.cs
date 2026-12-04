@@ -2,10 +2,21 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.ApplicationInsights;
+using Sentry;
 using TheaterLog;
 
-var host = new HostBuilder()
-    .ConfigureFunctionsWorkerDefaults()
+var sentryDsn = Environment.GetEnvironmentVariable("SENTRY_DSN");
+var builder = new HostBuilder().ConfigureFunctionsWorkerDefaults();
+if (!string.IsNullOrWhiteSpace(sentryDsn))
+{
+    builder.UseSentry(options =>
+    {
+        options.Dsn = sentryDsn;
+        options.SendDefaultPii = false;
+    });
+}
+
+var host = builder
     .ConfigureLogging(logging => logging.AddFilter<ApplicationInsightsLoggerProvider>("", LogLevel.None))
     .ConfigureServices(services =>
     {

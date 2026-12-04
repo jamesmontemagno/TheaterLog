@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import Sentry
+import TheaterLogCore
 
 @main
 struct TheaterLogApp: App {

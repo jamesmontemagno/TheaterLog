@@ -1,6 +1,6 @@
 import SwiftUI
 import SwiftData
-import SentrySwift
+import Sentry
 
 @main
 struct TheaterLogApp: App {
@@ -65,6 +65,8 @@ struct TheaterLogApp: App {
         SentrySDK.start { options in
             options.dsn = dsn
             options.sendDefaultPii = false
+            options.enableNetworkBreadcrumbs = false
+            options.enableCaptureFailedRequests = false
         }
     }
 

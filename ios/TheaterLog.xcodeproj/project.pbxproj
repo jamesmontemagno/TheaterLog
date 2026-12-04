@@ -17,7 +17,7 @@
 		6809FDB3A23CC4D36783102D /* UITestFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332799673E0FA5A5A9928570 /* UITestFixture.swift */; };
 		74E728477CCFD006C3B54239 /* TheaterLogUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41259F1DB838B64545059C8 /* TheaterLogUITests.swift */; };
 		757506091310A5492492662B /* TheaterLogCore in Frameworks */ = {isa = PBXBuildFile; productRef = C48A316A91B67B72D4E5BD83 /* TheaterLogCore */; };
-		A11111111111111111111111 /* SentrySPM in Frameworks */ = {isa = PBXBuildFile; productRef = A44444444444444444444444 /* SentrySPM */; };
+		A11111111111111111111111 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = A44444444444444444444444 /* Sentry */; };
 		8CFA4CE1CFA810FDB57B2217 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */; };
 		8E1ABEEC65E0AE735F0AE4F6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B908B30D096F6CE7F88E6889 /* PrivacyInfo.xcprivacy */; };
 		8F383F5FFE5F77B402DB33C1 /* TheaterLogApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9D18D50EE6EC05560722F5 /* TheaterLogApp.swift */; };
@@ -90,7 +90,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				757506091310A5492492662B /* TheaterLogCore in Frameworks */,
-				A11111111111111111111111 /* SentrySPM in Frameworks */,
+				A11111111111111111111111 /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -223,7 +223,7 @@
 			name = TheaterLog;
 			packageProductDependencies = (
 				C48A316A91B67B72D4E5BD83 /* TheaterLogCore */,
-				A44444444444444444444444 /* SentrySPM */,
+				A44444444444444444444444 /* Sentry */,
 			);
 			productName = TheaterLog;
 			productReference = 592B8AE9D4568F9774385561 /* TheaterLog.app */;
@@ -650,10 +650,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		A44444444444444444444444 /* SentrySPM */ = {
+		A44444444444444444444444 /* Sentry */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A33333333333333333333333 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
-			productName = SentrySPM;
+			productName = Sentry;
 		};
 		AA0F31152BC1E65EF3F7DBF1 /* TheaterLogCore */ = {
 			isa = XCSwiftPackageProductDependency;

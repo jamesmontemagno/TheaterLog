@@ -14,4 +14,6 @@ The backend's Deploy Azure workflow reads `SENTRY_DSN` from the GitHub `producti
 
 For iOS, read the DSN from the `theaterlog-ios` project's Client Keys settings and pass it to the build with `SENTRY_DSN=<dsn>`; merely setting a shell variable does not override the empty Xcode build setting. For MAUI, use the `theaterlog-maui` DSN in the build environment. SDK initialization is skipped in iOS demo and isolated test runs.
 
+iOS uses the prebuilt `Sentry` product, which bundles the SDK's privacy manifest. Automatic network breadcrumbs and failed-request capture are disabled so API URLs and query values are not attached to error events.
+
 Live error delivery and native symbolication must still be verified on the running apps after deployment. Upload the matching iOS dSYMs and .NET PDBs to the corresponding Sentry projects when preparing release builds, using a build-only `SENTRY_AUTH_TOKEN` that is never committed or embedded in an app. No production test-error endpoint is included.

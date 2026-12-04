@@ -27,7 +27,7 @@ targets:
     dependencies:
       - package: TheaterLogCore
       - package: Sentry
-        product: SentrySPM
+        product: Sentry
     info:
       path: TheaterLog-Info.plist
       properties:

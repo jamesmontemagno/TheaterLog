@@ -90,12 +90,15 @@ public sealed partial class TmdbMovies
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         HttpResponseMessage response;
+        var span = RequestTrace.Upstream("details");
         try { response = await http.SendAsync(request, timeout.Token); }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
         {
+            RequestTrace.Finish(span, 503);
             events?.Request("movies.details.upstream", 503);
             throw UnavailableDetails("Movie details are temporarily unavailable.");
         }
+        RequestTrace.Finish(span, (int)response.StatusCode);
         using (response)
         {
             events?.Request("movies.details.upstream", (int)response.StatusCode);

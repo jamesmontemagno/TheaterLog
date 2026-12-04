@@ -92,7 +92,7 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
     }
 
     private static HttpClient CreateHttpClient() =>
-        new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+        new(new SentryHttpTelemetry(new HttpClientHandler { AllowAutoRedirect = false })) { Timeout = TimeSpan.FromSeconds(30) };
 
     private static bool IsOnline(NetworkAccess access) => access is NetworkAccess.Internet or NetworkAccess.ConstrainedInternet;
 

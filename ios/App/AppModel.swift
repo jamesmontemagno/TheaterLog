@@ -71,7 +71,8 @@ import TheaterLogCore
     init(store: LocalStore, isolated: Bool = false, apiClient: APIClient? = nil) {
         self.store = store; self.isolated = isolated
         let configured = isolated ? nil : Bundle.main.object(forInfoDictionaryKey: "THEATERLOG_API_URL") as? String
-        api = apiClient ?? APIClient(baseURL: URL(string: configured ?? "") ?? URL(string: "https://localhost.invalid/api/v1")!)
+        api = apiClient ?? APIClient(baseURL: URL(string: configured ?? "") ?? URL(string: "https://localhost.invalid/api/v1")!,
+                                     transport: SentryTransport())
     }
 
     static func demo() throws -> AppModel {

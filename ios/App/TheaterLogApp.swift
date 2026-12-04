@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
-import Sentry
+// SentrySDK.metrics is a mutable static that predates strict concurrency checking.
+@preconcurrency import Sentry
 import TheaterLogCore
 
 @main

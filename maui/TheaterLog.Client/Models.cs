@@ -193,6 +193,8 @@ public sealed record SessionState
 [JsonSerializable(typeof(EmptyRequest))]
 [JsonSerializable(typeof(ReactionInput))]
 [JsonSerializable(typeof(ReactionsResult))]
+[JsonSerializable(typeof(CommentInput))]
+[JsonSerializable(typeof(CommentsResult))]
 [JsonSerializable(typeof(EditorDraft))]
 [JsonSerializable(typeof(DiaryExport))]
 [JsonSerializable(typeof(WishlistState))]

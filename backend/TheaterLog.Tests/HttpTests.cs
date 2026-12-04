@@ -137,6 +137,38 @@ public sealed class HttpTests
         Assert.Equal("groups.unreact", SafeTelemetryProcessor.Operation("DELETE", path.Split('/')));
     }
 
+    [Fact]
+    public async Task CommentRoutesUseCamelCaseContract()
+    {
+        var f = new Fixture();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
+        var owner = await f.Directory.CreateIdentity();
+        var friend = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        await f.Directory.JoinGroup(friend.IdentityId, group.JoinCode!, "Friend");
+        var log = await f.Diary.Put(owner.IdentityId, Security.Id(), f.Input(group));
+        var commentId = Security.Id();
+        var path = $"groups/{group.Id}/viewings/{owner.IdentityId}/{log.Id}/comments/{commentId}";
+        var put = new Request("PUT", "{\"text\":\"Same row next time?\"}");
+        put.Headers.Add("Authorization", "Bearer " + friend.Credential);
+        var created = await api.Run(put, path);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        Assert.Contains($"{{\"comments\":[{{\"id\":\"{commentId}\",\"identityId\":\"{friend.IdentityId}\",\"displayName\":\"Friend\",\"text\":\"Same row next time?\",\"createdAt\":", Read(created));
+        var feed = new Request("GET");
+        feed.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        Assert.Contains("\"comments\":[{\"id\"", Read(await api.Run(feed, $"groups/{group.Id}/feed")));
+        var missing = new Request("PUT", "{}");
+        missing.Headers.Add("Authorization", "Bearer " + friend.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(missing, path)).StatusCode);
+        var delete = new Request("DELETE");
+        delete.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        var removed = await api.Run(delete, path);
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Equal("{\"comments\":[]}", Read(removed));
+        Assert.Equal("groups.comment", SafeTelemetryProcessor.Operation("PUT", path.Split('/')));
+        Assert.Equal("groups.uncomment", SafeTelemetryProcessor.Operation("DELETE", path.Split('/')));
+    }
+
     private static string Read(HttpResponseData response)
     {
         response.Body.Position = 0;

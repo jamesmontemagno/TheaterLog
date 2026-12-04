@@ -82,6 +82,19 @@ public static class DemoCatalog
             ["demo-alex-arrival-rewatch"] = [new("demo-sam", "Sam", ReactionKinds.Clap), new("demo-priya", "Priya", ReactionKinds.Clap)]
         };
 
+    /// <summary>Circle replies seeded on sample visits, keyed by visit ID, oldest first.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<FeedComment>> SampleComments(DateTimeOffset now) =>
+        new Dictionary<string, IReadOnlyList<FeedComment>>
+        {
+            ["demo-sam-arrival"] =
+            [
+                new("demo-comment-priya-arrival", "demo-priya", "Priya", "That ending got me too. Rewatch together soon?", now.AddHours(-20)),
+                new("demo-comment-jordan-arrival", "demo-jordan", "Jordan", "I'm in! Bringing tissues this time.", now.AddHours(-18))
+            ],
+            ["demo-alex-arrival-rewatch"] =
+                [new("demo-comment-sam-rewatch", "demo-sam", "Sam", "Told you it gets better the second time!", now.AddDays(-1).AddHours(-6))]
+        };
+
     public static MoviePage Search(string query, int page = 1)
     {
         var trimmed = query.Trim();

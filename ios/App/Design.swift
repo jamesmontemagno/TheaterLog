@@ -387,20 +387,177 @@ struct FeedCard: View {
     }
 }
 
-/// A shared visit with the circle's emoji reactions beneath it. Reactions stay outside any navigation link.
+/// A shared visit with the circle's emoji reactions on the left, a Reply button on the right, and the reply thread
+/// beneath. Reactions and replies stay outside any navigation link.
 struct CircleFeedCard<Header: View>: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
     let item: FeedItem
     var onReactionsChange: (([FeedReaction]) -> Void)? = nil
+    /// Set on the movie page, whose reviews live outside the cached feed; it also shows every reply.
+    var onCommentsChange: (([FeedComment]) -> Void)? = nil
     @ViewBuilder var header: () -> Header
+    @State private var draft = ReplyDraft()
+    @State private var isComposing = false
+    @State private var isReplying = false
+
     var body: some View {
+        let me = model.identityId
+        let canReply = me != nil && model.group != nil && model.isAuthenticated
+        let hasReactions = !FeedReactions.groups(item.reactions, me: me).isEmpty
         VStack(alignment: .leading, spacing: 0) {
             header()
-            ReactionBar(item: item, onChange: onReactionsChange)
+            if canReply || hasReactions || !item.comments.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ReactionBar(item: item, onChange: onReactionsChange)
+                        Spacer(minLength: 0)
+                        if canReply { replyButton(mine: item.identityId == me) }
+                    }
+                    ReplyThread(item: item, showsAll: onCommentsChange != nil, onChange: onCommentsChange)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 14)
+            }
         }
         .background(theme.surface, in: .rect(cornerRadius: theme.radius(22)))
         .overlay {
             if theme.isRetro { Rectangle().strokeBorder(theme.border, lineWidth: 2) }
+        }
+        .alert(replyTitle(mine: item.identityId == me), isPresented: $isComposing) {
+            TextField("Write a reply", text: $draft.text)
+                .accessibilityIdentifier("reply-text-\(item.id)")
+            Button("Reply") { sendReply() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(item.movie.title)
+        }
+    }
+
+    private func replyTitle(mine: Bool) -> String {
+        mine ? "Reply to your visit" : "Reply to \(item.displayName)"
+    }
+
+    private func replyButton(mine: Bool) -> some View {
+        Button { isComposing = true } label: {
+            Label("Reply", systemImage: "arrowshape.turn.up.left")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(theme.surface, in: .rect(cornerRadius: theme.radius(1_000)))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.accent)
+        .disabled(isReplying)
+        .accessibilityLabel(mine ? replyTitle(mine: true) : "\(replyTitle(mine: false))'s visit")
+        .accessibilityIdentifier("reply-\(item.id)")
+    }
+
+    private func sendReply() {
+        guard !isReplying else { return }
+        guard let body = FeedComments.normalize(draft.text) else {
+            if !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                model.errorMessage = "Replies can contain up to \(FeedComments.maxLength) characters."
+            }
+            return
+        }
+        let commentId = draft.commentId(for: body)
+        isReplying = true
+        let original = item.comments
+        if let me = model.identityId {
+            let name = model.group?.members.first { $0.identityId == me }?.displayName ?? "You"
+            onCommentsChange?(FeedComments.inserting(
+                FeedComment(id: commentId, identityId: me, displayName: name, text: body, createdAt: .now), into: original))
+        }
+        Task {
+            let result = await model.comment(on: item, text: body, commentId: commentId)
+            if result != nil { draft.sent(commentId) }
+            onCommentsChange?(result ?? original)
+            isReplying = false
+        }
+    }
+}
+
+/// Replies on a shared visit, oldest first, beside a thin rule. Lists show the newest few with a toggle for the rest;
+/// the movie page shows every reply. You can delete your own replies and any reply on your own visit.
+struct ReplyThread: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
+    let item: FeedItem
+    var showsAll = false
+    var onChange: (([FeedComment]) -> Void)? = nil
+    @State private var isExpanded = false
+    @State private var pendingDelete: FeedComment?
+    @State private var isDeleting = false
+
+    var body: some View {
+        let me = model.identityId
+        let comments = item.comments
+        if !comments.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                if !showsAll && comments.count > FeedComments.collapsed {
+                    let toggleTitle: String = isExpanded ? "Show fewer replies" : "View all \(comments.count) replies"
+                    Button(toggleTitle) { isExpanded.toggle() }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accent)
+                        .accessibilityIdentifier("toggle-replies-\(item.id)")
+                }
+                ForEach(FeedComments.visible(comments, expanded: showsAll || isExpanded)) { comment in
+                    row(comment, me: me)
+                }
+            }
+            .padding(.leading, 14)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: theme.radius(1)).fill(theme.outline).frame(width: 2).accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Replies")
+            .confirmationDialog("Delete reply?", isPresented: Binding(
+                get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+            ), titleVisibility: .visible, presenting: pendingDelete) { comment in
+                Button("Delete", role: .destructive) { delete(comment) }
+            } message: { _ in
+                Text("It will be removed for everyone in your circle.")
+            }
+        }
+    }
+
+    private func row(_ comment: FeedComment, me: String?) -> some View {
+        let author = FeedComments.author(comment, me: me)
+        let label: String = comment.identityId == me ? "Your reply: \(comment.text)" : "\(author) replied: \(comment.text)"
+        let deleteLabel: String = comment.identityId == me ? "Delete your reply" : "Delete \(comment.displayName)'s reply"
+        return HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(author).font(theme.labelFont(.caption).weight(.bold)).foregroundStyle(theme.accent)
+                    Text(FeedComments.age(comment.createdAt, now: .now)).font(.caption).foregroundStyle(.secondary)
+                }
+                Text(comment.text).font(theme.bodyFont(.subheadline)).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            Spacer(minLength: 0)
+            if FeedComments.canDelete(comment, on: item, me: me) && model.isAuthenticated {
+                Button { pendingDelete = comment } label: {
+                    Image(systemName: "trash").font(.caption).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .padding(.vertical, -10).padding(.trailing, -12)
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .disabled(isDeleting)
+                .accessibilityLabel(deleteLabel)
+                .accessibilityIdentifier("delete-reply-\(comment.id)")
+            }
+        }
+    }
+
+    private func delete(_ comment: FeedComment) {
+        guard !isDeleting else { return }
+        isDeleting = true
+        let original = item.comments
+        onChange?(FeedComments.removing(comment.id, from: original))
+        Task {
+            let result = await model.deleteComment(comment, on: item)
+            onChange?(result ?? original)
+            isDeleting = false
         }
     }
 }
@@ -433,7 +590,6 @@ struct ReactionBar: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 16).padding(.bottom, 14)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Reactions")
         }

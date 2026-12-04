@@ -113,7 +113,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 - Use the native segmented picker for the cinema / at-home choice. Do not replace it with a custom chip row.
 
 ### Cards / Containers
-- **Feed card:** A 94 x 141pt poster crop beside member, title, reaction, rating, date, and optional location. Use a 16pt content inset, 16pt column gap, and 22pt outer corners.
+- **Feed card:** A 94 x 141pt poster crop beside member, title, reaction, rating, date, and optional location. Use a 16pt content inset, 16pt column gap, and 22pt outer corners. In the circle feed, the footer keeps emoji reactions on the left and a quiet accent **Reply** control on the right; replies follow beneath, indented beside a thin outline rule, oldest first. Lists show the newest three with a "View all N replies" toggle; the movie page shows every reply.
 - **Poster card:** Lead with a 2:3 image crop, a subtle outline, then a semibold title and secondary year. The image corners are 16pt; keep titles to two lines.
 - **Diary row:** Use a 66 x 99pt poster beside title, reaction/rating, date, and privacy or sync cues. Keep this row in the native list rather than wrapping it in another card.
 

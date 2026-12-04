@@ -22,6 +22,7 @@ public sealed class DemoBackend : HttpMessageHandler
     private readonly Dictionary<string, Viewing> mutations = new(StringComparer.Ordinal);
     private readonly List<Viewing> events = [];
     private readonly Dictionary<string, List<FeedReaction>> reactions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<FeedComment>> comments = new(StringComparer.Ordinal);
     private IReadOnlyList<FeedItem> friends = [];
     private readonly Dictionary<int, WishlistState> wishlist = [];
     private readonly Dictionary<string, WishlistState> wishlistMutations = [];
@@ -53,6 +54,8 @@ public sealed class DemoBackend : HttpMessageHandler
             friends = DemoCatalog.FriendFeed(now);
             reactions.Clear();
             foreach (var (itemId, list) in DemoCatalog.SampleReactions) reactions[itemId] = [.. list];
+            comments.Clear();
+            foreach (var (itemId, list) in DemoCatalog.SampleComments(now)) comments[itemId] = [.. list];
         }
     }
 
@@ -170,6 +173,13 @@ public sealed class DemoBackend : HttpMessageHandler
             var kind = method == HttpMethod.Put ? JsonSerializer.Deserialize(body, ClientJson.Default.ReactionInput)!.Kind : null;
             return Ok(React(owner, logId, kind), ClientJson.Default.ReactionsResult);
         }
+        if (path is ["groups", var commentGroup, "viewings", var logOwner, var repliedLog, "comments", var commentId] &&
+            (method == HttpMethod.Put || method == HttpMethod.Delete))
+        {
+            RequireGroup(commentGroup);
+            var text = method == HttpMethod.Put ? JsonSerializer.Deserialize(body, ClientJson.Default.CommentInput)!.Text : null;
+            return Ok(Comment(logOwner, repliedLog, commentId, text), ClientJson.Default.CommentsResult);
+        }
         if (path is ["identity", ..] or ["me"] or ["groups", ..])
             throw new DemoError(HttpStatusCode.Forbidden, "demo_mode", AdministrationMessage);
         throw new DemoError(HttpStatusCode.NotFound, "not_found", "The requested resource was not found.");
@@ -220,6 +230,10 @@ public sealed class DemoBackend : HttpMessageHandler
 
     private Viewing Commit(Viewing viewing, string mutationId)
     {
+        // Like the server, replies belong to one share: unsharing or deleting a visit drops them.
+        if (viewings.TryGetValue(viewing.Id, out var old) && old.GroupId is not null &&
+            (viewing.Deleted || viewing.GroupId != old.GroupId || viewing.MembershipId != old.MembershipId))
+            comments.Remove(viewing.Id);
         viewings[viewing.Id] = viewing;
         mutations[mutationId] = viewing;
         events.Add(viewing);
@@ -240,6 +254,34 @@ public sealed class DemoBackend : HttpMessageHandler
         return new ReactionsResult([.. list]);
     }
 
+    /// <summary>Adds the demo identity's reply (<paramref name="text"/>) or deletes a reply (null).</summary>
+    private CommentsResult Comment(string owner, string logId, string commentId, string? text)
+    {
+        if (!AllFeed().Any(f => f.Id == logId && f.IdentityId == owner))
+            throw new DemoError(HttpStatusCode.NotFound, "not_found", "Resource not found.");
+        var list = comments.TryGetValue(logId, out var existing) ? existing : comments[logId] = [];
+        var current = list.FirstOrDefault(c => c.Id == commentId);
+        if (text is null)
+        {
+            if (current is not null && current.IdentityId != DemoCatalog.IdentityId && owner != DemoCatalog.IdentityId)
+                throw new DemoError(HttpStatusCode.Forbidden, "forbidden", "This operation is not permitted.");
+            list.RemoveAll(c => c.Id == commentId);
+            return new CommentsResult([.. list]);
+        }
+        var body = CommentPresentation.Normalize(text)
+            ?? throw new DemoError(HttpStatusCode.BadRequest, "invalid_request", $"Text must contain 1 to {CommentLimits.MaxLength} characters.");
+        if (current is not null)
+        {
+            if (current.IdentityId != DemoCatalog.IdentityId || current.Text != body)
+                throw new DemoError(HttpStatusCode.Conflict, "conflict", "commentId has already been used for a different reply.");
+            return new CommentsResult([.. list]);
+        }
+        if (list.Count >= CommentLimits.MaxPerLog)
+            throw new DemoError(HttpStatusCode.Conflict, "comment_limit", $"A visit can have at most {CommentLimits.MaxPerLog} replies.");
+        list.Add(new FeedComment(commentId, DemoCatalog.IdentityId, "Alex", body, clock.GetUtcNow()));
+        return new CommentsResult([.. list]);
+    }
+
     private Page<FeedItem> Feed(Dictionary<string, string> query)
     {
         var offset = query.TryGetValue("cursor", out var cursor) && int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
@@ -256,6 +298,7 @@ public sealed class DemoBackend : HttpMessageHandler
         .Select(v => DemoCatalog.FeedItem(v, DemoCatalog.Movies.FirstOrDefault(m => m.Id == v.MovieId) ?? MoviePresentation.Placeholder(v.MovieId)))
         .Concat(friends)
         .Select(f => reactions.TryGetValue(f.Id, out var list) ? f with { Reactions = [.. list] } : f)
+        .Select(f => comments.TryGetValue(f.Id, out var list) ? f with { Comments = [.. list] } : f)
         .OrderByDescending(f => f.UpdatedAt).ThenBy(f => f.Id, StringComparer.Ordinal)
         .ToList();
 

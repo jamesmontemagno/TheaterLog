@@ -116,6 +116,13 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             var kind = method == "PUT" ? (await Body<ReactionInput>(request)).Kind : null;
             return await groups.React(user.Id, reactGroup, owner, logId, kind);
         }
+        if (path is ["groups", var commentGroup, "viewings", var logOwner, var repliedLog, "comments", var commentId] && method is "PUT" or "DELETE")
+        {
+            await throttle.Check("comments", user.Id, 30);
+            return method == "PUT"
+                ? await groups.Comment(user.Id, commentGroup, logOwner, repliedLog, commentId, (await Body<CommentInput>(request)).Text)
+                : await groups.DeleteComment(user.Id, commentGroup, logOwner, repliedLog, commentId);
+        }
         if (method == "GET" && path is ["groups", var statsGroup, "movies", var movie, "stats"])
         {
             await throttle.Check("movies", user.Id, 60);

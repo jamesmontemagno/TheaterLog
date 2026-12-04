@@ -115,7 +115,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         var retired = group.Members.Single(m => m.IdentityId == target);
         group.Members.RemoveAll(m => m.IdentityId == target);
         await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag),
-            WishlistService.Retire(retired, groupId),
+            WishlistService.Retire(retired, groupId), GroupQueries.RetireComments(retired, group.Members),
             Write.Put(identity.Key, identity.As<IdentityState>() with { GroupId = null }, identity.ETag)]);
     }
 
@@ -165,7 +165,8 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         var index = group.Members.FindIndex(m => m.IdentityId == id);
         var retired = group.Members[index];
         group.Members[index] = group.Members[index] with { MembershipId = Security.Id() };
-        await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag), WishlistService.Retire(retired, groupId)]);
+        await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag), WishlistService.Retire(retired, groupId),
+            GroupQueries.RetireComments(retired, group.Members)]);
     }
 
     public async Task DeleteGroup(string id, string groupId)
@@ -182,6 +183,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         foreach (var member in group.Members)
         {
             writes.Add(WishlistService.Retire(member, groupId));
+            writes.Add(GroupQueries.RetireComments(member, group.Members));
             var identity = await IdentityRow(member.IdentityId);
             writes.Add(Write.Put(identity.Key, identity.As<IdentityState>() with { GroupId = null }, identity.ETag));
         }
@@ -198,7 +200,9 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
             var row = await GroupRow(id, groupId);
             var group = row.As<GroupState>();
             if (group.OwnerId == id) throw ApiException.Conflict("Transfer ownership or delete the group first.");
-            writes.Add(WishlistService.Retire(group.Members.Single(m => m.IdentityId == id), groupId));
+            var retired = group.Members.Single(m => m.IdentityId == id);
+            writes.Add(WishlistService.Retire(retired, groupId));
+            writes.Add(GroupQueries.RetireComments(retired, group.Members));
             group.Members.RemoveAll(m => m.IdentityId == id);
             writes.Add(Write.Put(row.Key, group, row.ETag));
         }

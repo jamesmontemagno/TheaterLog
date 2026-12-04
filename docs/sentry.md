@@ -16,4 +16,6 @@ For iOS, read the DSN from the `theaterlog-ios` project's Client Keys settings a
 
 iOS uses the prebuilt `Sentry` product, which bundles the SDK's privacy manifest. Automatic network breadcrumbs and failed-request capture are disabled so API URLs and query values are not attached to error events.
 
+Commit `ios/TheaterLog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` when changing Swift package dependencies. Xcode Cloud requires this lockfile, and GitHub's iOS build, archive, and test commands use `-onlyUsePackageVersionsFromResolvedFile` to enforce the same pinned resolution.
+
 Live error delivery and native symbolication must still be verified on the running apps after deployment. Upload the matching iOS dSYMs and .NET PDBs to the corresponding Sentry projects when preparing release builds, using a build-only `SENTRY_AUTH_TOKEN` that is never committed or embedded in an app. No production test-error endpoint is included.

@@ -118,6 +118,8 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEY_PASSWORD }}
           # Read by TheaterLog.App.csproj as TheaterLogSentryDsn; the app skips Sentry when it is empty.
           SENTRY_DSN: ${{ secrets.SENTRY_MAUI_DSN }}
+          # Enables PDB upload to theaterlog-maui for readable stack traces; skipped when empty.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: >-
           dotnet publish "$PROJECT"
           --configuration Release -f net10.0-android --output "$RUNNER_TEMP/publish"

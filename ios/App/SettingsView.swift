@@ -202,7 +202,7 @@ struct SettingsView: View {
                     let name = newName.trimmed
                     Task { await model.renameGroup(to: name) }
                 }
-                .disabled(newName.trimmed.isEmpty || newName.trimmed.count > 80 || newName.trimmed == model.group?.name)
+                .disabled(newName.trimmed.isEmpty || newName.trimmed.utf16.count > 80 || newName.trimmed == model.group?.name)
             } message: { Text("Everyone in the circle will see the new name.") }
             .confirmationDialog("Transfer ownership?", isPresented: Binding(get: { transferMember != nil }, set: { if !$0 { transferMember = nil } }), titleVisibility: .visible) {
                 Button("Make \(transferMember?.displayName ?? "member") owner") {

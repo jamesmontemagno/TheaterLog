@@ -11,6 +11,8 @@ struct SettingsView: View {
     @State private var action: DestructiveAction?
     @State private var transferMember: Member?
     @State private var copiedInvite: (code: String, id: UUID)?
+    @State private var renaming = false
+    @State private var newName = ""
     private enum DestructiveAction: Identifiable {
         case leave, deleteGroup, withdraw, identity, remove(Member)
         var id: String {
@@ -79,6 +81,8 @@ struct SettingsView: View {
                         LabeledContent("People", value: String(group.members.count))
                         LabeledContent("Your role", value: model.isOwner ? "Owner" : "Member")
                         if model.isOwner {
+                            Button("Rename circle") { newName = group.name; renaming = true }
+                                .accessibilityIdentifier("renameCircle")
                             if let code = group.joinCode {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("Invite code")
@@ -191,6 +195,15 @@ struct SettingsView: View {
                     }
                 }
             } message: { Text(action?.explanation ?? "") }
+            .alert("Rename circle", isPresented: $renaming) {
+                TextField("Circle name", text: $newName)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") {
+                    let name = newName.trimmed
+                    Task { await model.renameGroup(to: name) }
+                }
+                .disabled(newName.trimmed.isEmpty || newName.trimmed.utf16.count > 80 || newName.trimmed == model.group?.name)
+            } message: { Text("Everyone in the circle will see the new name.") }
             .confirmationDialog("Transfer ownership?", isPresented: Binding(get: { transferMember != nil }, set: { if !$0 { transferMember = nil } }), titleVisibility: .visible) {
                 Button("Make \(transferMember?.displayName ?? "member") owner") {
                     if let member = transferMember { Task { await model.transfer(to: member.id) } }

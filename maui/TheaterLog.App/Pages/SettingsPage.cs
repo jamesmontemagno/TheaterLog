@@ -70,6 +70,8 @@ public sealed class SettingsPage : AppPage
         var admin = state.CanEdit && !demo;
         if (state.IsOwner)
         {
+            rows.Add(Enabled(Ui.ActionItem("Rename circle", "Change the name everyone in the circle sees", Icons.Edit,
+                async (_, _) => await Rename(group.Name)), admin));
             if (group.JoinCode is { } code)
             {
                 var codeLabel = Ui.Text(code, TextRole.TitleMedium, Palette.Gold);
@@ -215,6 +217,14 @@ public sealed class SettingsPage : AppPage
         if (Themes.Current.Kind == AppThemeKind.RetroWeb)
             about.Add(Ui.Text("🚧 Under construction since 1998 · Best viewed at 800×600 🚧", TextRole.LabelMedium, Palette.Outline).Centered());
         return about;
+    }
+
+    private async Task Rename(string current)
+    {
+        var name = (await DisplayPromptAsync("Rename circle", "Everyone in the circle will see the new name.", "Rename", "Cancel",
+            "Circle name", ClientSession.MaxGroupNameLength, Keyboard.Text, current))?.Trim();
+        if (string.IsNullOrEmpty(name) || name == current) return;
+        if (await Run(() => Session.RenameGroupAsync(name))) Toast("Circle renamed");
     }
 
     private async Task Manage(Member member)

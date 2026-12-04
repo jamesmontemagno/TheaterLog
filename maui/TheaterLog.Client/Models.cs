@@ -189,6 +189,7 @@ public sealed record SessionState
 [JsonSerializable(typeof(JoinInput))]
 [JsonSerializable(typeof(OwnerInput))]
 [JsonSerializable(typeof(InviteInput))]
+[JsonSerializable(typeof(GroupNameInput))]
 [JsonSerializable(typeof(ApiError))]
 [JsonSerializable(typeof(EmptyRequest))]
 [JsonSerializable(typeof(ReactionInput))]

@@ -108,6 +108,7 @@ public sealed class DemoModeTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.CreateGroupAsync("Other", "Alex"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.LeaveGroupAsync(deleteGroup: false));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetInviteAsync(enabled: false));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.RenameGroupAsync("Other"));
         Assert.Equal("Movie Night Crew", session.State.Group!.Name);
     }
 

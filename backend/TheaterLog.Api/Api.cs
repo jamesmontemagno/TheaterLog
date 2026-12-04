@@ -89,6 +89,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             if (method == "DELETE" && action == "membership") { await directory.Leave(user.Id, g); return null; }
             if (method == "DELETE" && action == "shares") { await directory.UnshareAll(user.Id, g); return null; }
             if (method == "PUT" && action == "owner") return await directory.Transfer(user.Id, g, (await Body<OwnerInput>(request)).IdentityId);
+            if (method == "PUT" && action == "name") return await directory.Rename(user.Id, g, (await Body<GroupNameInput>(request)).Name);
             if (method == "PUT" && action == "invite") return await directory.Invite(user.Id, g, (await Body<InviteInput>(request)).Enabled);
             if (method == "GET" && action == "feed")
             {

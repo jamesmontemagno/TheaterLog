@@ -16,7 +16,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Sort the diary by date seen (newest or oldest first), your rating (highest or lowest first), or Favorites on iOS and Android. Date and Favorites sorts keep year sections; rating sorts rank all visits, with unrated visits last and newest-seen tie-breaks. Favorites puts visits for favorited movies first within each year. The choice is saved on this device for your identity; demo mode keeps it in memory only.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
-- Rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
+- Rename groups (owner), rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
 
 No streaming integration, public profiles, followers, ads, GPS tracking, or recommendations. Replies stay inside your private circle.
 
@@ -87,7 +87,7 @@ See [Storage architecture](docs/storage.md) for the partition and row-key layout
 
 ## Run the Android app
 
-The Android client is at feature parity with the iOS app: identity setup and recovery, movie search with recent searches and upcoming releases, movie details with circle statistics, a wishlist and private Favorites, repeat-viewing logging with reactions, ratings, reviews, venues, and private/shared visibility, editing and deleting visits with draft protection, a personal diary with date/rating/Favorites sorting, statistics and JSON export, circle creation, joining, and a paginated feed, and group administration (invites, member removal, ownership transfer, leaving, withdrawing shares). Changes are saved locally first and synchronized by an offline outbox; conflicts are presented for explicit resolution. Favorites remain device-local and private, like the personal wishlist. iOS continues to use the native Swift app. The launcher icon reuses the iOS app icon.
+The Android client is at feature parity with the iOS app: identity setup and recovery, movie search with recent searches and upcoming releases, movie details with circle statistics, a wishlist and private Favorites, repeat-viewing logging with reactions, ratings, reviews, venues, and private/shared visibility, editing and deleting visits with draft protection, a personal diary with date/rating/Favorites sorting, statistics and JSON export, circle creation, joining, and a paginated feed, and group administration (renaming, invites, member removal, ownership transfer, leaving, withdrawing shares). Changes are saved locally first and synchronized by an offline outbox; conflicts are presented for explicit resolution. Favorites remain device-local and private, like the personal wishlist. iOS continues to use the native Swift app. The launcher icon reuses the iOS app icon.
 
 The UI is a cinematic Material 3 design built in C# on .NET 10 MAUI's Material 3 controls: a bottom navigation bar with filled/outlined Material Symbols Rounded icons, Roboto Serif display type, edge-to-edge movie details with a collapsing app bar, snackbars, and the Material calendar date picker. **Settings → Appearance** offers **Automatic**, **Light**, **Dark** (Midnight Marquee), and opt-in **Retro Web ’98**. Recents thumbnails are hidden and the recovery-code screen blocks screenshots. See [docs/android-design.md](docs/android-design.md) for tokens, components, and how to rebuild the icon font subsets. Font licenses (Apache 2.0 and SIL OFL 1.1) are packaged with the app and listed under **Settings → Licenses**.
 
@@ -268,6 +268,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | DELETE | `/groups/{id}/membership` | Leave group |
 | DELETE | `/groups/{id}/members/{identityId}` | Owner removes a member |
 | PUT | `/groups/{id}/owner` | Transfer ownership |
+| PUT | `/groups/{id}/name` | Owner renames the group (`{"name":"..."}`, 1-80 characters) |
 | PUT | `/groups/{id}/invite` | Rotate (`enabled: true`) or disable invite code |
 | DELETE | `/groups/{id}/shares` | Withdraw caller's group sharing, retaining diary |
 | GET | `/movies/search?q=...&page=1` | Paginated TMDB search |

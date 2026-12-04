@@ -8,6 +8,7 @@ public static class AppConfig
     private const string EndpointKey = "api_endpoint";
 
     public static string DefaultEndpoint { get; } = Metadata("TheaterLogApiUrl") ?? "";
+    public static string? SentryDsn { get; } = Metadata("TheaterLogSentryDsn");
 
     /// <summary>True when the build was produced with <c>-p:TheaterLogDemoMode=true</c>.</summary>
     public static bool BuildDemoMode { get; } = string.Equals(Metadata("TheaterLogDemoMode"), "true", StringComparison.OrdinalIgnoreCase);

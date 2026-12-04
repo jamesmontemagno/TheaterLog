@@ -7,6 +7,9 @@ options:
 packages:
   TheaterLogCore:
     path: .
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa.git
+    from: 9.36.1
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -14,6 +17,7 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     THEATERLOG_API_URL: "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1"
+    SENTRY_DSN: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
   TheaterLog:
@@ -22,10 +26,13 @@ targets:
     sources: [App]
     dependencies:
       - package: TheaterLogCore
+      - package: Sentry
+        product: Sentry
     info:
       path: TheaterLog-Info.plist
       properties:
         THEATERLOG_API_URL: "$(THEATERLOG_API_URL)"
+        SENTRY_DSN: "$(SENTRY_DSN)"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.refractored.theaterlog

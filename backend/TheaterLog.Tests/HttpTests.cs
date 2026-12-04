@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
+using Microsoft.Extensions.Logging;
 using TheaterLog;
 using Xunit;
 
@@ -11,6 +12,36 @@ namespace TheaterLog.Tests;
 
 public sealed class HttpTests
 {
+    [Theory]
+    [InlineData(false, HttpStatusCode.InternalServerError)]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable)]
+    public async Task ServerFailuresAreLoggedWithoutChangingSafeResponses(bool storageFailure, HttpStatusCode status)
+    {
+        var store = new MemoryStore();
+        var f = new Fixture(store);
+        var logger = new RecordingLogger();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle,
+            new(store, f.Directory, new FakeMovies()), logger: logger);
+        var user = await f.Directory.CreateIdentity();
+        Exception failure = storageFailure
+            ? new Azure.RequestFailedException(503, "internal details")
+            : new InvalidOperationException("internal details");
+        store.BeforeCommit = (_, _) => throw failure;
+        var request = new Request("POST", "{\"name\":\"Circle\",\"displayName\":\"Alice\"}");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+
+        var response = await api.Run(request, "groups");
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.DoesNotContain("internal details", Read(response));
+        var logged = Assert.Single(logger.Errors);
+        Assert.Same(failure, logged);
+        logger.Errors.Clear();
+        await api.Run(new Request("GET"), "me");
+        await api.Run(new Request("POST", "invalid json"), "identity");
+        Assert.Empty(logger.Errors);
+    }
+
     [Fact]
     public async Task HttpContractIsCamelCaseAndRequiresAuthentication()
     {
@@ -167,6 +198,18 @@ public sealed class HttpTests
         Assert.Equal("{\"comments\":[]}", Read(removed));
         Assert.Equal("groups.comment", SafeTelemetryProcessor.Operation("PUT", path.Split('/')));
         Assert.Equal("groups.uncomment", SafeTelemetryProcessor.Operation("DELETE", path.Split('/')));
+    }
+
+    private sealed class RecordingLogger : ILogger<HttpApi>
+    {
+        public List<Exception?> Errors { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error) Errors.Add(exception);
+        }
     }
 
     private static string Read(HttpResponseData response)

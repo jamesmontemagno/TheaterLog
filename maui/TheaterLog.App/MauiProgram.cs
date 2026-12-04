@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Sentry.Maui;
 using TheaterLog.App.Design;
 using TheaterLog.App.Pages;
 using TheaterLog.App.Services;
@@ -22,6 +23,17 @@ public static class MauiProgram
             })
             .UseBorderlessTextInputs()
             .UsePlainImageViews();
+
+        var sentryDsn = AppConfig.SentryDsn;
+        if (!string.IsNullOrWhiteSpace(sentryDsn))
+        {
+            builder.UseSentry(options =>
+            {
+                options.Dsn = sentryDsn;
+                options.SendDefaultPii = false;
+            });
+        }
+
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<CircleSections, CircleSectionsHandler>());
 
         builder.Services.AddSingleton<SessionHost>();

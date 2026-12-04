@@ -307,6 +307,7 @@ The initial service bounds groups to 20 members and pages to 100 items. Movie st
 - Save the recovery code somewhere private. Reveal it to use the adjacent copy icon; iOS limits the clipboard copy to this device and expires it after two minutes, while Android marks it sensitive to hide clipboard previews. Losing both it and the device credential means losing access; there is no email-based reset.
 - An owner must transfer ownership or delete the group before leaving/deleting their identity.
 - Viewing location is a home/cinema choice with an optional cinema name; the app does not track precise location.
+- Sentry error-monitoring setup and DSN configuration are documented in [docs/sentry.md](docs/sentry.md); default PII, screenshots, replay, and request tracing are disabled.
 
 ## Deploy to Azure
 

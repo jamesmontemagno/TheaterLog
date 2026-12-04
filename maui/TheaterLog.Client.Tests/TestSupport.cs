@@ -188,6 +188,12 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
         }
         if (route is ["groups", var groupId, ..] && (Group is null || Group.Id != groupId))
             return TestData.Error(HttpStatusCode.Forbidden, "forbidden");
+        if (method == HttpMethod.Put && route is ["groups", _, "name"])
+        {
+            if (Group!.OwnerId != Identity.IdentityId) return TestData.Error(HttpStatusCode.Forbidden, "forbidden");
+            Group = Group with { Name = JsonSerializer.Deserialize(request.Body, ClientJson.Default.GroupNameInput)!.Name };
+            return TestData.Json(Group, ClientJson.Default.Group);
+        }
         if (method == HttpMethod.Get && route is ["groups", _, "feed"])
         {
             var offset = query.TryGetValue("cursor", out var cursor) ? int.Parse(cursor, CultureInfo.InvariantCulture) : 0;

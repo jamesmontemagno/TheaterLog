@@ -41,6 +41,23 @@ public sealed class DomainTests
     }
 
     [Fact]
+    public async Task OnlyOwnerCanRenameGroup()
+    {
+        var f = new Fixture();
+        var owner = await f.Directory.CreateIdentity();
+        var user = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        await f.Directory.JoinGroup(user.IdentityId, group.JoinCode!, "Member");
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Rename(user.IdentityId, group.Id, "Hijacked"))).Status);
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Rename(owner.IdentityId, group.Id, "   "))).Status);
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Rename(owner.IdentityId, group.Id, new string('x', 81)))).Status);
+        var renamed = await f.Directory.Rename(owner.IdentityId, group.Id, "  Friday Crew ");
+        Assert.Equal("Friday Crew", renamed.Name);
+        Assert.Equal(group.JoinCode, renamed.JoinCode);
+        Assert.Equal("Friday Crew", (await f.Directory.GetGroup(user.IdentityId, group.Id)).Name);
+    }
+
+    [Fact]
     public async Task ConcurrentJoinsCannotCreateTwoActiveMemberships()
     {
         var store = new MemoryStore();

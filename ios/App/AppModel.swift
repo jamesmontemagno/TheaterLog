@@ -260,6 +260,13 @@ import TheaterLogCore
         }
     }
 
+    func renameGroup(to name: String) async {
+        guard let group else { return }
+        await groupAction {
+            let updated: Group = try await self.api.send("PUT", "groups/\(group.id)/name", body: GroupNameBody(name: name))
+            try self.adopt(updated)
+        }
+    }
     func rotateInvite(enabled: Bool) async {
         guard let group else { return }
         await groupAction {

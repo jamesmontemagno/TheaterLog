@@ -160,6 +160,10 @@ public struct OwnerBody: Encodable, Sendable {
     public let identityId: String
     public init(identityId: String) { self.identityId = identityId }
 }
+public struct GroupNameBody: Encodable, Sendable {
+    public let name: String
+    public init(name: String) { self.name = name }
+}
 public struct InviteBody: Encodable, Sendable {
     public let enabled: Bool
     public init(enabled: Bool) { self.enabled = enabled }

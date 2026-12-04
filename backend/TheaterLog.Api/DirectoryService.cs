@@ -131,6 +131,18 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         return View(group, id);
     }
 
+    public async Task<Group> Rename(string id, string groupId, string name)
+    {
+        name = Security.Text(name, 80, true);
+        var row = await GroupRow(id, groupId);
+        var group = row.As<GroupState>();
+        Owner(group, id);
+        if (group.Name == name) return View(group, id);
+        group = group with { Name = name };
+        await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag)]);
+        return View(group, id);
+    }
+
     public async Task<Group> Invite(string id, string groupId, bool enabled)
     {
         await throttle.Check("invite", id, 15);

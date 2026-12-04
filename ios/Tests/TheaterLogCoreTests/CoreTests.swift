@@ -379,3 +379,11 @@ struct NetworkTests {
         #expect(await transport.last()?.httpMethod == "DELETE")
     }
 }
+
+@Suite("Group administration wire bodies")
+struct GroupAdministrationTests {
+    @Test func encodesTheRenameBody() throws {
+        let json = String(decoding: try Wire.encoder().encode(GroupNameBody(name: "Friday Crew")), as: UTF8.self)
+        #expect(json == #"{"name":"Friday Crew"}"#)
+    }
+}

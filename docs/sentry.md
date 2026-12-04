@@ -12,7 +12,7 @@ Sentry is configured for error monitoring with default PII disabled. Exception m
 
 The backend's Deploy Azure workflow reads `SENTRY_DSN` from the GitHub `production` environment secret and provisions it as an Azure Function App setting. It sets `SENTRY_ENVIRONMENT=production` and `SENTRY_RELEASE` to the deployed commit SHA. Server-side HTTP failures (500 and above) are logged with their exceptions for Sentry capture; expected client errors are not reported.
 
-For iOS, read the DSN from the `theaterlog-ios` project's Client Keys settings and pass it to the build with `SENTRY_DSN=<dsn>`; merely setting a shell variable does not override the empty Xcode build setting. For MAUI, use the `theaterlog-maui` DSN in the build environment. SDK initialization is skipped in iOS demo and isolated test runs.
+For iOS, read the DSN from the `theaterlog-ios` project's Client Keys settings and pass it to the build with `SENTRY_DSN=<dsn>`; merely setting a shell variable does not override the empty Xcode build setting. In Xcode Cloud, add a `SENTRY_DSN` environment variable to the workflow instead; `ios/ci_scripts/ci_post_clone.sh` writes it into `Info.plist`. For MAUI, use the `theaterlog-maui` DSN in the build environment. SDK initialization is skipped in iOS demo and isolated test runs.
 
 iOS uses the prebuilt `Sentry` product, which bundles the SDK's privacy manifest. Automatic network breadcrumbs and failed-request capture are disabled so API URLs and query values are not attached to error events.
 

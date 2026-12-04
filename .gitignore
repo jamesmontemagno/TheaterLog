@@ -20,6 +20,13 @@ xcuserdata/
 !ios/TheaterLog.xcodeproj/
 !ios/TheaterLog.xcodeproj/**
 *.xcworkspace/
+!ios/TheaterLog.xcodeproj/project.xcworkspace/
+ios/TheaterLog.xcodeproj/project.xcworkspace/*
+!ios/TheaterLog.xcodeproj/project.xcworkspace/xcshareddata/
+ios/TheaterLog.xcodeproj/project.xcworkspace/xcshareddata/*
+!ios/TheaterLog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+ios/TheaterLog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/*
+!ios/TheaterLog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 *.xcresult/
 *.ipa
 *.dSYM/

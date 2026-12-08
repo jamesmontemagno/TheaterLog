@@ -37,21 +37,6 @@ public sealed class App : Application
         };
         navigator.Attach(window);
         _ = navigator.StartAsync();
-        ReportDemoError();
         return window;
-    }
-
-    // Sentry demo: intentional handled error so the Sentry project has an event. Remove after the demo.
-    private static void ReportDemoError()
-    {
-        SentrySdk.CaptureMessage("Last sync timestamp is missing; using the launch time", SentryLevel.Warning);
-        try
-        {
-            _ = int.Parse("never", System.Globalization.CultureInfo.InvariantCulture);
-        }
-        catch (FormatException exception)
-        {
-            SentrySdk.CaptureException(exception);
-        }
     }
 }

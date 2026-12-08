@@ -42,6 +42,30 @@ public sealed class HttpTests
         Assert.Empty(logger.Errors);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-number")]
+    [InlineData("123")]
+    public async Task SuccessfulMeDoesNotLogAnErrorForClientBuildHeader(string? build)
+    {
+        var f = new Fixture();
+        var logger = new RecordingLogger();
+        var movies = new FakeMovies();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, movies, f.Throttle,
+            new(f.Store, f.Directory, movies), logger: logger);
+        var user = await f.Directory.CreateIdentity();
+        var request = new Request("GET");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+        if (build is not null) request.Headers.Add("X-Client-Build", build);
+
+        var response = await api.Run(request, "me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"group\":null", Read(response));
+        Assert.Empty(logger.Errors);
+    }
+
     [Fact]
     public async Task HttpContractIsCamelCaseAndRequiresAuthentication()
     {

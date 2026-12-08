@@ -84,6 +84,12 @@ Transactions cannot span partitions. Group membership and invite data are kept t
 
 Membership incarnations are part of share-index keys. Leaving and rejoining creates a new incarnation, so old shared rows are not returned as part of the new membership. Group queries read member partitions and recheck the live roster before returning results.
 
+## Circle feed reads
+
+The feed retains cursor pagination (default 30, maximum 100 items). Member share-index queries run with at most eight concurrent operations, reading at most `limit + 1` rows per member before merging in activity-key order and rechecking the live roster. Only the selected page is enriched: distinct movie metadata is prefetched with the same concurrency cap, then up to eight visits at a time load their reactions and replies. Each visit reads reactions and replies sequentially, keeping storage concurrency capped at eight. Indexed result slots preserve ordering and cursor boundaries regardless of completion order.
+
+Per-movie statistics reuse the bounded page-enrichment path. Missing or temporarily unavailable movie metadata still produces a "Movie unavailable" placeholder without hiding the visit. Storage rows, response shapes, page sizes, and cursor formats are unchanged.
+
 ## Circle wishlist API
 
 The private device wishlist is never uploaded implicitly. Sharing does not create a viewing or affect statistics.

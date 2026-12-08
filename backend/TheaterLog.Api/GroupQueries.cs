@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace TheaterLog;
 
 public sealed class GroupQueries(IStore store, DirectoryService directory, IMovies movies, TimeProvider clock)
@@ -9,20 +11,18 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         var after = Cursor.Decode(cursor, "feed:" + groupId, "");
         if (after.Length > 0 && (after.Length != 93 || after.Any(c => !char.IsAsciiHexDigit(c) && c != '_' && c != '-')))
             throw ApiException.Bad("Invalid cursor.");
-        var candidates = new List<(Membership Member, Viewing Viewing)>();
-        foreach (var member in group.Members)
+        var candidates = new ConcurrentBag<(Membership Member, Viewing Viewing)>();
+        await Parallel.ForEachAsync(group.Members, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (member, _) =>
         {
             var prefix = DiaryService.SharePrefix(groupId, member.MembershipId);
             var rows = await store.Query(member.IdentityId, prefix + after + (after.Length > 0 ? "!" : ""), prefix + "~", limit + 1);
-            candidates.AddRange(rows.Select(r => (member, r.As<Viewing>())));
-        }
+            foreach (var row in rows) candidates.Add((member, row.As<Viewing>()));
+        });
         // Recheck the live roster after storage reads, so removed/rejoined members cannot leak old shares.
         var fresh = await directory.AuthorizeGroup(identityId, groupId);
         var page = candidates.Where(c => fresh.Members.Any(m => m.IdentityId == c.Member.IdentityId && m.MembershipId == c.Member.MembershipId))
             .OrderBy(c => DiaryService.ActivityKey(c.Member.IdentityId, c.Viewing), StringComparer.Ordinal).Take(limit + 1).ToArray();
-        var items = new List<FeedItem>();
-        var metadata = new Dictionary<int, Movie>();
-        foreach (var item in page.Take(limit)) items.Add(await Map(item.Member, item.Viewing, metadata, fresh.Members));
+        var items = await MapPage(page.Take(limit).ToArray(), fresh.Members);
         return new(items, page.Length > limit ? Cursor.Encode("feed:" + groupId,
             DiaryService.ActivityKey(page[limit - 1].Member.IdentityId, page[limit - 1].Viewing)) : null);
     }
@@ -48,23 +48,35 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         bool Live(Membership m) => fresh.Members.Any(n => n.IdentityId == m.IdentityId && n.MembershipId == m.MembershipId);
         var seenMembers = seen.Where(Live).Select(m => new Member(m.IdentityId, m.DisplayName)).ToArray();
         var values = ratings.Where(r => Live(r.Member)).Select(r => r.Rating / 2.0).ToArray();
-        var items = new List<FeedItem>();
-        var metadata = new Dictionary<int, Movie>();
-        foreach (var item in reviews.Where(r => Live(r.Member)).OrderByDescending(r => r.Viewing.UpdatedAt).ThenBy(r => r.Viewing.Id).Take(100))
-            items.Add(await Map(item.Member, item.Viewing, metadata, fresh.Members));
+        var items = await MapPage(reviews.Where(r => Live(r.Member)).OrderByDescending(r => r.Viewing.UpdatedAt)
+            .ThenBy(r => r.Viewing.Id).Take(100).ToArray(), fresh.Members);
         return new(values.Length == 0 ? null : values.Average(), seenMembers,
             fresh.Members.Where(m => seenMembers.All(s => s.IdentityId != m.IdentityId)).Select(m => new Member(m.IdentityId, m.DisplayName)).ToArray(), items);
     }
 
-    private async Task<FeedItem> Map(Membership member, Viewing viewing, Dictionary<int, Movie> metadata, IReadOnlyList<Membership> roster)
+    private async Task<FeedItem[]> MapPage((Membership Member, Viewing Viewing)[] page, IReadOnlyList<Membership> roster)
     {
-        if (!metadata.TryGetValue(viewing.MovieId, out var movie))
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = 8 };
+        var metadata = new ConcurrentDictionary<int, Movie>();
+        await Parallel.ForEachAsync(page.Select(item => item.Viewing.MovieId).Distinct(), parallel, async (movieId, _) =>
         {
-            try { movie = await movies.Get(viewing.MovieId); }
+            Movie movie;
+            try { movie = await movies.Get(movieId); }
             catch (ApiException e) when (e.Status is 404 or 429 or 503)
-            { movie = new Movie(viewing.MovieId, "Movie unavailable", "", null, null, null); }
-            metadata[viewing.MovieId] = movie;
-        }
+            { movie = new Movie(movieId, "Movie unavailable", "", null, null, null); }
+            metadata[movieId] = movie;
+        });
+        var items = new FeedItem[page.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, page.Length), parallel, async (index, _) =>
+        {
+            var (member, viewing) = page[index];
+            items[index] = await Map(member, viewing, metadata[viewing.MovieId], roster);
+        });
+        return items;
+    }
+
+    private async Task<FeedItem> Map(Membership member, Viewing viewing, Movie movie, IReadOnlyList<Membership> roster)
+    {
         return new(viewing.Id, member.IdentityId, member.DisplayName, movie, viewing.SeenDate,
             viewing.RatingHalfStars, viewing.Reaction, viewing.Review, viewing.Location, viewing.UpdatedAt)
         {

@@ -39,7 +39,7 @@ public sealed class AzuriteTests
             await worker.Deliver(owner.IdentityId);
             Assert.Equal(3, sender.Sends);
             Assert.Empty(await store.Query(owner.IdentityId, "pn_", "pn`", 10));
-            await devices.Register(user, input with { GroupId = null, MembershipId = null, Logs = false, Wishlist = false });
+            await devices.Register(user, input with { GroupId = null, MembershipId = null, Logs = false, Wishlist = false, Replies = false });
             Assert.Empty(await store.Query("directory", PushService.DevicePrefix(recipient.IdentityId),
                 PushService.DevicePrefix(recipient.IdentityId) + "~", 10));
             Assert.Null(await store.Get("directory", PushService.ClaimKey(input)));

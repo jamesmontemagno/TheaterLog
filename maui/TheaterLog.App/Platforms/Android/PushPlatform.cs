@@ -76,6 +76,30 @@ public sealed class PushPlatform : IPushPlatform
 [IntentFilter(["com.google.firebase.MESSAGING_EVENT"])]
 public sealed class CircleMessagingService : FirebaseMessagingService
 {
-    // Background notification payloads are displayed by FCM. Foreground activity stays in the app, without popups.
-    public override void OnMessageReceived(RemoteMessage message) { }
+    public override void OnMessageReceived(RemoteMessage message)
+    {
+        var data = message.Data;
+        if (!data.TryGetValue("kind", out var kind)) return;
+        var alert = message.GetNotification();
+        if (kind is not ("log" or "wishlist" or "reply" or "reaction") ||
+            alert is null ||
+            GetSystemService(Context.NotificationService) is not NotificationManager manager)
+            return;
+
+        var eventId = data.TryGetValue("eventId", out var id) ? id : message.MessageId ?? Guid.NewGuid().ToString("N");
+        var notificationId = eventId.GetHashCode();
+        var openCircle = new Intent(this, typeof(MainActivity));
+        openCircle.SetAction(eventId);
+        openCircle.PutExtra("kind", kind);
+        var tap = PendingIntent.GetActivity(this, notificationId, openCircle,
+            PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+        var notification = new Notification.Builder(this, "circle_activity")
+            .SetContentTitle(alert.Title ?? "TheaterLog")
+            .SetContentText(alert.Body ?? "")
+            .SetSmallIcon(Resource.Drawable.ic_stat_ticket)
+            .SetContentIntent(tap)
+            .SetAutoCancel(true)
+            .Build();
+        manager.Notify(notificationId, notification);
+    }
 }

@@ -68,6 +68,29 @@ public sealed class DemoModeTests
     }
 
     [Fact]
+    public async Task CircleMatchesListUnloggedFourStarFavoritesAndHideNewLocalLogsImmediately()
+    {
+        await using var session = await CreateAsync();
+
+        var page = await session.CircleMatchesAsync();
+
+        // Sam's 4.5 for Arrival and Jordan's for Spider-Verse are hidden because Alex logged both films.
+        var match = Assert.Single(page!.Items);
+        Assert.Equal("Parasite", match.Movie.Title);
+        Assert.Equal("Priya \u26055", CircleMatchPresentation.Attribution(match));
+        Assert.Equal("Rated 5 stars by Priya", CircleMatchPresentation.AccessibilityText(match));
+
+        // A private, unsynced log hides the match before the server knows about it.
+        await session.SaveViewingAsync(new ViewingInput(null, match.Movie, TestData.Start, 4, null, null, null, Share: false));
+        Assert.Empty(CircleMatchPresentation.Unlogged(page.Items, session.State));
+        await session.SyncAsync();
+        Assert.Empty((await session.CircleMatchesAsync())!.Items);
+
+        var several = match with { Ratings = [new("a", "Ana", 10), new("b", "Ben", 9), new("c", "Cy", 8)] };
+        Assert.Equal("Ana \u26055 · Ben \u26054.5 +1 more", CircleMatchPresentation.Attribution(several));
+    }
+
+    [Fact]
     public async Task RecentVenuesSkipHomeAndGenericCinema()
     {
         await using var session = await CreateAsync();

@@ -426,16 +426,26 @@ public sealed class Field : VerticalStackLayout
 public sealed class SegmentedControl : Border
 {
     private readonly List<Button> buttons = [];
-    private readonly string[] options;
+    private string[] options = [];
     private int selected;
 
     public SegmentedControl(params string[] options)
     {
-        this.options = options;
         Stroke = Palette.Outline;
         StrokeThickness = 1;
         StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(20) };
         HeightRequest = 44;
+        SetOptions(options);
+    }
+
+    public IReadOnlyList<string> Options => options;
+
+    /// <summary>Replaces the segments. A selection beyond the new range moves to the first segment and is reported.</summary>
+    public void SetOptions(params string[] options)
+    {
+        if (this.options.SequenceEqual(options)) return;
+        this.options = options;
+        buttons.Clear();
         var grid = new Grid { ColumnSpacing = 0 };
         for (var i = 0; i < options.Length; i++)
         {
@@ -457,7 +467,8 @@ public sealed class SegmentedControl : Border
             if (i > 0) grid.Add(new BoxView { WidthRequest = 1, Color = Palette.Outline, HorizontalOptions = LayoutOptions.Start }, i);
         }
         Content = grid;
-        Update();
+        if (selected >= options.Length) SelectedIndex = 0;
+        else Update();
     }
 
     public event EventHandler<int>? SelectionChanged;
@@ -482,7 +493,8 @@ public sealed class SegmentedControl : Border
             var button = buttons[i];
             button.BackgroundColor = on ? Palette.GoldContainer : Colors.Transparent;
             button.TextColor = on ? Palette.OnGoldContainer : Palette.OnSurface;
-            button.ImageSource = on ? Icons.Source(Icons.Check, Palette.OnGoldContainer, 18) : null;
+            // Three segments leave no room for the check on narrow phones; the fill still marks the selection.
+            button.ImageSource = on && buttons.Count <= 2 ? Icons.Source(Icons.Check, Palette.OnGoldContainer, 18) : null;
             button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 6);
             SemanticProperties.SetDescription(button, on ? options[i] + ", selected" : options[i]);
         }

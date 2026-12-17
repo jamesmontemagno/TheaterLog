@@ -847,6 +847,35 @@ import CryptoKit
         }
     }
 
+    /// One page of Circle Matches, or nil without a circle. Stale responses (identity or circle access changed) throw
+    /// `CancellationError`. Callers also hide local, unsynced logs with `CircleMatches.unlogged`.
+    func circleMatches(cursor: String? = nil) async throws -> CircleMatchPage? {
+        guard let group, let requester = identityId, isAuthenticated else { return nil }
+        if isDemo {
+            let logged = Set(liveEntries.map(\.movieId))
+            return CircleMatchPage(items: CircleMatches.from(feed: feed, excluding: logged, me: requester))
+        }
+        guard isOnline else { throw APIError(status: 0, code: "offline", message: "Connect to see circle matches.") }
+        let signature = GroupAccessSignature(group)
+        let epoch = generation
+        var query = [URLQueryItem(name: "membershipId", value: group.membershipId), URLQueryItem(name: "limit", value: "30")]
+        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        do {
+            let page: CircleMatchPage = try await api.get("groups/\(group.id)/matches", query: query)
+            try Task.checkCancellation()
+            guard epoch == generation, identityId == requester,
+                  GroupAccessSignature(self.group) == signature else { throw CancellationError() }
+            return page
+        } catch {
+            guard epoch == generation, identityId == requester,
+                  GroupAccessSignature(self.group) == signature else { throw CancellationError() }
+            if let error = error as? APIError, error.status == 401 || error.status == 403 {
+                await handle(error)
+            }
+            throw error
+        }
+    }
+
     /// Sets, swaps, or clears your emoji on a friend's visit. The cached feed changes immediately and reverts if the
     /// server refuses or can't be reached. Returns the reactions now shown, or nil after a failure (already reported).
     func react(to item: FeedItem, with kind: ReactionKind) async -> [FeedReaction]? {

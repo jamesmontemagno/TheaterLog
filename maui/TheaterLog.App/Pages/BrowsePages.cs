@@ -11,16 +11,19 @@ public sealed class DiscoverPage(SessionHost host) : BrowsePage(host, logging: f
 public sealed class LogPage(SessionHost host) : BrowsePage(host, logging: true);
 
 /// <summary>
-/// Film search shared by Discover and Log. Empty queries show upcoming releases, recent results or (in Log) the
-/// wishlist; typed queries show cached matches immediately, then debounced network results.
+/// Film search shared by Discover and Log. Empty queries show upcoming releases, recent results, Circle Matches (for
+/// circle members) or (in Log) the wishlist; typed queries show cached matches immediately, then debounced network results.
 /// </summary>
 public abstract class BrowsePage : DestinationPage
 {
     private const double MinimumColumn = 140;
+    private const int MatchesSection = 2;
+    private static readonly string[] SoloSections = ["Upcoming", "Searches"];
+    private static readonly string[] MemberSections = [.. SoloSections, "Circle Matches"];
     private readonly bool logging;
     private readonly Entry query;
     private readonly ImageButton clear;
-    private readonly SegmentedControl sections = new("Upcoming", "Recent Searches");
+    private readonly SegmentedControl sections = new(SoloSections);
     private readonly VerticalStackLayout intro;
     private readonly Button? refreshCrew;
     private readonly Label heading = Ui.Overline("");
@@ -43,6 +46,12 @@ public abstract class BrowsePage : DestinationPage
     private bool hasMore;
     private bool loading;
     private bool savedFallback;
+    private readonly List<CircleMatch> matches = [];
+    private readonly Dictionary<int, CircleMatch> matchById = [];
+    private string? matchCursor;
+    private string matchScope = "";
+    private bool matchesLoaded;
+    private string? matchError;
 
     protected BrowsePage(SessionHost host, bool logging) : base(host, logging ? "Log" : "Discover")
     {
@@ -108,6 +117,12 @@ public abstract class BrowsePage : DestinationPage
                     card.Unloaded += (_, _) => { visibleCards.Remove(card); UpdateCrewViewings(State); };
                     card.MovieChanged += (_, _) => UpdateCrewViewings(State);
                 }
+                else
+                {
+                    card.Loaded += (_, _) => { visibleCards.Add(card); UpdateMatchNote(card); };
+                    card.Unloaded += (_, _) => visibleCards.Remove(card);
+                    card.MovieChanged += (_, _) => UpdateMatchNote(card);
+                }
                 return card;
             }),
             Footer = more
@@ -149,6 +164,8 @@ public abstract class BrowsePage : DestinationPage
 
     private bool ShowingRecent => !logging && sections.SelectedIndex == 1;
 
+    private bool ShowingMatches => !logging && sections.SelectedIndex == MatchesSection;
+
     protected override void OnAppearing()
     {
         pageVisible = true;
@@ -166,7 +183,14 @@ public abstract class BrowsePage : DestinationPage
 
     protected override void Render(SessionState state)
     {
+        // Losing the circle drops the third segment; the control then moves the selection to Upcoming and reloads.
+        if (!logging) sections.SetOptions(CircleMatchPresentation.Scope(state).Length > 0 ? MemberSections : SoloSections);
         if (Term.Length == 0 && (logging || ShowingRecent)) Replace(Saved(state));
+        else if (Term.Length == 0 && ShowingMatches)
+        {
+            if (CircleMatchPresentation.Scope(state) != matchScope) Search();
+            else ShowMatches(state);
+        }
         UpdateCrewViewings(state);
         UpdateChrome();
     }
@@ -228,6 +252,17 @@ public abstract class BrowsePage : DestinationPage
             UpdateChrome();
             return;
         }
+        if (term.Length == 0 && ShowingMatches)
+        {
+            matches.Clear();
+            matchById.Clear();
+            matchCursor = null;
+            matchesLoaded = false;
+            matchScope = CircleMatchPresentation.Scope(State);
+            Replace([]);
+            await LoadMatchesAsync(cancel);
+            return;
+        }
         try
         {
             Replace(term.Length == 0 ? [] : await Session.CachedSearchAsync(term));
@@ -268,6 +303,11 @@ public abstract class BrowsePage : DestinationPage
     private async Task LoadMore()
     {
         if (loading) return;
+        if (Term.Length == 0 && ShowingMatches)
+        {
+            if (matchCursor is not null) await LoadMatchesAsync(request ??= new CancellationTokenSource());
+            return;
+        }
         var cancel = request ??= new CancellationTokenSource();
         var term = Term;
         loading = true;
@@ -303,11 +343,65 @@ public abstract class BrowsePage : DestinationPage
     private IReadOnlyList<Movie> Upcoming(IEnumerable<Movie> movies) =>
         Host.IsDemo ? movies.ToList() : MovieReleaseDate.FilterCurrentAndUpcoming(movies, DateTimeOffset.Now, TimeZoneInfo.Local);
 
+    /// <summary>Loads the next Circle Matches page (the first when nothing is loaded) for the current circle access.</summary>
+    private async Task LoadMatchesAsync(CancellationTokenSource cancel)
+    {
+        var scope = matchScope;
+        loading = true;
+        matchError = null;
+        message.Text = null;
+        UpdateChrome();
+        bool Stale() => cancel.IsCancellationRequested || scope != matchScope || !ShowingMatches || Term.Length > 0;
+        try
+        {
+            var page = await Session.CircleMatchesAsync(matchCursor, cancel.Token);
+            if (Stale()) return;
+            foreach (var match in page?.Items ?? [])
+                if (matchById.TryAdd(match.Movie.Id, match)) matches.Add(match);
+            matchCursor = page?.NextCursor;
+            matchesLoaded = true;
+            ShowMatches(State);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception error)
+        {
+            if (Stale()) return;
+            matchError = ClientSession.Describe(error);
+            // Keep matches already shown; only an empty list switches to the retry state.
+            if (matches.Count > 0) message.Text = $"Couldn't load more matches. {matchError}";
+        }
+        finally
+        {
+            if (cancel == request)
+            {
+                loading = false;
+                UpdateChrome();
+            }
+        }
+    }
+
+    private void ShowMatches(SessionState state) =>
+        Replace(CircleMatchPresentation.Unlogged(matches, state).Select(match => match.Movie).ToList());
+
+    private void UpdateMatchNote(PosterCard card)
+    {
+        if (!logging && ShowingMatches && Term.Length == 0 && card.BindingContext is Movie movie &&
+            matchById.TryGetValue(movie.Id, out var match))
+            card.SetNote(CircleMatchPresentation.Attribution(match), CircleMatchPresentation.AccessibilityText(match));
+        else card.SetNote(null, null);
+    }
+
     private void Replace(IReadOnlyList<Movie> movies)
     {
-        if (results.Select(m => m.Id).SequenceEqual(movies.Select(m => m.Id)) && results.SequenceEqual(movies)) return;
-        results.Clear();
-        foreach (var movie in movies) results.Add(movie);
+        if (!results.Select(m => m.Id).SequenceEqual(movies.Select(m => m.Id)) || !results.SequenceEqual(movies))
+        {
+            results.Clear();
+            foreach (var movie in movies) results.Add(movie);
+        }
+        if (!logging) foreach (var card in visibleCards) UpdateMatchNote(card);
     }
 
     private void UpdateChrome()
@@ -321,12 +415,13 @@ public abstract class BrowsePage : DestinationPage
         }
         Ui.SetOverline(heading, logging ? "On your radar"
             : ShowingRecent ? "Recent search results"
+            : ShowingMatches ? "Rated 4+ by your circle"
             : Host.IsDemo ? "Sample films"
             : savedFallback ? "Saved films" : "Upcoming in theaters");
         heading.IsVisible = term.Length == 0;
         messageRow.IsVisible = message.Text is not null && (term.Length > 0 || !ShowingRecent);
         finding.IsVisible = spinner.IsRunning = loading && results.Count == 0;
-        more.IsVisible = hasMore && (term.Length > 0 || !ShowingRecent);
+        more.IsVisible = term.Length > 0 || (!ShowingRecent && !ShowingMatches) ? hasMore : ShowingMatches && matchCursor is not null;
         more.IsEnabled = !loading;
         more.Text = loading ? "Loading…" : "More films";
 
@@ -337,6 +432,12 @@ public abstract class BrowsePage : DestinationPage
             state = Ui.EmptyState(Icons.Search, $"No results for \u201C{term}\u201D", "Check the spelling or try a new search.");
         else if (ShowingRecent && term.Length == 0 && results.Count == 0)
             state = Ui.EmptyState(Icons.History, "No recent searches", "Search for a film to see it here later.");
+        else if (ShowingMatches && term.Length == 0 && results.Count == 0 && !loading && matchError is not null)
+            state = Ui.EmptyState(Icons.Info, "Couldn't load circle matches", matchError,
+                Ui.Button("Try again", ButtonKind.Tonal, Icons.Refresh, (_, _) => Search()));
+        else if (ShowingMatches && term.Length == 0 && results.Count == 0 && !loading && matchesLoaded)
+            state = Ui.EmptyState(Icons.Groups, "No circle matches yet",
+                "Films someone in your circle rates 4 stars or higher show up here until you log them yourself.");
         empty.Content = state;
         empty.IsVisible = state is not null;
     }

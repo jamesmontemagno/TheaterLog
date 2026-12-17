@@ -121,6 +121,97 @@ public sealed class FeedTests
         Assert.Equal(500, error.Status);
     }
 
+    [Fact]
+    public async Task MatchesListOneCardPerMovieRatedFourStarsByLiveMembersThatCallerHasNotLogged()
+    {
+        var f = new Fixture();
+        var me = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(me.IdentityId, "Cinema", "Me");
+        var sam = await f.Directory.CreateIdentity();
+        var samGroup = await f.Directory.JoinGroup(sam.IdentityId, group.JoinCode!, "Sam");
+        var jo = await f.Directory.CreateIdentity();
+        var joGroup = await f.Directory.JoinGroup(jo.IdentityId, group.JoinCode!, "Jo");
+        async Task<Viewing> Log(string who, Group? share, int movie, int? rating)
+        {
+            f.Clock.Now = f.Clock.Now.AddSeconds(1);
+            return await f.Diary.Put(who, Security.Id(), f.Input(share, rating) with { MovieId = movie });
+        }
+
+        await Log(sam.IdentityId, samGroup, 1, 8);    // 4.0 qualifies, and is older than many later non-qualifying logs
+        for (var i = 0; i < 120; i++) await Log(sam.IdentityId, samGroup, 1000 + i, 6);
+        await Log(sam.IdentityId, samGroup, 2, 7);    // 3.5 does not qualify
+        await Log(sam.IdentityId, samGroup, 3, null); // unrated does not qualify
+        await Log(sam.IdentityId, null, 4, 10);       // private visits are never sources
+        await Log(sam.IdentityId, samGroup, 5, 9);
+        await Log(sam.IdentityId, samGroup, 5, 6);    // a later lower visit does not cancel the earlier 4.5
+        await Log(jo.IdentityId, joGroup, 5, 10);
+        await Log(jo.IdentityId, joGroup, 6, 10);
+        await Log(me.IdentityId, null, 6, 2);         // the caller's private log still hides the match
+        await Log(me.IdentityId, group, 7, 10);       // the caller's own ratings are not matches
+        var unshared = await Log(jo.IdentityId, joGroup, 8, 10);
+        f.Clock.Now = f.Clock.Now.AddSeconds(1);
+        await f.Diary.Put(jo.IdentityId, unshared.Id, f.Input(null, 10, unshared.Version) with { MovieId = 8 });
+
+        var page = await f.Groups.Matches(me.IdentityId, group.Id, group.MembershipId, null, 10);
+
+        Assert.Equal([5, 1], page.Items.Select(m => m.Movie.Id));
+        Assert.Null(page.NextCursor);
+        var both = page.Items[0];
+        Assert.Equal([(jo.IdentityId, 10), (sam.IdentityId, 9)], both.Ratings.Select(r => (r.IdentityId, r.RatingHalfStars)));
+        Assert.Equal("Jo", both.Ratings[0].DisplayName);
+        Assert.Equal("Movie 5", both.Movie.Title);
+
+        // Deleting the caller's last log for a movie makes it eligible again.
+        var mine = (await f.Diary.Diary(me.IdentityId, null, 100)).Items.Single(v => v.MovieId == 6);
+        await f.Diary.Delete(me.IdentityId, mine.Id, new DeleteViewing(mine.Version, Security.Id()));
+        Assert.Contains(6, (await f.Groups.Matches(me.IdentityId, group.Id, group.MembershipId, null, 10)).Items.Select(m => m.Movie.Id));
+
+        // A departed member's shares stop counting, and a stale membership ID is rejected.
+        await f.Directory.Leave(jo.IdentityId, group.Id);
+        Assert.Equal([5, 1], (await f.Groups.Matches(me.IdentityId, group.Id, group.MembershipId, null, 10)).Items.Select(m => m.Movie.Id));
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() =>
+            f.Groups.Matches(me.IdentityId, group.Id, Security.Id(), null, 10))).Status);
+    }
+
+    [Fact]
+    public async Task MatchPagesHaveNoGapsOrDuplicatesAndCursorsAreScopedToTheMembership()
+    {
+        var f = new Fixture();
+        var me = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(me.IdentityId, "Cinema", "Me");
+        var friend = await f.Directory.CreateIdentity();
+        var joined = await f.Directory.JoinGroup(friend.IdentityId, group.JoinCode!, "Friend");
+        for (var movie = 1; movie <= 7; movie++)
+        {
+            for (var visit = 0; visit < 2; visit++)
+            {
+                f.Clock.Now = f.Clock.Now.AddSeconds(1);
+                await f.Diary.Put(friend.IdentityId, Security.Id(), f.Input(joined, 9) with { MovieId = movie });
+            }
+        }
+
+        var ids = new List<int>();
+        string? cursor = null;
+        var pages = 0;
+        do
+        {
+            var page = await f.Groups.Matches(me.IdentityId, group.Id, group.MembershipId, cursor, 3);
+            ids.AddRange(page.Items.Select(m => m.Movie.Id));
+            cursor = page.NextCursor;
+            pages++;
+        } while (cursor is not null);
+
+        Assert.Equal([7, 6, 5, 4, 3, 2, 1], ids);
+        Assert.Equal(3, pages);
+        var first = await f.Groups.Matches(me.IdentityId, group.Id, group.MembershipId, null, 3);
+        var other = await f.Directory.CreateIdentity();
+        var otherGroup = await f.Directory.CreateGroup(other.IdentityId, "Other", "Other");
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() =>
+            f.Groups.Matches(other.IdentityId, otherGroup.Id, otherGroup.MembershipId, first.NextCursor, 3))).Status);
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() =>
+            f.Groups.Matches(me.IdentityId, group.Id, group.MembershipId, null, 101))).Status);
+    }
+
     private sealed class ReadProbe
     {
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);

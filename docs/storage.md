@@ -98,6 +98,12 @@ The feed retains cursor pagination (default 30, maximum 100 items). Member share
 
 Per-movie statistics reuse the bounded page-enrichment path. Missing or temporarily unavailable movie metadata still produces a "Movie unavailable" placeholder without hiding the visit. Storage rows, response shapes, page sizes, and cursor formats are unchanged.
 
+## Circle Matches API
+
+`GET /groups/{groupId}/matches?membershipId={membershipId}&limit=30&cursor=...` returns
+`{ "items": [{ "movie": { ... }, "ratings": [{ "identityId": "...", "displayName": "...", "ratingHalfStars": 9 }], "latestAt": "..." }], "nextCursor": null }`.
+It shares the authenticated 60-per-minute movie bucket. No new rows are written: each request reads every other live member's complete `r_<groupId>_<membershipId>_` rating index (all rated, currently shared, non-deleted visits under that incarnation) and the caller's `d_` diary rows, in batches of 1000 with at most eight member queries in flight. Visits rated at least 8 half-stars qualify. Movies with any active caller visit, private ones included, are excluded; the live roster and the caller's membership incarnation are rechecked after the reads, so departed or rejoined members contribute nothing from old incarnations. Each movie appears once with every member's best qualifying rating, ordered by rating then roster order. Pages are ordered by newest qualifying `updatedAt`, then movie ID; only the returned page fetches movie metadata, with the usual "Movie unavailable" fallback. Cursors are scoped to the circle and caller membership incarnation. Because the full history is re-read per page, cost grows with the circle's rated history; this suits small private circles, and a materialized index would be needed for much larger histories.
+
 ## Circle wishlist API
 
 The private device wishlist is never uploaded implicitly. Sharing does not create a viewing or affect statistics.

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 
 namespace TheaterLog;
 
@@ -52,6 +53,94 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
             .ThenBy(r => r.Viewing.Id).Take(100).ToArray(), fresh.Members);
         return new(values.Length == 0 ? null : values.Average(), seenMembers,
             fresh.Members.Where(m => seenMembers.All(s => s.IdentityId != m.IdentityId)).Select(m => new Member(m.IdentityId, m.DisplayName)).ToArray(), items);
+    }
+
+    /// <summary>
+    /// Movies other live members rated 4+ stars on any visit currently shared with this circle, excluding every movie the
+    /// caller has an active log for (private ones included). Reads each member's full <c>r_</c> rating index and the
+    /// caller's <c>d_</c> diary in bounded batches, then pages by newest qualifying activity.
+    /// </summary>
+    public async Task<Page<CircleMatch>> Matches(string identityId, string groupId, string membershipId, string? cursor, int limit)
+    {
+        DiaryService.Limit(limit);
+        Security.Uuid(membershipId);
+        var group = await AuthorizeMembership(identityId, groupId, membershipId);
+        var scope = $"matches:{groupId}:{membershipId}";
+        var after = Cursor.Decode(cursor, scope, "");
+        if (after.Length > 0 && (after.Length != 30 || after[19] != '_' || after.Where((c, i) => i != 19).Any(c => !char.IsAsciiDigit(c))))
+            throw ApiException.Bad("Invalid cursor.");
+
+        var candidates = new ConcurrentBag<(Membership Member, Viewing Viewing)>();
+        var logged = new HashSet<int>();
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = 8 };
+        await ReadAll(identityId, "d_", "d`", row => { var v = row.As<Viewing>(); if (!v.Deleted) logged.Add(v.MovieId); });
+        await Parallel.ForEachAsync(group.Members.Where(m => m.IdentityId != identityId), parallel, async (member, _) =>
+        {
+            var prefix = "r_" + groupId + "_" + member.MembershipId + "_";
+            await ReadAll(member.IdentityId, prefix, prefix + "~", row =>
+            {
+                var viewing = row.As<Viewing>();
+                if (!viewing.Deleted && viewing.GroupId == groupId && viewing.MembershipId == member.MembershipId &&
+                    viewing.RatingHalfStars >= CircleMatchRules.MinimumRatingHalfStars)
+                    candidates.Add((member, viewing));
+            });
+        });
+        // Recheck the live roster after storage reads, so removed/rejoined members cannot leak old shares.
+        var fresh = await AuthorizeMembership(identityId, groupId, membershipId);
+        var roster = fresh.Members.ToList();
+        var ranked = candidates
+            .Where(c => !logged.Contains(c.Viewing.MovieId) && roster.Any(m => m.IdentityId == c.Member.IdentityId && m.MembershipId == c.Member.MembershipId))
+            .GroupBy(c => c.Viewing.MovieId)
+            .Select(g =>
+            {
+                var latest = g.Max(c => c.Viewing.UpdatedAt);
+                var ratings = g.GroupBy(c => c.Member.IdentityId)
+                    .Select(m => (Member: m.First().Member, Rating: m.Max(c => c.Viewing.RatingHalfStars!.Value)))
+                    .OrderByDescending(m => m.Rating).ThenBy(m => roster.FindIndex(r => r.IdentityId == m.Member.IdentityId))
+                    .Select(m => new CircleMatchRating(m.Member.IdentityId, m.Member.DisplayName, m.Rating)).ToArray();
+                return (Key: MatchKey(latest, g.Key), MovieId: g.Key, Latest: latest, Ratings: ratings);
+            })
+            .Where(m => string.CompareOrdinal(m.Key, after) > 0)
+            .OrderBy(m => m.Key, StringComparer.Ordinal).Take(limit + 1).ToArray();
+        var page = ranked.Take(limit).ToArray();
+        var items = new CircleMatch[page.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, page.Length), parallel, async (index, _) =>
+        {
+            var match = page[index];
+            items[index] = new(await MovieOrPlaceholder(match.MovieId), match.Ratings, match.Latest);
+        });
+        return new(items, ranked.Length > limit ? Cursor.Encode(scope, page[^1].Key) : null);
+    }
+
+    private async Task<GroupState> AuthorizeMembership(string identityId, string groupId, string membershipId)
+    {
+        var group = await directory.AuthorizeGroup(identityId, groupId);
+        if (group.Members.Single(m => m.IdentityId == identityId).MembershipId != membershipId)
+            throw ApiException.Conflict("Membership changed. Refresh the circle.");
+        return group;
+    }
+
+    private async Task ReadAll(string partition, string from, string to, Action<Stored> each)
+    {
+        var start = from;
+        while (true)
+        {
+            var rows = await store.Query(partition, start, to, 1000);
+            foreach (var row in rows) each(row);
+            if (rows.Count < 1000) return;
+            start = rows[^1].Key + "!";
+        }
+    }
+
+    private static string MatchKey(DateTimeOffset latest, int movieId) =>
+        (DateTimeOffset.MaxValue.Ticks - latest.UtcTicks).ToString("D19", CultureInfo.InvariantCulture) + "_" +
+        movieId.ToString("D10", CultureInfo.InvariantCulture);
+
+    private async Task<Movie> MovieOrPlaceholder(int movieId)
+    {
+        try { return await movies.Get(movieId); }
+        catch (ApiException e) when (e.Status is 404 or 429 or 503)
+        { return new Movie(movieId, "Movie unavailable", "", null, null, null); }
     }
 
     private async Task<FeedItem[]> MapPage((Membership Member, Viewing Viewing)[] page, IReadOnlyList<Membership> roster)

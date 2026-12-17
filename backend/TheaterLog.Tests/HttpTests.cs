@@ -162,6 +162,28 @@ public sealed class HttpTests
     }
 
     [Fact]
+    public async Task CircleMatchesRouteUsesCamelCaseContract()
+    {
+        var f = new Fixture();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
+        var owner = await f.Directory.CreateIdentity();
+        var friend = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        var joined = await f.Directory.JoinGroup(friend.IdentityId, group.JoinCode!, "Friend");
+        await f.Diary.Put(friend.IdentityId, Security.Id(), f.Input(joined, 9));
+        var read = new Request("GET", query: "?membershipId=" + group.MembershipId);
+        read.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        var response = await api.Run(read, $"groups/{group.Id}/matches");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains($"\"ratings\":[{{\"identityId\":\"{friend.IdentityId}\",\"displayName\":\"Friend\",\"ratingHalfStars\":9}}]", Read(response));
+        Assert.Contains("\"latestAt\":", Read(response));
+        Assert.Contains("\"nextCursor\":null", Read(response));
+        var missing = new Request("GET");
+        missing.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(missing, $"groups/{group.Id}/matches")).StatusCode);
+    }
+
+    [Fact]
     public async Task ReactionRoutesUseCamelCaseContract()
     {
         var f = new Fixture();

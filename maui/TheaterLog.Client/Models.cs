@@ -202,6 +202,7 @@ public sealed record SessionState
 [JsonSerializable(typeof(WishlistItem))]
 [JsonSerializable(typeof(PutWishlist))]
 [JsonSerializable(typeof(Page<WishlistItem>), TypeInfoPropertyName = "WishlistPage")]
+[JsonSerializable(typeof(Page<CircleMatch>), TypeInfoPropertyName = "CircleMatchPage")]
 [JsonSerializable(typeof(SharedWishlistData))]
 [JsonSerializable(typeof(PushConfiguration))]
 [JsonSerializable(typeof(PutPushDevice))]

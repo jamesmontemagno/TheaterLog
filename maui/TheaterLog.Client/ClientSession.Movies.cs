@@ -115,7 +115,27 @@ public sealed partial class ClientSession
     }
 
     /// <summary>Circle statistics for a movie, or null when there is no circle (or membership was just lost).</summary>
-    public async Task<MovieStats?> StatsAsync(int movieId, CancellationToken cancellation = default)
+    public Task<MovieStats?> StatsAsync(int movieId, CancellationToken cancellation = default) =>
+        CircleReadAsync(group => $"groups/{Uri.EscapeDataString(group.Id)}/movies/{movieId.ToString(CultureInfo.InvariantCulture)}/stats",
+            ClientJson.Default.MovieStats, cancellation);
+
+    /// <summary>
+    /// One page of Circle Matches: movies other members rated 4+ stars that this identity hasn't logged on the server.
+    /// Null when there is no circle (or membership was just lost). Callers also hide local, unsynced logs with
+    /// <see cref="CircleMatchPresentation.Unlogged"/>.
+    /// </summary>
+    public Task<Page<CircleMatch>?> CircleMatchesAsync(string? cursor = null, CancellationToken cancellation = default) =>
+        CircleReadAsync(group =>
+        {
+            var path = $"groups/{Uri.EscapeDataString(group.Id)}/matches?membershipId={Uri.EscapeDataString(group.MembershipId)}" +
+                $"&limit={CircleMatchPageSize.ToString(CultureInfo.InvariantCulture)}";
+            return cursor is null ? path : path + "&cursor=" + Uri.EscapeDataString(cursor);
+        }, ClientJson.Default.CircleMatchPage, cancellation);
+
+    private const int CircleMatchPageSize = 30;
+
+    private async Task<T?> CircleReadAsync<T>(Func<Group, string> path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
+        CancellationToken cancellation) where T : class
     {
         string identityId;
         Group? group;
@@ -133,12 +153,11 @@ public sealed partial class ClientSession
         finally { operation.Release(); }
         if (group is null) return null;
         var signature = DiaryMath.SharingSignature(group);
-        MovieStats? stats = null;
+        T? result = null;
         Exception? failure = null;
         try
         {
-            stats = await api.GetAsync($"groups/{Uri.EscapeDataString(group.Id)}/movies/{movieId.ToString(CultureInfo.InvariantCulture)}/stats",
-                ClientJson.Default.MovieStats, cancellation);
+            result = await api.GetAsync(path(group), type, cancellation);
         }
         catch (Exception error) { failure = error; }
 
@@ -160,7 +179,7 @@ public sealed partial class ClientSession
             if (failure is ApiException { Status: HttpStatusCode.Unauthorized })
                 await RevokeAndPublishAsync();
             if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-            return stats;
+            return result;
         }
         finally { operation.Release(); }
     }

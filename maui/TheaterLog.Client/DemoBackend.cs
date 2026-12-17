@@ -122,6 +122,28 @@ public sealed class DemoBackend : HttpMessageHandler
             var id = int.TryParse(statsMovie, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
             return Ok(DemoCatalog.Stats(id, AllFeed()), ClientJson.Default.MovieStats);
         }
+        if (get && path is ["groups", var matchGroup, "matches"])
+        {
+            RequireGroup(matchGroup);
+            if (query.GetValueOrDefault("membershipId") != DemoCatalog.Group.MembershipId)
+                throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed.");
+            var logged = viewings.Values.Where(v => !v.Deleted).Select(v => v.MovieId).ToHashSet();
+            var all = AllFeed()
+                .Where(f => f.IdentityId != DemoCatalog.IdentityId && !logged.Contains(f.Movie.Id) &&
+                    f.RatingHalfStars >= CircleMatchRules.MinimumRatingHalfStars)
+                .GroupBy(f => f.Movie.Id)
+                .Select(g => new CircleMatch(g.First().Movie, g.GroupBy(f => f.IdentityId)
+                    .Select(m => new CircleMatchRating(m.Key, m.First().DisplayName, m.Max(f => f.RatingHalfStars!.Value)))
+                    .OrderByDescending(r => r.RatingHalfStars).ThenBy(r => r.DisplayName, StringComparer.Ordinal).ToList(),
+                    g.Max(f => f.UpdatedAt)))
+                .OrderByDescending(m => m.LatestAt).ThenBy(m => m.Movie.Id).ToList();
+            var offset = Number(query, "cursor", 0);
+            var limit = Math.Clamp(Number(query, "limit", 30), 1, 100);
+            var items = all.Skip(offset).Take(limit).ToList();
+            var next = offset + items.Count;
+            return Ok(new Page<CircleMatch>(items, next < all.Count ? next.ToString(CultureInfo.InvariantCulture) : null),
+                ClientJson.Default.CircleMatchPage);
+        }
         if (path is ["groups", var wishlistGroup, "wishlist", ..])
         {
             RequireGroup(wishlistGroup);

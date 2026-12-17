@@ -507,7 +507,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Sample actor"].waitForNonExistence(timeout: 5))
     }
 
-    func testDiscoverSwitchesBetweenUpcomingAndRecentSearchResults() {
+    func testDiscoverSwitchesBetweenUpcomingSearchesAndCircleMatches() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
@@ -515,8 +515,12 @@ import XCTest
         let sections = app.segmentedControls["discoverSection"]
         XCTAssertTrue(sections.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["movie-329865"].waitForExistence(timeout: 5))
-        sections.buttons["Recent Searches"].tap()
+        sections.buttons["Searches"].tap()
         XCTAssertTrue(app.staticTexts["No recent searches"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["movie-329865"].exists)
+        // The demo circle rated Parasite 5 stars; Arrival is hidden because the demo diary already logs it.
+        sections.buttons["Circle Matches"].tap()
+        XCTAssertTrue(app.buttons["movie-496243"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["movie-329865"].exists)
         sections.buttons["Upcoming"].tap()
         XCTAssertTrue(app.buttons["movie-329865"].waitForExistence(timeout: 5))

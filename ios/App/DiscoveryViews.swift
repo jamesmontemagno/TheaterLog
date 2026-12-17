@@ -271,11 +271,14 @@ struct WishlistSharingView: View {
 struct SearchView: View {
     private enum BrowseSection: String, CaseIterable {
         case upcoming = "Upcoming"
-        case recent = "Recent Searches"
+        case recent = "Searches"
+        case matches = "Circle Matches"
     }
     private struct SearchRequest: Hashable {
         let query: String
         let section: BrowseSection
+        let identityId: String?
+        let group: GroupAccessSignature
     }
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -291,15 +294,31 @@ struct SearchView: View {
     @State private var showingSavedUpcomingFallback = false
     @State private var crewRefresh = UUID()
     @State private var loadedRequest: SearchRequest?
+    @State private var matches: [CircleMatch] = []
+    @State private var matchCursor: String?
+    @State private var matchesLoaded = false
+    @State private var matchError: String?
     private var columns: [GridItem] {
         dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 18)]
     }
+    private var matchesAvailable: Bool { model.group != nil && model.isAuthenticated }
+    private var sections: [BrowseSection] { matchesAvailable ? BrowseSection.allCases : [.upcoming, .recent] }
+    private var showingMatches: Bool { !loggingMode && query.trimmed.isEmpty && section == .matches }
+    private var currentRequest: SearchRequest {
+        SearchRequest(query: query, section: section, identityId: model.identityId, group: GroupAccessSignature(model.group))
+    }
+    private var visibleMatches: [CircleMatch] { CircleMatches.unlogged(matches, entries: model.entries) }
     private var displayedMovies: [Movie] {
         if query.trimmed.isEmpty {
             if loggingMode { return model.wishlist }
             if section == .recent { return model.cachedRecentSearchMovies() }
+            if section == .matches { return visibleMatches.map(\.movie) }
         }
         return results
+    }
+    private var showsMore: Bool {
+        if showingMatches { return matchCursor != nil && matchesLoaded }
+        return more && (!query.trimmed.isEmpty || section == .upcoming)
     }
     private func upcomingMovies(_ movies: [Movie]) -> [Movie] {
         model.isDemo ? movies : MovieReleaseDate.filterCurrentAndUpcoming(movies)
@@ -307,6 +326,7 @@ struct SearchView: View {
     private var sectionHeading: String {
         if loggingMode { return "ON YOUR RADAR" }
         if section == .recent { return "RECENT SEARCH RESULTS" }
+        if section == .matches { return "RATED 4+ BY YOUR CIRCLE" }
         if model.isDemo { return "SAMPLE FILMS" }
         return showingSavedUpcomingFallback ? "SAVED FILMS" : "UPCOMING IN THEATERS"
     }
@@ -322,7 +342,7 @@ struct SearchView: View {
                                 .foregroundStyle(.secondary)
                         } else {
                             Picker("Browse movies", selection: $section) {
-                                ForEach(BrowseSection.allCases, id: \.self) { item in
+                                ForEach(sections, id: \.self) { item in
                                     Text(item.rawValue).tag(item)
                                 }
                             }
@@ -331,10 +351,10 @@ struct SearchView: View {
                         }
                         TheaterOverline(text: sectionHeading)
                     }
-                    if let message, !query.trimmed.isEmpty || section == .upcoming {
+                    if let message, !query.trimmed.isEmpty || section != .recent {
                         Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
                     }
-                    if loading && results.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
+                    if loading && displayedMovies.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
                     if loggingMode && query.trimmed.isEmpty && displayedMovies.isEmpty {
                         ContentUnavailableView("Nothing on your radar yet", systemImage: "gift",
                             description: Text("Search for a movie, open its details, and tap Wishlist to save it here."))
@@ -346,6 +366,13 @@ struct SearchView: View {
                                     PosterCard(movie: movie)
                                     if loggingMode && query.trimmed.isEmpty {
                                         WishlistCrewStatus(movie: movie, refresh: crewRefresh)
+                                    }
+                                    if showingMatches, let match = matches.first(where: { $0.id == movie.id }) {
+                                        Label(CircleMatches.attribution(match), systemImage: "star.fill")
+                                            .font(.caption).foregroundStyle(theme.accent)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .accessibilityLabel(CircleMatches.accessibilityLabel(match))
+                                            .accessibilityIdentifier("circle-match-\(movie.id)")
                                     }
                                 }
                             }
@@ -361,7 +388,21 @@ struct SearchView: View {
                         ContentUnavailableView("No recent searches", systemImage: "clock",
                             description: Text("Search for a film to see it here later."))
                     }
-                    if more && (!query.trimmed.isEmpty || section == .upcoming) {
+                    if showingMatches && !loading && displayedMovies.isEmpty {
+                        if let matchError {
+                            ContentUnavailableView {
+                                Label("Couldn't load circle matches", systemImage: "exclamationmark.triangle")
+                            } description: {
+                                Text(matchError)
+                            } actions: {
+                                Button("Try Again") { Task { await search() } }.buttonStyle(.glass)
+                            }
+                        } else if matchesLoaded {
+                            ContentUnavailableView("No circle matches yet", systemImage: "person.2",
+                                description: Text("Films someone in your circle rates 4 stars or higher show up here until you log them yourself."))
+                        }
+                    }
+                    if showsMore {
                         Button(loading ? "Loading…" : "More films") { Task { await loadMore() } }
                             .buttonStyle(.glass).disabled(loading).frame(maxWidth: .infinity)
                     }
@@ -372,10 +413,14 @@ struct SearchView: View {
             .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
-            .task(id: SearchRequest(query: query, section: section)) {
+            .task(id: currentRequest) {
                 // Returning from a detail view restarts this task; keep loaded results and scroll position.
-                if loadedRequest == SearchRequest(query: query, section: section) { return }
+                if loadedRequest == currentRequest { return }
                 await search()
+            }
+            .onChange(of: matchesAvailable) {
+                // Leaving the circle removes the segment; typed search is kept.
+                if !matchesAvailable && section == .matches { section = .upcoming }
             }
             .refreshable {
                 if loggingMode && query.trimmed.isEmpty {
@@ -387,9 +432,13 @@ struct SearchView: View {
     }
     private func search() async {
         let term = query.trimmed
-        let request = SearchRequest(query: query, section: section)
+        let request = currentRequest
         loadedRequest = nil
         more = false; page = 1; message = nil; showingSavedUpcomingFallback = false
+        if term.isEmpty && !loggingMode && section == .matches {
+            await loadMatches(reset: true)
+            return
+        }
         results = term.isEmpty && !loggingMode ? [] : model.cachedSearch(term)
         if term.isEmpty && (loggingMode || section == .recent) { loading = false; loadedRequest = request; return }
         loading = true
@@ -417,7 +466,32 @@ struct SearchView: View {
             if let error = error as? APIError, error.status == 401 || error.status == 403 { await model.handle(error) }
         }
     }
+    /// Loads the first (or, with `reset: false`, the next) Circle Matches page for the current identity and circle access.
+    private func loadMatches(reset: Bool) async {
+        let request = currentRequest
+        if reset { matches = []; matchCursor = nil; matchesLoaded = false }
+        matchError = nil; message = nil
+        loading = true
+        do {
+            let response = try await model.circleMatches(cursor: reset ? nil : matchCursor)
+            try Task.checkCancellation()
+            guard request == currentRequest else { return }
+            matches = CircleMatches.merging(matches, response?.items ?? [])
+            matchCursor = response?.nextCursor
+            matchesLoaded = true
+            loading = false
+            loadedRequest = request
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError), request == currentRequest else { return }
+            loading = false
+            loadedRequest = request
+            // Keep matches already shown; only an empty list switches to the retry state.
+            if matches.isEmpty { matchError = error.localizedDescription }
+            else { message = "Couldn't load more matches. \(error.localizedDescription)" }
+        }
+    }
     private func loadMore() async {
+        if showingMatches { await loadMatches(reset: false); return }
         let term = query.trimmed
         loading = true
         do {

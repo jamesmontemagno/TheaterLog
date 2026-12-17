@@ -40,3 +40,15 @@ public static class CommentLimits
     public const int MaxPerLog = 30;
 }
 public record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
+
+/// <summary>
+/// A movie that other current circle members rated at least <see cref="CircleMatchRules.MinimumRatingHalfStars"/> on a
+/// shared visit, and that the caller has not logged. <see cref="Ratings"/> lists each member once with their best rating.
+/// </summary>
+public record CircleMatch(Movie Movie, IReadOnlyList<CircleMatchRating> Ratings, DateTimeOffset LatestAt);
+public record CircleMatchRating(string IdentityId, string DisplayName, int RatingHalfStars);
+public static class CircleMatchRules
+{
+    /// <summary>Four stars.</summary>
+    public const int MinimumRatingHalfStars = 8;
+}

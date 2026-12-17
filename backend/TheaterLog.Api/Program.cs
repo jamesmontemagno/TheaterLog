@@ -40,6 +40,8 @@ var host = builder
         services.AddSingleton<IMovies, TmdbMovies>();
         services.AddSingleton<GroupQueries>();
         services.AddSingleton<WishlistService>();
+        services.AddSingleton<IPushSender, NotificationHubSender>();
+        services.AddSingleton<PushService>();
         services.AddSingleton<MovieCacheMaintenance>();
         services.AddApplicationInsightsTelemetryWorkerService(options =>
         {
@@ -54,4 +56,5 @@ var host = builder
         services.AddSingleton<IAppEvents, AppEvents>();
     })
     .Build();
+_ = host.Services.GetRequiredService<IPushSender>();
 await host.RunAsync();

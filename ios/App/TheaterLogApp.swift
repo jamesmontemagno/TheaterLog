@@ -6,6 +6,7 @@ import TheaterLogCore
 
 @main
 struct TheaterLogApp: App {
+    @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     @State private var model: AppModel?
     @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.automatic.rawValue
     private let startupError: String?
@@ -86,7 +87,15 @@ struct TheaterLogApp: App {
                     .modelContainer(model.store.container)
                     .preferredColorScheme(theme.preferredColorScheme)
                     .font(.system(.body, design: theme.isRetro ? .serif : .default))
-                    .task { await model.start() }
+                    .tint(.cinemaGold)
+                    .task {
+                        pushDelegate.onToken = { [weak model] token in Task { await model?.receivePushToken(token) } }
+                        pushDelegate.onFailure = { [weak model] in
+                            guard model?.canUsePush == true else { return }
+                            model?.pushError = "Device notification registration failed. Retry in Settings."
+                        }
+                        await model.start()
+                    }
             } else {
                 ContentUnavailableView("Your diary is safe", systemImage: "externaldrive.badge.exclamationmark",
                     description: Text("The local store could not open. No data was reset. Restart the app or contact support.\n\(startupError ?? "")"))
@@ -234,6 +243,11 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.sync() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .circlePushOpened)) { _ in
+            selectedTab = 0
+            settings = false
+            Task { await model.sync() }
         }
         .overlay {
             if scenePhase != .active {

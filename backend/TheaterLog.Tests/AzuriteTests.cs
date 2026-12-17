@@ -7,6 +7,54 @@ namespace TheaterLog.Tests;
 public sealed class AzuriteTests
 {
     [AzuriteFact]
+    public async Task PushOutboxRegistrationAndDeliveryUseRealConditionalTableTransactions()
+    {
+        var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";
+        var table = new TableClient(connection, "TheaterLogPushTest" + Guid.NewGuid().ToString("N"));
+        await table.CreateIfNotExistsAsync();
+        try
+        {
+            var store = new TableStore(table);
+            var f = new Fixture(store);
+            var owner = await f.Directory.CreateIdentity();
+            var recipient = await f.Directory.CreateIdentity();
+            var group = await f.Directory.CreateGroup(owner.IdentityId, "Push test", "Owner");
+            var joined = await f.Directory.JoinGroup(recipient.IdentityId, group.JoinCode!, "Recipient");
+            var sender = new IntegrationSender();
+            var devices = new PushService(store, sender, f.Clock);
+            var user = await f.Directory.Authenticate("Bearer " + recipient.Credential);
+            var input = new PutPushDevice("fcmV1", "synthetic-token", group.Id, joined.MembershipId, true, true, true);
+            await devices.Register(user, input);
+            await devices.Register(await f.Directory.Authenticate("Bearer " + owner.Credential),
+                new("fcmV1", "owner-token", group.Id, group.MembershipId, false, false, true));
+            f.Clock.Now = f.Clock.Now.AddSeconds(1);
+            var viewingInput = f.Input(group);
+            var logId = Security.Id();
+            await Task.WhenAll(f.Diary.Put(owner.IdentityId, logId, viewingInput), f.Diary.Put(owner.IdentityId, logId, viewingInput));
+            await new WishlistService(store, f.Directory, new FakeMovies(), f.Clock).Put(owner.IdentityId, group.Id, 42,
+                new(group.MembershipId, true, null, Security.Id()));
+            await f.Groups.Comment(recipient.IdentityId, group.Id, owner.IdentityId, logId, Security.Id(), "A real-table reply.");
+            Assert.Equal(3, (await store.Query(owner.IdentityId, "pn_", "pn`", 10)).Count);
+            var worker = new PushWorker(store, sender, devices, f.Clock);
+            await worker.Deliver(owner.IdentityId);
+            Assert.Equal(3, sender.Sends);
+            Assert.Empty(await store.Query(owner.IdentityId, "pn_", "pn`", 10));
+            await devices.Register(user, input with { GroupId = null, MembershipId = null, Logs = false, Wishlist = false, Replies = false });
+            Assert.Empty(await store.Query("directory", PushService.DevicePrefix(recipient.IdentityId),
+                PushService.DevicePrefix(recipient.IdentityId) + "~", 10));
+            Assert.Null(await store.Get("directory", PushService.ClaimKey(input)));
+        }
+        finally { await table.DeleteAsync(); }
+    }
+
+    private sealed class IntegrationSender : IPushSender
+    {
+        public bool Enabled => true;
+        public int Sends { get; private set; }
+        public Task Send(PutPushDevice device, PushEvent notification) { Sends++; return Task.CompletedTask; }
+    }
+
+    [AzuriteFact]
     public async Task RealTableTransactionsAndPagination()
     {
         var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";

@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Observation
 import TheaterLogCore
+import CryptoKit
 
 @MainActor @Observable final class AppModel {
     static let revokedCredentialMessage = "Your credential was revoked. Your private diary and unsynced visits remain on this device. Open Settings to export any unsynced work before recovering; recovery replaces the local diary. Personal wishlists are kept separately for each identity."
@@ -27,6 +28,15 @@ import TheaterLogCore
     /// Bumps once per successful sync so views can refresh server data without reacting to every sync start/stop.
     private(set) var completedSyncs = 0
     var isBusy = false
+    var pushPreferences: PushPreferences?
+    var pushError: String?
+    var isPushBusy = false
+    @ObservationIgnored var pushCredentialFingerprint: String?
+    @ObservationIgnored var pushTokens = PushTokenState()
+    @ObservationIgnored var lastPushRequest: PutPushDevice?
+    @ObservationIgnored var lastPushRefresh: Date?
+    @ObservationIgnored var pushSettingsLoaded = false
+    var canUsePush: Bool { !isolated && !isDemo }
     var errorMessage: String?
     private(set) var syncError: String?
     var recoveryCode: String?
@@ -127,6 +137,7 @@ import TheaterLogCore
             try store.context.save()
             try reload()
             if !isolated {
+                do { try loadPushSettings() } catch { pushError = error.localizedDescription }
                 if hasIdentity && !isAuthenticated {
                     errorMessage = Self.revokedCredentialMessage
                 }
@@ -162,6 +173,10 @@ import TheaterLogCore
     func authenticate(recovery: String? = nil) async {
         guard !isDemo else {
             errorMessage = "Identity and recovery are unavailable in demo mode."
+            return
+        }
+        guard !isPushBusy else {
+            errorMessage = "Wait for notification setup to finish before recovering or switching identity."
             return
         }
         guard !isBusy else { return }
@@ -202,6 +217,7 @@ import TheaterLogCore
     private func saveCredential(_ credential: Credential) throws {
         let saved = String(decoding: try JSONEncoder().encode(credential), as: UTF8.self)
         try KeychainVault.write(saved, account: "credential")
+        pushCredentialFingerprint = SHA256.hash(data: Data(credential.token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     func createGroup(name: String, displayName: String) async {
@@ -338,6 +354,10 @@ import TheaterLogCore
             ArtworkLoader.clear()
             self.recoveryCode = nil
             self.isAuthenticated = false
+            try KeychainVault.remove("circlePushPreferences")
+            self.pushPreferences = nil
+            self.lastPushRequest = nil
+            self.pushCredentialFingerprint = nil
             self.syncError = nil
             try self.reload()
         }
@@ -347,8 +367,8 @@ import TheaterLogCore
             errorMessage = "Group and identity changes are unavailable in demo mode."
             return
         }
-        guard !isBusy, !isSyncing, isAuthenticated else {
-            errorMessage = "Wait for sync to finish, or recover your identity before changing group settings."
+        guard !isBusy, !isSyncing, !isPushBusy, isAuthenticated else {
+            errorMessage = "Wait for sync or notification setup to finish, or recover your identity before changing group settings."
             return
         }
         isBusy = true
@@ -423,6 +443,7 @@ import TheaterLogCore
             syncFailures = 0
             syncError = nil
             completedSyncs += 1
+            await refreshPushRegistration()
         } catch {
             guard epoch == generation else { return }
             syncFailures += 1

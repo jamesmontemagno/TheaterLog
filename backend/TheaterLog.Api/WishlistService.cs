@@ -6,7 +6,7 @@ namespace TheaterLog;
 public record WishlistMutation(string Fingerprint, WishlistState Result);
 public record WishlistCleanup(string IdentityId, string GroupId, string MembershipId);
 
-public sealed class WishlistService(IStore store, DirectoryService directory, IMovies movies)
+public sealed class WishlistService(IStore store, DirectoryService directory, IMovies movies, TimeProvider? clock = null)
 {
     public static string Prefix(string groupId, string membershipId) => $"w_{groupId}_{membershipId}_";
     public static Write Retire(Membership member, string groupId) =>
@@ -41,7 +41,7 @@ public sealed class WishlistService(IStore store, DirectoryService directory, IM
         var key = prefix + "s_" + Key(movieId);
         for (var attempt = 0; attempt < 12; attempt++)
         {
-            await Authorize(identityId, groupId, input.MembershipId);
+            var notificationGroup = await Authorize(identityId, groupId, input.MembershipId);
             var replay = (await store.Get(identityId, receiptKey))?.As<WishlistMutation>();
             if (replay is not null)
             {
@@ -66,6 +66,15 @@ public sealed class WishlistService(IStore store, DirectoryService directory, IM
                     Write.Put(receiptKey, new WishlistMutation(fingerprint, result))
                 };
                 var indexKey = prefix + "a_" + Key(movieId);
+                var activityKey = prefix + "n_" + Key(movieId);
+                var activity = await store.Get(identityId, activityKey);
+                if (input.Shared && row?.As<WishlistState>().Shared != true)
+                {
+                    writes.Add(Write.Put(activityKey, input.MutationId, activity?.ETag));
+                    writes.Add(PushEvents.Enqueue(identityId, input.MutationId, notificationGroup, input.MembershipId,
+                        "wishlist", Key(movieId), input.MutationId, (clock ?? TimeProvider.System).GetUtcNow()));
+                }
+                else if (!input.Shared && activity is not null) writes.Add(Write.Delete(activity));
                 var index = await store.Get(identityId, indexKey);
                 if (input.Shared) writes.Add(Write.Put(indexKey, result, index?.ETag));
                 else if (index is not null) writes.Add(Write.Delete(index));

@@ -33,7 +33,16 @@ targets:
       properties:
         THEATERLOG_API_URL: "$(THEATERLOG_API_URL)"
         SENTRY_DSN: "$(SENTRY_DSN)"
+    entitlements:
+      path: TheaterLog.entitlements
+      properties:
+        aps-environment: "$(APS_ENVIRONMENT)"
     settings:
+      configs:
+        Debug:
+          APS_ENVIRONMENT: development
+        Release:
+          APS_ENVIRONMENT: production
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.refractored.theaterlog
         CODE_SIGN_STYLE: Automatic

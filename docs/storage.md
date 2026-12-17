@@ -44,6 +44,9 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Partition key | Row-key family | Stored data |
 | --- | --- | --- |
 | `directory` | `i_<identityId>` | Identity ID, credential hash, recovery-code hash, and current group ID. Raw credentials and recovery codes are not stored. |
+| `directory` | `pd_<identityId>_<platformTokenHash>` | Push device token/platform, current circle/incarnation consent, per-type opt-in times, credential hash and 30-day expiry. Maximum five registrations per identity. |
+| `directory` | `pc_<platformTokenHash>` | Current token owner's device-row key, atomically committed with registration; old identities cannot deliver to a reassigned token. |
+| `directory` | `pr_<identityId>` | Device-registration cleanup marker, committed with identity deletion. |
 | `directory` | `g_<groupId>` | Group state and roster, including each member's membership incarnation. The group record also contains the active invite code and its hash. |
 | `directory` | `j_<inviteHash>` | Invite lookup from a hashed invite code to a group ID. |
 | `directory` | `q_<...>`, `z_<identityId>` | Viewing-deletion jobs and deleted-identity cleanup markers. |
@@ -52,10 +55,12 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Identity UUID | `d_<viewingId>` | Current diary listing projection. Deleted viewings are removed from this projection. |
 | Identity UUID | `e_<20-digit-sequence>` | Ordered change history used by incremental sync. |
 | Identity UUID | `m_<mutationId>` | Idempotency record, so a retry of the same mutation can return its prior result. |
+| Identity UUID | `pn_<mutationId>` | Circle push outbox event committed with its source mutation: source/incarnation, recipient-incarnation snapshot, creation time, successful-device checkpoints, retry time and worker lease. Expires after 24 hours. No review or movie title. |
 | Identity UUID | `a_<viewingId>_<sequence>` | References to that viewing's history and mutation rows, used to scrub copies after deletion. |
 | Identity UUID | `s_...`, `t_...`, `r_...` | Denormalized viewing rows indexed for group feeds, per-movie seen/review queries, and latest ratings. Keys include the group and membership incarnation. |
 | Identity UUID | `w_<groupId>_<membershipId>_s_<10-digit-movieId>` | Versioned shared-wishlist state, including unshared tombstones. Independent of private wishlist and viewing data. |
 | Identity UUID | `w_<groupId>_<membershipId>_a_<10-digit-movieId>` | Active wishlist index; removed atomically with unsharing. |
+| Identity UUID | `w_<groupId>_<membershipId>_n_<10-digit-movieId>` | Current wishlist-addition mutation ID, preserved across redundant shared saves and removed on unshare. Fences push events from earlier remove/re-add cycles. |
 | Identity UUID | `w_<groupId>_<membershipId>_m_<mutationId>` | Exact wishlist mutation fingerprint and original result for safe lost-response retries. |
 | Identity UUID | `wf_<groupId>_<membershipId>` | Small permanent retirement fence blocking late writes during bounded cleanup. |
 | `directory` | `wc_<identityId>_<membershipId>` | Retired wishlist-incarnation cleanup job, committed with membership revocation. |
@@ -67,6 +72,7 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | `movies` | `details_lock_<id>` | Short, conditional-write lease for an extended-details cache fill. Uses the same `CacheValue` envelope as cache rows so maintenance can reclaim abandoned leases. |
 | `throttle` | `<category>_<keyHash>` | Rate-limit counter and time window. |
 | `maintenance` | `movieCache` | Cursor checkpoint for the bounded movie-cache expiration sweep. |
+| `maintenance` | `pushCursor` | Last scanned directory identity key for the bounded minute-by-minute push worker. |
 
 The identity partition is the unit of diary storage and querying. Prefixes make it possible to read a page or index with a row-key range instead of scanning all records. The `s_`, `t_`, and `r_` rows duplicate viewing JSON intentionally: Azure Table Storage does not provide relational joins or arbitrary secondary indexes.
 
@@ -83,6 +89,8 @@ For a viewing mutation, the service checks the client's `expectedVersion`, reads
 Transactions cannot span partitions. Group membership and invite data are kept together in `directory`; diary data and its indexes are kept together in each identity partition. Operations that need to touch both areas use staged work rather than pretending to be one atomic transaction. Viewing deletion records a job in `directory`, writes a redacted tombstone in the owner's partition, removes live projections and sharing indexes, and cleans historical copies. Identity deletion revokes access first, then purges that identity's partition in bounded cleanup batches.
 
 Membership incarnations are part of share-index keys. Leaving and rejoining creates a new incarnation, so old shared rows are not returned as part of the new membership. Group queries read member partitions and recheck the live roster before returning results.
+
+Log and wishlist push events use the source transaction and stable mutation ID, not a best-effort post-save enqueue. Reply events commit atomically with the reply in the visit owner's partition and use a deterministic ID derived from visit and reply IDs. Delivery claims an event with an ETag-conditional three-minute lease, then rechecks the live source, actor and recipient memberships, device consent, credential generation and token ownership before each generic payload. Success checkpoints prevent ordinary retry duplicates; a crash after provider acceptance can resend. Device registration uses an atomic directory transaction that guards the unchanged identity and group rows, so recovery/deletion/membership changes cannot race a stale registration into eligibility. Expired/retired registrations are removed by the cursor worker; identity deletion queues cleanup independently of the private partition purge. See [push policy and provisioning](push-notifications.md).
 
 ## Circle feed reads
 

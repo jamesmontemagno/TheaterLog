@@ -17,6 +17,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
 - Rename groups (owner), rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
+- Opt in per device to circle movie-log, wishlist-addition, and reply push notifications, with separate switches on iOS and Android. Delivery defaults off until APNs/FCM v1 and Azure Notification Hubs are provisioned; see [push policy and setup](docs/push-notifications.md).
 
 No streaming integration, public profiles, followers, ads, GPS tracking, or recommendations. Replies stay inside your private circle.
 

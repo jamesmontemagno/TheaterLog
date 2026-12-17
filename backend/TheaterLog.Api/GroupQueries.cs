@@ -147,8 +147,8 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
             var me = group.Members.Single(m => m.IdentityId == identityId);
             var (row, viewing) = await SharedLog(group, groupId, ownerId, viewingId);
             var key = DiaryService.CommentPrefix(viewingId) + commentId;
-            var rows = await store.Query(ownerId, DiaryService.CommentPrefix(viewingId), DiaryService.CommentPrefix(viewingId) + "~", 100);
-            var existing = rows.FirstOrDefault(r => r.Key == key)?.As<LogComment>();
+            var prefix = DiaryService.CommentPrefix(viewingId);
+            var existing = (await store.Get(ownerId, key))?.As<LogComment>();
             if (existing is not null)
             {
                 if (existing.AuthorIdentityId != identityId || existing.Text != body)
@@ -156,11 +156,34 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
             }
             else
             {
-                // Replies from departed members or an earlier share are never shown again, so prune them here; this
-                // keeps every log at most MaxPerLog rows, which unshare and delete can drop in one transaction.
-                var stale = rows.Where(r => !Visible(r.As<LogComment>(), viewing, group.Members)).ToArray();
-                if (rows.Count - stale.Length >= CommentLimits.MaxPerLog)
-                    throw new ApiException(409, "comment_limit", $"A visit can have at most {CommentLimits.MaxPerLog} replies.");
+                var liveCount = 0;
+                var stale = new List<Stored>();
+                var after = prefix;
+                var retry = false;
+                while (true)
+                {
+                    var page = await store.Query(ownerId, after, prefix + "~", 100);
+                    if (page.Count == 0) break;
+                    foreach (var reply in page)
+                    {
+                        if (Visible(reply.As<LogComment>(), viewing, group.Members))
+                        {
+                            if (++liveCount >= CommentLimits.MaxPerLog)
+                                throw new ApiException(409, "comment_limit", $"A visit can have at most {CommentLimits.MaxPerLog} replies.");
+                        }
+                        else
+                        {
+                            stale.Add(reply);
+                            if (stale.Count < 98) continue;
+                            try { await store.Commit(ownerId, stale.Select(Write.Delete).ToList()); }
+                            catch (ApiException e) when (e.Status == 409) { retry = true; break; }
+                            stale.Clear();
+                        }
+                    }
+                    if (retry || page.Count < 100) break;
+                    after = page[^1].Key + "!";
+                }
+                if (retry) continue;
                 // The unchanged viewing rewrite ties the reply to this shared version (see React) and serializes
                 // concurrent replies, so the cap above holds.
                 var writes = new List<Write>
@@ -169,6 +192,8 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
                     Write.Put(key, new LogComment(commentId, identityId, me.MembershipId, groupId, viewing.MembershipId!, body, clock.GetUtcNow()))
                 };
                 writes.AddRange(stale.Select(Write.Delete));
+                writes.Add(PushEvents.EnqueueReply(ownerId, identityId, viewingId, commentId,
+                    group, me.MembershipId, clock.GetUtcNow()));
                 try { await store.Commit(ownerId, writes); }
                 catch (ApiException e) when (e.Status == 409) { continue; }
             }
@@ -216,7 +241,15 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
     private async Task<IReadOnlyList<FeedComment>> ReadComments(string ownerId, Viewing viewing, IReadOnlyList<Membership> roster)
     {
         var prefix = DiaryService.CommentPrefix(viewing.Id);
-        var rows = await store.Query(ownerId, prefix, prefix + "~", 100);
+        var rows = new List<Stored>();
+        var after = prefix;
+        while (true)
+        {
+            var page = await store.Query(ownerId, after, prefix + "~", 100);
+            rows.AddRange(page);
+            if (page.Count < 100) break;
+            after = page[^1].Key + "!";
+        }
         return rows.Select(r => r.As<LogComment>()).Where(c => Visible(c, viewing, roster))
             .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id, StringComparer.Ordinal)
             .Select(c => new FeedComment(c.Id, c.AuthorIdentityId, roster.First(m => m.IdentityId == c.AuthorIdentityId).DisplayName, c.Text, c.CreatedAt))

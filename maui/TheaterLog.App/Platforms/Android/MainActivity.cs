@@ -4,6 +4,8 @@ using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
+using Microsoft.Maui.Platform;
+using TheaterLog.App.Design;
 using TheaterLog.App.Services;
 
 namespace TheaterLog.App;
@@ -33,7 +35,7 @@ public class MainActivity : MauiAppCompatActivity
         if (OperatingSystem.IsAndroidVersionAtLeast(33) || Window?.DecorView is not ViewGroup decor) return;
         // Best effort on older Android: cover content before the recents snapshot is taken.
         privacyCover ??= new FrameLayout(this) { ContentDescription = "TheaterLog privacy screen" };
-        privacyCover.SetBackgroundColor(Android.Graphics.Color.ParseColor("#090A0F"));
+        privacyCover.SetBackgroundColor(Palette.Canvas.ToPlatform());
         if (privacyCover.Parent is null)
             decor.AddView(privacyCover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
     }
@@ -52,5 +54,12 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnResume();
         if (privacyCover?.Parent is ViewGroup parent) parent.RemoveView(privacyCover);
+    }
+
+    public override async void OnConfigurationChanged(Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        if (IPlatformApplication.Current is { } platform)
+            await platform.Services.GetRequiredService<AppNavigator>().RefreshSystemThemeAsync();
     }
 }

@@ -1,19 +1,33 @@
 import SwiftUI
 import SwiftData
+// SentrySDK.metrics is a mutable static that predates strict concurrency checking.
+@preconcurrency import Sentry
+import TheaterLogCore
 
 @main
 struct TheaterLogApp: App {
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     @State private var model: AppModel?
+    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.automatic.rawValue
     private let startupError: String?
 
     init() {
+        #if DEBUG
+        let isolated = ProcessInfo.processInfo.arguments.contains("-ui-testing")
+        #else
+        let isolated = false
+        #endif
+        if !isolated && !AppConfiguration.demoMode &&
+            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            Self.configureSentry()
+        }
         do {
             #if DEBUG
-            let isolated = ProcessInfo.processInfo.arguments.contains("-ui-testing")
+            if isolated && !ProcessInfo.processInfo.arguments.contains("-ui-testing-preserve-appearance") {
+                AppTheme.preferences.removeObject(forKey: AppTheme.preferenceKey)
+            }
             let demo = isolated ? ProcessInfo.processInfo.arguments.contains("-ui-testing-demo") : AppConfiguration.demoMode
             #else
-            let isolated = false
             let demo = AppConfiguration.demoMode
             #endif
             if demo {
@@ -23,6 +37,11 @@ struct TheaterLogApp: App {
                 #if DEBUG
                 if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-diary") {
                     try UITestFixture.seed(store)
+                }
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-invite") {
+                    let arguments = ProcessInfo.processInfo.arguments
+                    try UITestFixture.seedCircle(store, disabled: arguments.contains("-ui-testing-invite-disabled"),
+                                                 member: arguments.contains("-ui-testing-invite-member"))
                 }
                 #endif
                 let appModel = AppModel(store: store, isolated: isolated)
@@ -42,13 +61,32 @@ struct TheaterLogApp: App {
             startupError = error.localizedDescription
         }
     }
+
+    private static func configureSentry() {
+        guard let dsn = Bundle.main.object(forInfoDictionaryKey: "SENTRY_DSN") as? String,
+              !dsn.isEmpty, !dsn.contains("$(") else { return }
+        SentrySDK.start { options in
+            options.dsn = dsn
+            options.sendDefaultPii = false
+            options.enableNetworkBreadcrumbs = false
+            options.enableCaptureFailedRequests = false
+            // API calls are traced by SentryTransport with identifier-free routes; never auto-record URLs.
+            options.enableNetworkTracking = false
+            options.tracesSampleRate = 1.0
+        }
+        SentrySDK.logger.info("TheaterLog launched")
+    }
+
     var body: some Scene {
+        let theme = AppTheme(rawValue: themeName) ?? .automatic
         WindowGroup {
             if let model {
                 RootView()
                     .environment(model)
+                    .environment(\.appTheme, theme)
                     .modelContainer(model.store.container)
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(theme.preferredColorScheme)
+                    .font(.system(.body, design: theme.isRetro ? .serif : .default))
                     .tint(.cinemaGold)
                     .task {
                         pushDelegate.onToken = { [weak model] token in Task { await model?.receivePushToken(token) } }
@@ -61,15 +99,82 @@ struct TheaterLogApp: App {
             } else {
                 ContentUnavailableView("Your diary is safe", systemImage: "externaldrive.badge.exclamationmark",
                     description: Text("The local store could not open. No data was reset. Restart the app or contact support.\n\(startupError ?? "")"))
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(theme.preferredColorScheme)
             }
         }
+    }
+}
+
+/// Sentry tracing, metrics, and logs for API calls. Spans and metrics use a route template such as
+/// "GET /groups/*/feed"; identifiers, query strings, and bodies are never recorded.
+struct SentryTransport: HTTPTransport {
+    private static let knownSegments: Set<String> = [
+        "api", "v1", "identity", "recover", "me", "groups", "join", "membership", "shares", "owner", "name", "invite",
+        "feed", "members", "wishlist", "viewings", "reaction", "comments", "movies", "stats", "search", "upcoming",
+        "details", "diary", "sync"
+    ]
+    private let inner: any HTTPTransport
+
+    init(inner: any HTTPTransport = SessionTransport()) { self.inner = inner }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard SentrySDK.isEnabled else { return try await inner.data(for: request) }
+        let route = (request.httpMethod ?? "GET") + " " + Self.route(request.url)
+        let span: any Span = SentrySDK.span?.startChild(operation: "http.client", description: route)
+            ?? SentrySDK.startTransaction(name: route, operation: "http.client", bindToScope: true)
+        var traced = request
+        traced.setValue(span.toTraceHeader().value(), forHTTPHeaderField: "sentry-trace")
+        let started = Date()
+        do {
+            let result = try await inner.data(for: traced)
+            Self.record(route, span, status: result.1.statusCode, milliseconds: Date().timeIntervalSince(started) * 1000)
+            return result
+        } catch {
+            Self.record(route, span, status: 0, milliseconds: Date().timeIntervalSince(started) * 1000)
+            throw error
+        }
+    }
+
+    static func route(_ url: URL?) -> String {
+        "/" + (url?.pathComponents ?? []).filter { $0 != "/" }
+            .map { knownSegments.contains($0) ? $0 : "*" }.joined(separator: "/")
+    }
+
+    private static func record(_ route: String, _ span: any Span, status: Int, milliseconds: Double) {
+        let outcome = (200..<400).contains(status) ? "ok" : (400..<500).contains(status) ? "rejected" : "error"
+        SentrySDK.metrics.count(key: "theaterlog.client.request", value: 1,
+                                attributes: ["route": route, "status": status, "outcome": outcome])
+        SentrySDK.metrics.distribution(key: "theaterlog.client.duration", value: milliseconds, unit: .millisecond,
+                                       attributes: ["route": route, "status": status, "outcome": outcome])
+        if status == 0 {
+            SentrySDK.logger.warn("API request could not reach the server",
+                                  attributes: ["route": route, "duration_ms": milliseconds])
+        } else if status >= 400 {
+            SentrySDK.logger.warn("API request was rejected",
+                                  attributes: ["route": route, "status": status, "duration_ms": milliseconds])
+        } else {
+            SentrySDK.logger.info("API request completed",
+                                  attributes: ["route": route, "status": status, "duration_ms": milliseconds])
+        }
+        let spanStatus: SentrySpanStatus = switch status {
+        case 0: .unavailable
+        case ..<400: .ok
+        case 401: .unauthenticated
+        case 403: .permissionDenied
+        case 404: .notFound
+        case 429: .resourceExhausted
+        case ..<500: .invalidArgument
+        default: .internalError
+        }
+        span.setData(value: status, key: "http.response.status_code")
+        span.finish(status: spanStatus)
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appTheme) private var theme
     @State private var settings = false
     @State private var selectedTab = 0
     var body: some View {
@@ -77,10 +182,18 @@ struct RootView: View {
         Group {
             if model.hasIdentity {
                 TabView(selection: $selectedTab) {
-                    Tab("Circle", systemImage: "person.3.fill", value: 0) { FeedView(showSettings: $settings) }
-                    Tab("Discover", systemImage: "magnifyingglass", value: 1, role: .search) { SearchView() }
-                    Tab("Log", systemImage: "plus.circle.fill", value: 2) { SearchView(loggingMode: true) }
-                    Tab("Diary", systemImage: "ticket.fill", value: 3) { DiaryView() }
+                    Tab("Circle", systemImage: "person.3.fill", value: 0) {
+                        FeedView(showSettings: $settings).theaterContentColors(theme: theme)
+                    }
+                    Tab("Discover", systemImage: "magnifyingglass", value: 1) {
+                        SearchView().theaterContentColors(theme: theme)
+                    }
+                    Tab("Log", systemImage: "plus.circle.fill", value: 2) {
+                        SearchView(loggingMode: true).theaterContentColors(theme: theme)
+                    }
+                    Tab("Diary", systemImage: "ticket.fill", value: 3) {
+                        DiaryView().theaterContentColors(theme: theme)
+                    }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .safeAreaInset(edge: .top, spacing: 0) {
@@ -94,12 +207,13 @@ struct RootView: View {
                             Label(syncError, systemImage: "arrow.triangle.2.circlepath")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button("Retry") { Task { await model.sync() } }
+                                .tint(theme.accent)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .disabled(model.isSyncing || model.isBusy)
                                 .accessibilityLabel("Retry sync")
                                 .accessibilityIdentifier("retrySync")
                         }
-                        .font(.caption).foregroundStyle(Color.cinemaGold)
+                        .font(.caption).foregroundStyle(theme.accent)
                         .padding(.horizontal, 12).background(.ultraThinMaterial)
                         .accessibilityIdentifier("syncRetryStatus")
                     } else if model.isAuthenticated && (!model.pending.isEmpty || model.sharedWishlist?.outbox.isEmpty == false) {
@@ -109,7 +223,9 @@ struct RootView: View {
                                     icon: syncing ? "arrow.triangle.2.circlepath" : "externaldrive")
                     }
                 }
-            } else { WelcomeView() }
+            } else {
+                WelcomeView().theaterContentColors(theme: theme)
+            }
         }
         .alert(model.errorMessage == AppModel.revokedCredentialMessage ? "Credential revoked" : "TheaterLog",
                isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
@@ -123,7 +239,7 @@ struct RootView: View {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .sheet(isPresented: Binding(get: { model.recoveryCode != nil }, set: { if !$0 { model.recoveryCode = nil } })) {
-            RecoveryCodeView()
+            RecoveryCodeView().theaterContentColors(theme: theme)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.sync() } }
@@ -135,8 +251,8 @@ struct RootView: View {
         }
         .overlay {
             if scenePhase != .active {
-                Color.cinemaBlack.ignoresSafeArea()
-                    .overlay(Image(systemName: "ticket.fill").font(.system(size: 56)).foregroundStyle(Color.cinemaGold))
+                theme.canvas.ignoresSafeArea()
+                    .overlay(Image(systemName: "ticket.fill").font(.system(size: 56)).foregroundStyle(theme.accent))
                     .accessibilityLabel("TheaterLog privacy screen")
             }
         }

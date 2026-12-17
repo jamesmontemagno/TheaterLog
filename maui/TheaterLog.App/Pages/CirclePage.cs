@@ -9,6 +9,7 @@ public sealed class CirclePage : DestinationPage
 {
     private readonly RefreshView refresh = new();
     private readonly CollectionView feed;
+    private readonly ReplyDrafts drafts = new();
     private readonly Label groupName = Ui.Text(null, TextRole.HeadlineLarge);
     private readonly Label members = Ui.Secondary(null, TextRole.BodyMedium);
     private readonly Label feedError = Ui.Text(null, TextRole.BodySmall, Palette.Error);
@@ -22,9 +23,15 @@ public sealed class CirclePage : DestinationPage
     private readonly Button wishlistMore;
     private readonly Button wishlistRetry;
     private readonly VerticalStackLayout pendingWishlist = new() { Spacing = 8 };
+    private readonly WishlistCrewViewings crewViewings;
+    private readonly HashSet<WishlistCard> visibleWishlistCards = [];
+    private bool pageVisible;
+    private bool refreshingWishlist;
 
     public CirclePage(SessionHost host) : base(host, "Your circle")
     {
+        crewViewings = new WishlistCrewViewings(Session, includeSelf: true, sharedWishlist: true);
+        crewViewings.Changed += (_, _) => Dispatcher.Dispatch(() => UpdateCrewViewings(State));
         SemanticProperties.SetHeadingLevel(groupName, SemanticHeadingLevel.Level1);
         loadMore = Ui.Button("Load earlier visits", ButtonKind.Tonal, Icons.History, async (_, _) => await Run(() => Session.LoadMoreFeedAsync(), loadMore, "Loading…"));
         loadMore.Margin = new Thickness(Theme.PagePadding, 4, Theme.PagePadding, 24);
@@ -35,7 +42,9 @@ public sealed class CirclePage : DestinationPage
             ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 },
             ItemTemplate = new DataTemplate(() =>
             {
-                var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)))
+                var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)),
+                    reply: (item, text, id) => Run(() => Session.CommentAsync(item, text, id)),
+                    deleteReply: (item, comment) => Run(() => Session.DeleteCommentAsync(item, comment)), drafts: drafts)
                     { Margin = new Thickness(Theme.PagePadding, 0) };
                 card.Clicked += async (_, _) => { if (card.Item is { } item) await Nav.OpenMovie(item.Movie); };
                 return card;
@@ -48,7 +57,7 @@ public sealed class CirclePage : DestinationPage
             async (_, _) => await Run(() => Session.RefreshWishlistAsync(more: true), wishlistMore, "Loading…"));
         wishlistMore.AutomationId = "LoadMoreWishlist";
         wishlistRetry = Ui.Button("Retry wishlist", ButtonKind.Tonal, Icons.Refresh,
-            async (_, _) => await Run(() => Session.RefreshWishlistAsync(), wishlistRetry, "Loading…"));
+            async (_, _) => await Run(RefreshWishlistAndCrewAsync, wishlistRetry, "Loading…"));
         wishlistRetry.AutomationId = "RetryCircleWishlist";
         wishlist = new CollectionView
         {
@@ -59,6 +68,9 @@ public sealed class CirclePage : DestinationPage
             {
                 var card = new WishlistCard { Margin = new Thickness(Theme.PagePadding, 0) };
                 card.Clicked += async (_, _) => { if (card.Item is { } item) await Nav.OpenMovie(item.Movie); };
+                card.Loaded += (_, _) => { visibleWishlistCards.Add(card); UpdateCrewViewings(State); };
+                card.Unloaded += (_, _) => { visibleWishlistCards.Remove(card); UpdateCrewViewings(State); };
+                card.ItemChanged += (_, _) => UpdateCrewViewings(State);
                 return card;
             }),
             Footer = new VerticalStackLayout { Padding = Theme.PagePadding, Spacing = 8, Children = { pendingWishlist, wishlistMore, wishlistRetry } },
@@ -69,12 +81,18 @@ public sealed class CirclePage : DestinationPage
         {
             refresh.Content = sections.SelectedIndex == 0 ? feed : wishlist;
             Render(State);
-            if (sections.SelectedIndex == 1) await Run(() => Session.RefreshWishlistAsync());
+            if (sections.SelectedIndex == 1)
+                await Run(RefreshWishlistAndCrewAsync);
         };
         refresh.Content = feed;
         refresh.Command = new Command(async () =>
         {
-            await Run(() => Session.SyncAsync());
+            await Run(async () =>
+            {
+                if (sections.SelectedIndex == 1)
+                    await RefreshWishlistAndCrewAsync();
+                else await Session.SyncAsync();
+            });
             refresh.IsRefreshing = false;
         });
 
@@ -98,7 +116,11 @@ public sealed class CirclePage : DestinationPage
             }
         };
 
-        var sync = Ui.IconButton(Icons.Refresh, "Sync now", async (_, _) => await Run(() => Session.SyncAsync()));
+        var sync = Ui.IconButton(Icons.Refresh, "Sync now", async (_, _) => await Run(async () =>
+        {
+            await Session.SyncAsync();
+            if (sections.SelectedIndex == 1) await UpdateCrewViewingsAsync(State, refresh: true);
+        }));
         var settings = Ui.IconButton(Icons.Settings, "Settings", async (_, _) => await Nav.Go(Routes.Settings));
         settings.AutomationId = "OpenSettings";
         Body = new Grid
@@ -119,6 +141,7 @@ public sealed class CirclePage : DestinationPage
 
     protected override void Render(SessionState state)
     {
+        UpdateCrewViewings(state);
         var hasGroup = state.Group is not null;
         refresh.IsVisible = hasGroup;
         noGroup.IsVisible = !hasGroup;
@@ -167,6 +190,50 @@ public sealed class CirclePage : DestinationPage
         }
         loadMore.IsVisible = state.FeedHasMore;
         if (!ReferenceEquals(shown, state.Feed)) feed.ItemsSource = shown = state.Feed;
+    }
+
+    protected override void OnAppearing()
+    {
+        pageVisible = true;
+        base.OnAppearing();
+        _ = UpdateCrewViewingsAsync(State, refresh: true);
+    }
+
+    protected override void OnDisappearing()
+    {
+        pageVisible = false;
+        UpdateCrewViewings(State);
+        base.OnDisappearing();
+    }
+
+    private void UpdateCrewViewings(SessionState state) => _ = UpdateCrewViewingsAsync(state);
+
+    private async Task RefreshWishlistAndCrewAsync()
+    {
+        InvalidateCrewViewings();
+        refreshingWishlist = true;
+        try { await Session.RefreshWishlistAsync(); }
+        finally { refreshingWishlist = false; }
+        await UpdateCrewViewingsAsync(State, refresh: true);
+    }
+
+    private void InvalidateCrewViewings()
+    {
+        _ = crewViewings.UpdateAsync(State, [], refresh: true);
+        foreach (var card in visibleWishlistCards)
+            card.SetCrewViewings(card.Item is { } item ? crewViewings.For(item.Movie.Id) : null);
+    }
+
+    private Task UpdateCrewViewingsAsync(SessionState state, bool refresh = false)
+    {
+        var showingWishlist = pageVisible && sections.SelectedIndex == 1;
+        var cards = visibleWishlistCards.ToList();
+        var pending = crewViewings.UpdateAsync(state, showingWishlist && !refreshingWishlist
+            ? cards.Select(card => card.Item?.Movie.Id).OfType<int>().ToList() : [], refresh);
+        foreach (var card in cards)
+            card.SetCrewViewings(showingWishlist && card.Item is { } item
+                ? crewViewings.For(item.Movie.Id) : null);
+        return pending;
     }
 
     private static View Row(View view, int row)

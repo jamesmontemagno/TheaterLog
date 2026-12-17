@@ -2,11 +2,32 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.ApplicationInsights;
+using Sentry;
 using TheaterLog;
 
-var host = new HostBuilder()
-    .ConfigureFunctionsWorkerDefaults()
-    .ConfigureLogging(logging => logging.AddFilter<ApplicationInsightsLoggerProvider>("", LogLevel.None))
+var sentryDsn = Environment.GetEnvironmentVariable("SENTRY_DSN");
+var builder = new HostBuilder().ConfigureFunctionsWorkerDefaults();
+if (!string.IsNullOrWhiteSpace(sentryDsn))
+{
+    builder.UseSentry(options =>
+    {
+        options.Dsn = sentryDsn;
+        options.SendDefaultPii = false;
+        options.TracesSampleRate = 1.0;
+        options.EnableLogs = true;
+        options.CaptureFailedRequests = false;
+        // Only clients continue traces into this API; never send trace headers to TMDB.
+        options.TracePropagationTargets.Clear();
+    });
+}
+
+var host = builder
+    .ConfigureLogging(logging => logging
+        .AddFilter<ApplicationInsightsLoggerProvider>("", LogLevel.None)
+        // Framework categories can include URLs; only TheaterLog's own entries become Sentry logs.
+        .AddFilter("Microsoft", LogLevel.Warning)
+        .AddFilter("System", LogLevel.Warning)
+        .AddFilter("Azure", LogLevel.Warning))
     .ConfigureServices(services =>
     {
         services.AddSingleton(TimeProvider.System);

@@ -20,6 +20,13 @@ param notificationHubName string = ''
 @description('Hub-scoped Send-only SAS connection string. Never commit a populated parameter file.')
 param notificationHubConnectionString string = ''
 
+@secure()
+@description('Sentry DSN for the backend error-monitoring project. Empty disables Sentry.')
+param sentryDsn string = ''
+
+@description('Release identifier included in Sentry error events.')
+param sentryRelease string = ''
+
 @description('Email for cost alerts. Empty disables the optional resource-group budget.')
 param budgetEmail string = ''
 
@@ -184,6 +191,18 @@ resource app 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'NOTIFICATION_HUB_CONNECTION_STRING'
           value: notificationHubConnectionString
+        }
+        {
+          name: 'SENTRY_DSN'
+          value: sentryDsn
+        }
+        {
+          name: 'SENTRY_ENVIRONMENT'
+          value: 'production'
+        }
+        {
+          name: 'SENTRY_RELEASE'
+          value: sentryRelease
         }
         {
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'

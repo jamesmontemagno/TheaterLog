@@ -5,6 +5,13 @@ Wishlist cards open the existing movie details and expose the title, year and al
 sharing members to TalkBack. Cards always use one column, with unlimited text.
 The personal save control uses gift iconography (outlined/filled); the heart is reserved for Favorites.
 
+Circle Wishlist cards also show a separate **Seen by** status based on authorized
+full-movie circle statistics. It includes the current viewer, keeps every viewer
+name in the accessibility description, and leaves the complete **Shared by**
+attribution intact. A visible authoritative zero says that no crew member has
+seen the movie yet; unknown, loading, offline and failed checks do not. Positive
+cached results are labeled during refresh or connectivity failures.
+
 On Log's **On Your Radar**, realized personal-wishlist cards check the full
 authorized movie statistics (not the paged activity feed). A wrapping text
 indicator counts the distinct other current-circle members who have actually
@@ -90,3 +97,13 @@ Also manually check TalkBack reading/focus order, long circle/member names,
 offline cached labels, pending actions and explicit retry with a real test
 identity. The smoke test inspects the accessibility tree, not spoken TalkBack
 output; real offline persistence is covered by the file-backed client tests.
+
+For Create/Join form regression coverage, install a separate non-demo test package
+and open a fresh Create/Join screen with an active test identity that has no circle.
+On an unlocked device or emulator, run:
+
+```powershell
+.\maui\ui\GroupSetupSmoke.ps1 -Adb 'C:\path\to\adb.exe' -Serial DEVICE -Package TEST_PACKAGE_ID
+```
+
+The script checks both mode-switch directions without submitting either form.

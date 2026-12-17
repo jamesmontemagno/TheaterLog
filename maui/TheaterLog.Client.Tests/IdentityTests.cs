@@ -150,6 +150,20 @@ public sealed class IdentityTests
     }
 
     [Fact]
+    public async Task OwnerCanRenameTheCircle()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await harness.Session.CreateGroupAsync("Friday crew", "Alex");
+
+        await harness.Session.RenameGroupAsync("  Saturday crew ");
+
+        Assert.Equal("Saturday crew", harness.State.Group!.Name);
+        Assert.Equal("Saturday crew", harness.Server.Group!.Name);
+        await Assert.ThrowsAsync<ArgumentException>(() => harness.Session.RenameGroupAsync(" "));
+        await Assert.ThrowsAsync<ArgumentException>(() => harness.Session.RenameGroupAsync(new string('x', 81)));
+    }
+
+    [Fact]
     public async Task DeletingTheIdentityErasesTheCredentialAndLocalDiary()
     {
         await using var harness = await Harness.CreateAsync();

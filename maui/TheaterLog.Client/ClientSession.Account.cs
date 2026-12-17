@@ -26,6 +26,18 @@ public sealed partial class ClientSession
                 ClientJson.Default.JoinInput, ClientJson.Default.Group, cancellation)));
     }
 
+    /// <summary>Renames the circle (owner only).</summary>
+    public Task RenameGroupAsync(string name, CancellationToken cancellation = default)
+    {
+        var cleanName = Required(name, MaxGroupNameLength, "Enter a circle name of 80 characters or fewer.");
+        return AdministerAsync(async identityId =>
+        {
+            var group = RequireGroup();
+            await AdoptAsync(identityId, await api.PutAsync(GroupPath(group, "name"), new GroupNameInput(cleanName),
+                ClientJson.Default.GroupNameInput, ClientJson.Default.Group, cancellation));
+        });
+    }
+
     /// <summary>Enables a fresh join code (rotating any old one) or disables joining.</summary>
     public Task SetInviteAsync(bool enabled, CancellationToken cancellation = default) => AdministerAsync(async identityId =>
     {

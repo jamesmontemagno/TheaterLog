@@ -23,6 +23,67 @@ import XCTest
         if keep.waitForExistence(timeout: 2) { keep.tap() }
     }
 
+    private func checkTabSelections(in app: XCUIApplication, theme: String) {
+        for name in ["Discover", "Log", "Diary", "Circle"] {
+            let tab = app.tabBars.buttons[name]
+            XCTAssertTrue(tab.waitForExistence(timeout: 5))
+            tab.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "\(theme)-\(name)-selected"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+    }
+
+    func testAppearanceChangesImmediatelyAndPersistsAcrossLaunches() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        checkTabSelections(in: app, theme: "automatic")
+        settings.tap()
+        let automatic = app.buttons["appearance-automatic"]
+        let light = app.buttons["appearance-light"]
+        let midnight = app.buttons["appearance-midnight"]
+        let retro = app.buttons["appearance-retroWeb"]
+        XCTAssertTrue(retro.waitForExistence(timeout: 5))
+        XCTAssertEqual(automatic.value as? String, "Selected")
+        light.tap()
+        XCTAssertEqual(light.value as? String, "Selected")
+        XCTAssertEqual(automatic.value as? String, "Not selected")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        checkTabSelections(in: app, theme: "light")
+        settings.tap()
+        midnight.tap()
+        XCTAssertEqual(midnight.value as? String, "Selected")
+        retro.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].exists)
+        XCTAssertEqual(retro.value as? String, "Selected")
+        XCTAssertEqual(midnight.value as? String, "Not selected")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["THE GOOD STUFF, TOGETHER"].waitForExistence(timeout: 5))
+        checkTabSelections(in: app, theme: "retroWeb")
+        app.tabBars.buttons["Discover"].tap()
+        XCTAssertTrue(app.staticTexts["SAMPLE FILMS"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments.append("-ui-testing-preserve-appearance")
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(retro.waitForExistence(timeout: 5))
+        XCTAssertEqual(retro.value as? String, "Selected")
+        midnight.tap()
+        XCTAssertEqual(midnight.value as? String, "Selected")
+        automatic.tap()
+        XCTAssertEqual(automatic.value as? String, "Selected")
+    }
+
     func testToolbarWishlistAddOffersExplicitCrewShare() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
@@ -62,6 +123,12 @@ import XCTest
         XCTAssertTrue(arrival.label.contains("Sam"))
         XCTAssertTrue(arrival.label.contains("Priya"))
         XCTAssertTrue(arrival.label.contains("Jordan"))
+        let seen = app.descendants(matching: .any)["crew-viewed-329865"]
+        XCTAssertTrue(seen.waitForExistence(timeout: 5))
+        XCTAssertTrue(seen.label.contains("Seen by 3 crew members"))
+        XCTAssertTrue(seen.label.contains("You"))
+        XCTAssertTrue(seen.label.contains("Sam"))
+        XCTAssertTrue(seen.label.contains("Priya"))
         arrival.tap()
         app.buttons["toggleWishlist"].tap()
         keepNewWishlistMoviePrivate(in: app)
@@ -165,6 +232,41 @@ import XCTest
         XCTAssertTrue(app.staticTexts["recoveryCodeCopied"].waitForExistence(timeout: 3))
     }
 
+    func testOwnerCanCopyInviteCodeAtLargeTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-invite", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let copy = app.buttons["copyInviteCode"]
+        reveal(copy, in: app)
+        XCTAssertTrue(copy.isHittable)
+        XCTAssertEqual(copy.label, "Copy invite code")
+        XCTAssertGreaterThanOrEqual(copy.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
+        copy.tap()
+        XCTAssertTrue(app.staticTexts["inviteCodeCopied"].waitForExistence(timeout: 3))
+        let share = app.buttons["Share invite code"]
+        reveal(share, in: app)
+        XCTAssertTrue(share.isHittable)
+    }
+
+    func testCopyInviteIsHiddenForDisabledInvitesAndMembers() {
+        for fixture in ["-ui-testing-invite-disabled", "-ui-testing-invite-member"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-ui-testing", "-ui-testing-invite", fixture]
+            app.launch()
+            let settings = app.buttons["openSettings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["copyInviteCode"].exists)
+            app.terminate()
+        }
+    }
+
     func testRevokedCredentialPopupOpensSettingsWithoutCoveringToolbar() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary", "-ui-testing-revoked"]
@@ -174,7 +276,7 @@ import XCTest
         alert.buttons["Open Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let recover = app.buttons["Recover or switch identity"]
-        if !recover.isHittable { app.swipeUp() }
+        reveal(recover, in: app)
         XCTAssertTrue(recover.isHittable)
         recover.tap()
         XCTAssertTrue(app.secureTextFields["recoveryCodeInput"].waitForExistence(timeout: 3))
@@ -235,6 +337,63 @@ import XCTest
         app.buttons["reaction-amazing"].tap()
         app.buttons["saveVisit"].tap()
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
+    }
+
+    func testVisitCharacterLimitsAreVisibleAndRecoverWhenShortened() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Log"].tap()
+        app.buttons["log-movie-42"].tap()
+        app.buttons["logVisit"].tap()
+
+        let venue = app.textFields["visitLocation"]
+        XCTAssertTrue(venue.waitForExistence(timeout: 5))
+        let review = app.descendants(matching: .any)["visitReview"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        let save = app.buttons["saveVisit"]
+        let venueLimit = app.staticTexts["visitLocationLimit"]
+        let reviewLimit = app.staticTexts["visitReviewLimit"]
+
+        reveal(venue, in: app)
+        venue.doubleTap()
+        venue.typeText(String(repeating: "v", count: 200))
+        XCTAssertEqual(venueLimit.label, "200 / 200 characters")
+        XCTAssertTrue(save.isEnabled)
+        venue.typeText("v")
+        XCTAssertEqual(venueLimit.label, "Venue exceeds the 200-character limit. Shorten it to enable Save.")
+        XCTAssertFalse(save.isEnabled)
+        venue.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(venueLimit.label, "200 / 200 characters")
+        XCTAssertTrue(save.isEnabled)
+
+        reveal(review, in: app)
+        review.tap()
+        review.typeText(String(repeating: "r", count: 4_000))
+        XCTAssertEqual(reviewLimit.label, "4,000 / 4,000 characters")
+        XCTAssertTrue(save.isEnabled)
+        review.typeText("r")
+        XCTAssertEqual(reviewLimit.label, "Review exceeds the 4,000-character limit. Shorten it to enable Save.")
+        XCTAssertFalse(save.isEnabled)
+        review.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(reviewLimit.label, "4,000 / 4,000 characters")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+    }
+
+    func testExistingVisitEditorShowsCharacterCountsForSavedValues() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"].tap()
+
+        let reviewLimit = app.staticTexts["visitReviewLimit"]
+        reveal(reviewLimit, in: app)
+        XCTAssertEqual(app.staticTexts["visitLocationLimit"].label, "11 / 200 characters")
+        XCTAssertEqual(reviewLimit.label, "14 / 4,000 characters")
+        XCTAssertTrue(app.buttons["saveVisit"].isEnabled)
     }
 
     func testLogWishlistShowsOtherCrewViewersAtLargeText() {
@@ -406,6 +565,21 @@ import XCTest
         let oneEntry = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: entries)
         XCTAssertEqual(XCTWaiter.wait(for: [oneEntry], timeout: 15), .completed)
         XCTAssertFalse(original.exists)
+    }
+
+    func testDiaryYearHeadingUsesSingularCounts() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        XCTAssertTrue(app.staticTexts["2025 · 1 visit · 1 film"].waitForExistence(timeout: 10))
+    }
+
+    func testCircleSubtitleUsesPluralPeople() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["4 people · a shared love of the big screen"].waitForExistence(timeout: 10))
     }
 
     func testDiarySortMenuChangesOrderAndSurvivesTabSwitch() {

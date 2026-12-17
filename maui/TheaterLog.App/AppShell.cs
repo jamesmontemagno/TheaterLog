@@ -33,6 +33,10 @@ public sealed class MainShell : Shell
         UpdateIcons();
     }
 
+    internal Task FlushEditorsAsync() =>
+        Task.WhenAll(tabs.SelectMany(entry => entry.Tab.Stack).OfType<EditorPage>()
+            .Distinct().Select(editor => editor.FlushAndDetachAsync()));
+
     protected override void OnNavigated(ShellNavigatedEventArgs args)
     {
         base.OnNavigated(args);

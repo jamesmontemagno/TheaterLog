@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Sentry.Maui;
 using TheaterLog.App.Design;
 using TheaterLog.App.Pages;
 using TheaterLog.App.Services;
@@ -18,10 +19,26 @@ public static class MauiProgram
             {
                 fonts.AddFont("MaterialSymbolsRounded.ttf", Fonts.Symbols);
                 fonts.AddFont("MaterialSymbolsRoundedFilled.ttf", Fonts.SymbolsFilled);
-                fonts.AddFont("RobotoSerif-SemiBold.ttf", Fonts.Serif);
+                fonts.AddFont("RobotoSerif-SemiBold.ttf", Fonts.RobotoSerif);
             })
             .UseBorderlessTextInputs()
             .UsePlainImageViews();
+
+        var sentryDsn = AppConfig.SentryDsn;
+        if (!string.IsNullOrWhiteSpace(sentryDsn))
+        {
+            builder.UseSentry(options =>
+            {
+                options.Dsn = sentryDsn;
+                options.SendDefaultPii = false;
+                options.TracesSampleRate = 1.0;
+                options.EnableLogs = true;
+                // API calls are traced by SentryHttpTelemetry with identifier-free routes.
+                options.CaptureFailedRequests = false;
+                options.TracePropagationTargets.Clear();
+            });
+        }
+
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<CircleSections, CircleSectionsHandler>());
 
         builder.Services.AddSingleton<SessionHost>();

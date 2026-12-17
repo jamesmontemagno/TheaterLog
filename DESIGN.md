@@ -46,10 +46,12 @@ The interface is personal and craft-led rather than performative. Poster art car
 
 ## Colors
 
-The palette is restrained: one app-owned dark canvas and one warm accent, with iOS semantic colors and materials handling supporting roles.
+The palette is restrained: an app-owned canvas and one warm accent, with iOS semantic colors and materials handling supporting roles. Settings offers Automatic (the default, following system Light/Dark), Light, Dark (Midnight Marquee), and opt-in Retro Web '98. Explicit choices persist on-device; Automatic never selects Retro.
+
+Light keeps the same typography, hierarchy, and component geometry: warm ivory (`#FFFBF4`) replaces Cinema Black, and deep gold (`#734A00`) replaces bright Marquee Gold for readable actions, ratings, and headings. Native semantic text, form surfaces, and materials follow the selected appearance. Dark retains the original palette; Retro retains its neon starfield and square geometry.
 
 ### Primary
-- **Marquee Gold** (`colors.marquee-gold`): Use for eyebrow labels, ratings, status markers, ownership cues, and selected reactions. It is also the app-wide SwiftUI tint, so native tint-aware controls inherit the same accent. It signals a meaningful detail; it is not a general-purpose surface color.
+- **Marquee Gold** (`colors.marquee-gold`): Use for eyebrow labels, ratings, status markers, ownership cues, and selected reactions. It is also the Midnight Marquee tint within screens, not a general-purpose surface color.
 
 ### Neutral
 - **Cinema Black** (`colors.cinema-black`): The main reading canvas for discovery, diary, and circle surfaces. Keep enough contrast for artwork and text to remain the focus.
@@ -111,7 +113,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 - Use the native segmented picker for the cinema / at-home choice. Do not replace it with a custom chip row.
 
 ### Cards / Containers
-- **Feed card:** A 94 x 141pt poster crop beside member, title, reaction, rating, date, and optional location. Use a 16pt content inset, 16pt column gap, and 22pt outer corners.
+- **Feed card:** A 94 x 141pt poster crop beside member, title, reaction, rating, date, and optional location. Use a 16pt content inset, 16pt column gap, and 22pt outer corners. In the circle feed, the footer keeps emoji reactions on the left and a quiet accent **Reply** control on the right; replies follow beneath, indented beside a thin outline rule, oldest first. Lists show the newest three with a "View all N replies" toggle; the movie page shows every reply.
 - **Poster card:** Lead with a 2:3 image crop, a subtle outline, then a semibold title and secondary year. The image corners are 16pt; keep titles to two lines.
 - **Diary row:** Use a 66 x 99pt poster beside title, reaction/rating, date, and privacy or sync cues. Keep this row in the native list rather than wrapping it in another card.
 
@@ -120,7 +122,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 - Use `.searchable` for movie search. Do not build a visually separate search field over the native search interaction.
 
 ### Navigation
-- Keep the four top-level destinations in the native tab bar and use native `NavigationStack` titles and toolbars. Settings is reached from Circle's leading toolbar. SF Symbols provide compact navigation and metadata cues; keep labels available where meaning is not self-evident.
+- Keep the four top-level destinations in the native tab bar, with system colors and materials in every theme. Use native `NavigationStack` titles and toolbars. Settings is reached from Circle's leading toolbar. SF Symbols provide compact navigation and metadata cues; keep labels available where meaning is not self-evident.
 
 ### Rating and Status
 - **Rating:** Pair a gold star symbol with a semibold system-formatted value; expose the full rating accessibly.
@@ -129,7 +131,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 ## Do's and Don'ts
 
 ### Do
-- Do keep Cinema Black as the main app canvas and use Marquee Gold for meaningful emphasis.
+- Do keep Cinema Black and Marquee Gold in Dark, and warm ivory and deep gold in Light, with accents reserved for meaningful emphasis.
 - Do pair display serif moments with system typography for reading, forms, and controls.
 - Do let poster artwork anchor discovery, feed, and diary cards while keeping surrounding chrome restrained.
 - Do build on native SwiftUI navigation, search, forms, and glass button styles.

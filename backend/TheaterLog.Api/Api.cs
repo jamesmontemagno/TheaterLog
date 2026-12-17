@@ -2,10 +2,11 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
+using Microsoft.Extensions.Logging;
 
 namespace TheaterLog;
 
-public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null, PushService? push = null)
+public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null, ILogger<HttpApi>? logger = null, PushService? push = null)
 {
     [Function("TheaterLog")]
     public async Task<HttpResponseData> Run(
@@ -14,6 +15,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
     {
         var segments = (path ?? "").Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var operation = SafeTelemetryProcessor.Operation(request.Method.ToUpperInvariant(), segments);
+        using var trace = RequestTrace.Start(request, operation);
         try
         {
             var result = await Dispatch(request, segments);
@@ -25,6 +27,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
                 await response.WriteStringAsync(JsonSerializer.Serialize(result, Json.Options));
             }
             events?.Request(operation, (int)response.StatusCode);
+            trace.Complete((int)response.StatusCode);
             return response;
         }
         catch (Exception exception)
@@ -37,6 +40,8 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
                 Azure.RequestFailedException => new ApiException(503, "storage_unavailable", "Storage is temporarily unavailable."),
                 _ => new ApiException(500, "internal_error", "The request could not be completed.")
             };
+            if (error.Status >= 500)
+                logger?.LogError(exception, "Request {Operation} failed with status {Status}", operation, error.Status);
             var response = request.CreateResponse((HttpStatusCode)error.Status);
             response.Headers.Add("Content-Type", "application/json; charset=utf-8");
             response.Headers.Add("Cache-Control", "no-store");
@@ -44,6 +49,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             if (error.Status == 401) response.Headers.Add("WWW-Authenticate", "Bearer");
             await response.WriteStringAsync(JsonSerializer.Serialize(new ApiError(error.Code, error.Message), Json.Options));
             events?.Request(operation, error.Status);
+            trace.Complete(error.Status);
             return response;
         }
     }
@@ -94,6 +100,7 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             if (method == "DELETE" && action == "membership") { await directory.Leave(user.Id, g); return null; }
             if (method == "DELETE" && action == "shares") { await directory.UnshareAll(user.Id, g); return null; }
             if (method == "PUT" && action == "owner") return await directory.Transfer(user.Id, g, (await Body<OwnerInput>(request)).IdentityId);
+            if (method == "PUT" && action == "name") return await directory.Rename(user.Id, g, (await Body<GroupNameInput>(request)).Name);
             if (method == "PUT" && action == "invite") return await directory.Invite(user.Id, g, (await Body<InviteInput>(request)).Enabled);
             if (method == "GET" && action == "feed")
             {
@@ -120,6 +127,13 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             await throttle.Check("reactions", user.Id, 60);
             var kind = method == "PUT" ? (await Body<ReactionInput>(request)).Kind : null;
             return await groups.React(user.Id, reactGroup, owner, logId, kind);
+        }
+        if (path is ["groups", var commentGroup, "viewings", var logOwner, var repliedLog, "comments", var commentId] && method is "PUT" or "DELETE")
+        {
+            await throttle.Check("comments", user.Id, 30);
+            return method == "PUT"
+                ? await groups.Comment(user.Id, commentGroup, logOwner, repliedLog, commentId, (await Body<CommentInput>(request)).Text)
+                : await groups.DeleteComment(user.Id, commentGroup, logOwner, repliedLog, commentId);
         }
         if (method == "GET" && path is ["groups", var statsGroup, "movies", var movie, "stats"])
         {

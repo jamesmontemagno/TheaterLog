@@ -592,6 +592,18 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
             db.Update(row);
         });
 
+    /// <summary>Rewrites the cached replies of one feed item, if it is still cached, from its current replies.</summary>
+    public Task UpdateFeedCommentsAsync(string identityId, string ownerId, string itemId,
+        Func<IReadOnlyList<FeedComment>, IReadOnlyList<FeedComment>> change) =>
+        WriteAsync("feed-comments", db =>
+        {
+            if (db.Find<FeedRow>(Key(identityId, itemId)) is not { } row) return;
+            var item = Read(row.Json, ClientJson.Default.FeedItem);
+            if (item.IdentityId != ownerId) return;
+            row.Json = Json(item with { Comments = change(item.Comments) }, ClientJson.Default.FeedItem);
+            db.Update(row);
+        });
+
     // ----- Editor drafts -----
 
     public Task SaveEditorDraftAsync(string identityId, string draftKey, EditorDraft draft) => WriteAsync("editor-draft", db =>

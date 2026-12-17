@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		01758F3EC2B9913D63F5D4A1 /* PushNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01758F3EC2B9913D63F5D4A2 /* PushNotifications.swift */; };
+		B17A926ACA84B1CA3CBAD001 /* AppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */; };
 		1090D2BDBE184F7BAB4D81D0 /* ExtendedDetailsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040AA011CC10484FBADE728C /* ExtendedDetailsStore.swift */; };
 		159020DE6C4C470CB64D39AB /* MovieExtendedDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 480D63D32D5F4F509CB769B5 /* MovieExtendedDetailsView.swift */; };
 		1BBBFD7BBD5C2CC1E1E33DA9 /* KeychainVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46FAA8A12FC091BED56822D9 /* KeychainVault.swift */; };
@@ -17,6 +18,7 @@
 		6809FDB3A23CC4D36783102D /* UITestFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332799673E0FA5A5A9928570 /* UITestFixture.swift */; };
 		74E728477CCFD006C3B54239 /* TheaterLogUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41259F1DB838B64545059C8 /* TheaterLogUITests.swift */; };
 		757506091310A5492492662B /* TheaterLogCore in Frameworks */ = {isa = PBXBuildFile; productRef = C48A316A91B67B72D4E5BD83 /* TheaterLogCore */; };
+		A11111111111111111111111 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = A44444444444444444444444 /* Sentry */; };
 		8CFA4CE1CFA810FDB57B2217 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */; };
 		8E1ABEEC65E0AE735F0AE4F6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B908B30D096F6CE7F88E6889 /* PrivacyInfo.xcprivacy */; };
 		8F383F5FFE5F77B402DB33C1 /* TheaterLogApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9D18D50EE6EC05560722F5 /* TheaterLogApp.swift */; };
@@ -50,6 +52,7 @@
 
 /* Begin PBXFileReference section */
 		01758F3EC2B9913D63F5D4A2 /* PushNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotifications.swift; sourceTree = "<group>"; };
+		B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceTests.swift; sourceTree = "<group>"; };
 		040AA011CC10484FBADE728C /* ExtendedDetailsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedDetailsStore.swift; sourceTree = "<group>"; };
 		26BD13B0A52E3EE7390E70A3 /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Onboarding.swift; sourceTree = "<group>"; };
 		2B754D1AB3E042ADB4AF33C3 /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
@@ -89,6 +92,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				757506091310A5492492662B /* TheaterLogCore in Frameworks */,
+				A11111111111111111111111 /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -98,6 +102,7 @@
 		03F5E6BB4D70A28C7EE4CCD0 /* AppTests */ = {
 			isa = PBXGroup;
 			children = (
+				B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */,
 				E85AB4F35CF884D2FD3029F6 /* DemoModeTests.swift */,
 				A638097594EA47F88BBFA5F0 /* MovieDetailsTests.swift */,
 				A09034F7BA426DB8A24968F2 /* PersistenceTests.swift */,
@@ -221,6 +226,7 @@
 			name = TheaterLog;
 			packageProductDependencies = (
 				C48A316A91B67B72D4E5BD83 /* TheaterLogCore */,
+				A44444444444444444444444 /* Sentry */,
 			);
 			productName = TheaterLog;
 			productReference = 592B8AE9D4568F9774385561 /* TheaterLog.app */;
@@ -254,6 +260,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				372E7B082DD48BD3D169E907 /* XCLocalSwiftPackageReference "." */,
+				A33333333333333333333333 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 18FE7D1238765FC8223EA060 /* Products */;
@@ -284,6 +291,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B17A926ACA84B1CA3CBAD001 /* AppearanceTests.swift in Sources */,
 				65F99AAABD2B8424F0575FC8 /* DemoModeTests.swift in Sources */,
 				9E22A6982BBF43B7B2BA8055 /* MovieDetailsTests.swift in Sources */,
 				A4B12230E314AD21BB34EAA1 /* PersistenceTests.swift in Sources */,
@@ -353,7 +361,6 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -463,6 +470,7 @@
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				THEATERLOG_API_URL = "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1";
+				SENTRY_DSN = "";
 			};
 			name = Debug;
 		};
@@ -540,6 +548,7 @@
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				THEATERLOG_API_URL = "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1";
+				SENTRY_DSN = "";
 			};
 			name = Release;
 		};
@@ -578,7 +587,6 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -638,7 +646,23 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		A33333333333333333333333 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 9.36.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		A44444444444444444444444 /* Sentry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A33333333333333333333333 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
+			productName = Sentry;
+		};
 		AA0F31152BC1E65EF3F7DBF1 /* TheaterLogCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TheaterLogCore;

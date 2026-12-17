@@ -56,6 +56,9 @@ try {
     foreach ($member in @("Sam", "Priya", "Jordan")) {
         if (-not $card.'content-desc'.Contains($member)) { throw "Missing accessible member: $member" }
     }
+    if ($card.'content-desc' -notmatch 'Seen by 3 crew members Viewers: You, Sam, Priya') {
+        throw "Circle card is missing current and complete crew viewing attribution."
+    }
     Tap $card
     Wait-Node "//node[@text='Private wishlist']" | Out-Null
     Tap (Wait-Node "//node[@content-desc='Save to private wishlist']")
@@ -83,10 +86,13 @@ try {
     foreach ($member in @("Sam", "Priya", "Jordan")) {
         if (-not $card.'content-desc'.Contains($member)) { throw "Large-text attribution is missing $member." }
     }
+    foreach ($viewer in @("You", "Sam", "Priya")) {
+        if (-not $card.'content-desc'.Contains($viewer)) { throw "Large-text viewing attribution is missing $viewer." }
+    }
     $cards = (Tree).SelectNodes("//node[contains(@content-desc,'Shared by ') and @clickable='true']")
     $lefts = @($cards | ForEach-Object { (Bounds $_)[0] } | Select-Object -Unique)
     if ($lefts.Count -ne 1) { throw "Large-text wishlist must remain a single column." }
-    Write-Output "PASS: native segments, private save, named sharing/removal, movie navigation, accessible attribution and 200% font scaling."
+    Write-Output "PASS: native segments, private save, named sharing/removal, movie navigation, shared/viewed attribution and 200% font scaling."
 }
 finally {
     if ($originalScale -eq "null") {

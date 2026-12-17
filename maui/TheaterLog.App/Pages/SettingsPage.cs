@@ -12,10 +12,12 @@ public sealed class SettingsPage : AppPage
         Padding = new Thickness(Theme.PagePadding, 16, Theme.PagePadding, 40),
         Spacing = 28
     };
+    private readonly AppNavigator navigator;
     private string? shown;
 
-    public SettingsPage(SessionHost host) : base(host, "Settings")
+    public SettingsPage(SessionHost host, AppNavigator navigator) : base(host, "Settings")
     {
+        this.navigator = navigator;
         Body = new ScrollView { Content = stack };
     }
 
@@ -50,6 +52,7 @@ public sealed class SettingsPage : AppPage
         if (state.Group is { } group) stack.Add(MembersSection(state, group));
         stack.Add(SyncSection(state));
         if (state.OrphanedDiaries.Count > 0) stack.Add(OrphansSection(state));
+        stack.Add(AppearanceSection());
         stack.Add(PrivacySection(state));
         stack.Add(AboutSection(state));
     }
@@ -107,6 +110,8 @@ public sealed class SettingsPage : AppPage
         var admin = state.CanEdit && !demo;
         if (state.IsOwner)
         {
+            rows.Add(Enabled(Ui.ActionItem("Rename circle", "Change the name everyone in the circle sees", Icons.Edit,
+                async (_, _) => await Rename(group.Name)), admin));
             if (group.JoinCode is { } code)
             {
                 var codeLabel = Ui.Text(code, TextRole.TitleMedium, Palette.Gold);
@@ -203,6 +208,23 @@ public sealed class SettingsPage : AppPage
             "These belong to identities you used before on this phone. They stay private and are never shown in your current diary.");
     }
 
+    private View AppearanceSection()
+    {
+        var rows = Themes.Options.Select(scheme =>
+        {
+            var selected = scheme.Kind == Themes.Selected;
+            var glyph = scheme.Kind == AppThemeKind.RetroWeb ? Icons.Star : Icons.Theaters;
+            var row = Ui.ListItem(scheme.Name, scheme.Tagline, glyph,
+                selected ? Icons.Glyph(Icons.CheckCircle, Palette.Gold, filled: true) : null, iconColor: Palette.Gold);
+            var description = $"{scheme.Name}. {scheme.Tagline}" + (selected ? ", selected" : "");
+            var choice = Ui.Pressable(row, description, async (_, _) => await navigator.ChangeTheme(scheme.Kind),
+                hint: selected ? null : "Switches the app theme");
+            choice.ActionAutomationId = $"Appearance{scheme.Kind}";
+            return (View)choice;
+        });
+        return Ui.Section("Appearance", rows);
+    }
+
     private static View PrivacySection(SessionState state)
     {
         string[] paragraphs = state.IsDemo
@@ -231,7 +253,18 @@ public sealed class SettingsPage : AppPage
         if (!state.IsDemo) rows.Add(Ui.ListItem("Server", AppConfig.Endpoint, Icons.CloudDone));
         rows.Add(Ui.ActionItem("Open-source licenses", "Fonts and libraries used by this app", Icons.Description,
             async (_, _) => await Nav.Go(Routes.Licenses), chevron: true));
-        return new VerticalStackLayout { Spacing = 20, Children = { Ui.Section("About", rows), Ui.Attribution() } };
+        var about = new VerticalStackLayout { Spacing = 20, Children = { Ui.Section("About", rows), Ui.Attribution() } };
+        if (Themes.Current.Kind == AppThemeKind.RetroWeb)
+            about.Add(Ui.Text("🚧 Under construction since 1998 · Best viewed at 800×600 🚧", TextRole.LabelMedium, Palette.Outline).Centered());
+        return about;
+    }
+
+    private async Task Rename(string current)
+    {
+        var name = (await DisplayPromptAsync("Rename circle", "Everyone in the circle will see the new name.", "Rename", "Cancel",
+            "Circle name", ClientSession.MaxGroupNameLength, Keyboard.Text, current))?.Trim();
+        if (string.IsNullOrEmpty(name) || name == current) return;
+        if (await Run(() => Session.RenameGroupAsync(name))) Toast("Circle renamed");
     }
 
     private async Task Manage(Member member)

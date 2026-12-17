@@ -23,7 +23,11 @@ public sealed class GroupSetupPage : AppPage
         valueField = new Field("Circle name", value);
         submit = Ui.Button("Create circle", ButtonKind.Filled, Icons.GroupAdd, async (_, _) => await Submit());
         submit.AutomationId = "SubmitGroup";
-        mode.SelectionChanged += (_, _) => UpdateMode();
+        mode.SelectionChanged += (_, _) =>
+        {
+            value.Text = string.Empty;
+            UpdateMode();
+        };
         displayName.TextChanged += (_, _) => Update();
         value.TextChanged += (_, _) => Update();
         value.Completed += async (_, _) => await Submit();

@@ -54,7 +54,7 @@ public sealed class SafeTelemetryProcessor(ITelemetryProcessor next) : ITelemetr
         "identity.create", "identity.recover", "me.get", "me.delete", "groups.create", "groups.join",
         "groups.get", "groups.delete", "groups.leave", "groups.removeMember", "groups.owner", "groups.invite",
         "groups.unshare", "groups.feed", "groups.stats", "groups.wishlist", "groups.wishlist.get", "groups.wishlist.put",
-        "groups.react", "groups.unreact", "movies.search", "movies.get", "movies.details", "movies.details.upstream",
+        "groups.react", "groups.unreact", "groups.comment", "groups.uncomment", "movies.search", "movies.get", "movies.details", "movies.details.upstream",
         "notifications.configuration", "notifications.device", "notifications.delivery",
         "viewings.put", "viewings.delete", "diary.get", "sync.get", "unknown"
     ];
@@ -81,6 +81,8 @@ public sealed class SafeTelemetryProcessor(ITelemetryProcessor next) : ITelemetr
         ("GET", ["groups", _, "movies", _, "stats"]) => "groups.stats",
         ("PUT", ["groups", _, "viewings", _, _, "reaction"]) => "groups.react",
         ("DELETE", ["groups", _, "viewings", _, _, "reaction"]) => "groups.unreact",
+        ("PUT", ["groups", _, "viewings", _, _, "comments", _]) => "groups.comment",
+        ("DELETE", ["groups", _, "viewings", _, _, "comments", _]) => "groups.uncomment",
         ("GET", ["movies", "search"]) => "movies.search",
         ("GET", ["movies", _, "details"]) => "movies.details",
         ("GET", ["movies", _]) => "movies.get",

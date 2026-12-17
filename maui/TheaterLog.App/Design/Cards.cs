@@ -24,7 +24,10 @@ public static class Formats
     public static string Plural(int count, string one, string many) => count == 1 ? $"{count} {one}" : $"{count} {many}";
 }
 
-/// <summary>A friend's shared visit. In lists the card opens the movie; on the movie page the review expands in place.</summary>
+/// <summary>
+/// A shared visit from the circle. In lists the card opens the movie; on the movie page the review expands in place.
+/// Below the visit, emoji reactions sit on the left, a Reply button on the right, and the reply thread underneath.
+/// </summary>
 public sealed class FeedCard : PressableView
 {
     private const int CollapsedLines = 3;
@@ -39,15 +42,42 @@ public sealed class FeedCard : PressableView
     private readonly HorizontalStackLayout place;
     private readonly Button expand;
     private readonly ReactionBar reactions;
+    private readonly Button replyButton;
+    private readonly ReplyThread replies;
+    private readonly Grid actions;
+    private readonly VerticalStackLayout footer;
+    private readonly Func<string?>? me;
+    private readonly Func<FeedItem, string, string, Task<bool>>? reply;
+    private readonly ReplyDrafts drafts;
     private readonly bool expandable;
     private bool expanded;
+    private bool replying;
 
     /// <param name="me">The signed-in identity, used to highlight your reaction and hide the picker on your own visits.</param>
     /// <param name="react">Called with the emoji kind you tapped; omit it to show reactions read-only.</param>
-    public FeedCard(bool expandable = false, Func<string?>? me = null, Func<FeedItem, string, Task>? react = null) : base(22)
+    /// <param name="reply">Sends a reply (visit, text, comment ID) and returns whether it was stored; omit it to hide the Reply button.</param>
+    /// <param name="deleteReply">Deletes a reply you may remove; omit it to show replies read-only.</param>
+    /// <param name="drafts">Unsent replies, shared by the page so a failed reply survives cards being recycled or rebuilt.</param>
+    public FeedCard(bool expandable = false, Func<string?>? me = null, Func<FeedItem, string, Task>? react = null,
+        Func<FeedItem, string, string, Task<bool>>? reply = null, Func<FeedItem, FeedComment, Task>? deleteReply = null,
+        ReplyDrafts? drafts = null) : base(22)
     {
         this.expandable = expandable;
+        this.me = me;
+        this.reply = reply;
+        this.drafts = drafts ?? new ReplyDrafts();
         reactions = new ReactionBar(me, react);
+        replies = new ReplyThread(me, deleteReply, showAll: expandable);
+        replyButton = Ui.Button("Reply", ButtonKind.Text, Icons.Review, async (_, _) => await Reply());
+        replyButton.HeightRequest = replyButton.MinimumHeightRequest = 36;
+        replyButton.Padding = new Thickness(10, 0);
+        replyButton.Margin = new Thickness(0, 0, -6, 0);
+        replyButton.VerticalOptions = LayoutOptions.Start;
+        // Reactions keep the left of the row; the Reply button stays pinned right however many emoji chips wrap.
+        actions = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+        actions.Add(reactions, 0);
+        actions.Add(replyButton, 1);
+        footer = new VerticalStackLayout { Padding = new Thickness(16, 0, 16, 14), Spacing = 8, Children = { actions, replies } };
         place = new HorizontalStackLayout { Spacing = 4, Children = { Icons.Glyph(Icons.Location, Palette.Outline, 14), location } };
         expand = Ui.Button("Read full review", ButtonKind.Text);
         expand.HorizontalOptions = LayoutOptions.Start;
@@ -72,16 +102,15 @@ public sealed class FeedCard : PressableView
         // The frame is decoration behind both rows so the reaction controls stay outside the card's tap overlay.
         var frame = new Border
         {
-            BackgroundColor = Colors.White.WithAlpha(0.045f),
+            BackgroundColor = Palette.SurfaceLow,
             Stroke = Palette.Hairline,
             StrokeThickness = 1,
-            StrokeShape = new RoundRectangle { CornerRadius = 22 }
+            StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(22) }
         };
         AutomationProperties.SetIsInAccessibleTree(frame, false);
         Grid.SetRowSpan(frame, 2);
         RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
-        reactions.Padding = new Thickness(16, 0, 16, 14);
-        Grid.SetRow(reactions, 1);
+        Grid.SetRow(footer, 1);
         if (expandable)
         {
             // Expandable cards are not buttons; their text is read normally and the toggle is the only control.
@@ -94,7 +123,7 @@ public sealed class FeedCard : PressableView
             Hint = "Opens movie details";
         }
         Insert(0, frame);
-        Add(reactions);
+        Add(footer);
     }
 
     public FeedItem? Item { get; private set; }
@@ -116,10 +145,17 @@ public sealed class FeedCard : PressableView
         expand.IsVisible = expandable && (item.Review?.Length ?? 0) > 140;
         SetExpanded(false);
         reactions.Show(item);
+        replies.Show(item);
+        var identity = me?.Invoke();
+        replyButton.IsVisible = reply is not null && identity is not null;
+        SemanticProperties.SetDescription(replyButton, item.IdentityId == identity ? "Reply to your visit" : $"Reply to {item.DisplayName}'s visit");
+        actions.IsVisible = reactions.IsVisible || replyButton.IsVisible;
+        footer.IsVisible = actions.IsVisible || replies.IsVisible;
         var parts = new[]
         {
             $"{item.DisplayName} saw {item.Movie.Title}", DiaryMath.ReactionLabel(item.Reaction),
-            item.RatingHalfStars is null ? null : DiaryMath.StarsText(item.RatingHalfStars), item.Review, date.Text, item.Location
+            item.RatingHalfStars is null ? null : DiaryMath.StarsText(item.RatingHalfStars), item.Review, date.Text, item.Location,
+            item.Comments.Count == 0 ? null : Formats.Plural(item.Comments.Count, "reply", "replies")
         };
         var description = string.Join(". ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
         if (expandable) SemanticProperties.SetDescription(this, description);
@@ -137,6 +173,116 @@ public sealed class FeedCard : PressableView
         expanded = value;
         review.MaxLines = value ? -1 : CollapsedLines;
         expand.Text = value ? "Show less" : "Read full review";
+    }
+
+    private async Task Reply()
+    {
+        if (replying || Item is not { } item || reply is null || Window?.Page is not { } page) return;
+        replying = true;
+        try
+        {
+            var title = item.IdentityId == me?.Invoke() ? "Reply to your visit" : $"Reply to {item.DisplayName}";
+            var text = await page.DisplayPromptAsync(title, item.Movie.Title, "Reply", "Cancel", "Write a reply",
+                CommentLimits.MaxLength, Keyboard.Chat, drafts.Text(item.Id));
+            if (CommentPresentation.Normalize(text) is not { } body) return;
+            var id = drafts.Prepare(item.Id, body);
+            if (await reply(item, body, id)) drafts.Sent(item.Id, id);
+        }
+        finally { replying = false; }
+    }
+}
+
+/// <summary>
+/// Replies on a shared visit, oldest first, beside a thin rule. Lists show the newest few with a toggle for the rest;
+/// the movie page shows every reply. You can delete your own replies and any reply on your own visit.
+/// </summary>
+public sealed class ReplyThread : Grid
+{
+    private readonly Func<string?>? me;
+    private readonly Func<FeedItem, FeedComment, Task>? delete;
+    private readonly bool showAll;
+    private readonly VerticalStackLayout rows = new() { Spacing = 10 };
+    private readonly Button toggle;
+    private FeedItem? item;
+    private string? shownFor;
+    private bool expanded;
+    private bool deleting;
+
+    public ReplyThread(Func<string?>? me, Func<FeedItem, FeedComment, Task>? delete, bool showAll)
+    {
+        this.me = me;
+        this.delete = delete;
+        this.showAll = showAll;
+        ColumnDefinitions = [new(2), new(GridLength.Star)];
+        ColumnSpacing = 12;
+        var rule = new BoxView { Color = Palette.OutlineVariant, WidthRequest = 2, CornerRadius = Themes.Radius(1) };
+        AutomationProperties.SetIsInAccessibleTree(rule, false);
+        toggle = Ui.Button("", ButtonKind.Text, null, (_, _) => { expanded = !expanded; Render(); });
+        toggle.HorizontalOptions = LayoutOptions.Start;
+        toggle.HeightRequest = toggle.MinimumHeightRequest = 36;
+        toggle.Margin = new Thickness(-12, -6, 0, -4);
+        this.Add(rule, 0);
+        this.Add(new VerticalStackLayout { Spacing = 6, Children = { toggle, rows } }, 1);
+        IsVisible = false;
+    }
+
+    public void Show(FeedItem value)
+    {
+        var identity = me?.Invoke();
+        if (item?.Id != value.Id) expanded = false;
+        else if (ReferenceEquals(item.Comments, value.Comments) && shownFor == identity) return;
+        item = value;
+        shownFor = identity;
+        Render();
+    }
+
+    private void Render()
+    {
+        if (item is null) return;
+        var comments = item.Comments;
+        var visible = CommentPresentation.Visible(comments, showAll || expanded);
+        var now = DateTimeOffset.UtcNow;
+        rows.Children.Clear();
+        foreach (var comment in visible) rows.Children.Add(Row(item, comment, now));
+        toggle.IsVisible = !showAll && comments.Count > CommentPresentation.Collapsed;
+        toggle.Text = expanded ? "Show fewer replies" : $"View all {comments.Count} replies";
+        IsVisible = comments.Count > 0;
+    }
+
+    private View Row(FeedItem owner, FeedComment comment, DateTimeOffset now)
+    {
+        var author = CommentPresentation.Author(comment, shownFor);
+        var name = Ui.Text(author, TextRole.LabelLarge, Palette.Gold);
+        var age = Ui.Text(CommentPresentation.Age(comment.CreatedAt, now), TextRole.BodySmall, Palette.Outline);
+        name.VerticalOptions = age.VerticalOptions = LayoutOptions.Center;
+        var body = new VerticalStackLayout
+        {
+            Spacing = 2,
+            Children = { new HorizontalStackLayout { Spacing = 8, Children = { name, age } }, Ui.Text(comment.Text, TextRole.BodyMedium) }
+        };
+        AutomationProperties.SetIsInAccessibleTree(body, true);
+        AutomationProperties.SetExcludedWithChildren(body, true);
+        var whose = comment.IdentityId == shownFor ? "your" : $"{comment.DisplayName}'s";
+        SemanticProperties.SetDescription(body, comment.IdentityId == shownFor ? $"Your reply: {comment.Text}" : $"{author} replied: {comment.Text}");
+        var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 4 };
+        row.Add(body, 0);
+        if (delete is not null && CommentPresentation.CanDelete(owner, comment, shownFor))
+        {
+            var remove = Ui.IconButton(Icons.Delete, $"Delete {whose} reply", async (_, _) => await Delete(comment), Palette.Outline);
+            remove.VerticalOptions = LayoutOptions.Start;
+            remove.Margin = new Thickness(0, -10, -12, -10);
+            row.Add(remove, 1);
+        }
+        return row;
+    }
+
+    private async Task Delete(FeedComment comment)
+    {
+        if (deleting || item is not { } owner || delete is null || Window?.Page is not { } page) return;
+        if (!await page.DisplayAlertAsync("Delete reply?", "It will be removed for everyone in your circle.", "Delete", "Cancel")) return;
+        deleting = true;
+        try { await delete(owner, comment); }
+        finally { deleting = false; }
     }
 }
 
@@ -196,7 +342,7 @@ public sealed class ReactionBar : VerticalStackLayout
             {
                 Padding = new Thickness(10, 4),
                 Margin = new Thickness(0, 0, 6, 6),
-                StrokeShape = new RoundRectangle { CornerRadius = 16 },
+                StrokeShape = new RoundRectangle { CornerRadius = Themes.Radius(16) },
                 Stroke = Palette.OutlineVariant,
                 BackgroundColor = Colors.Transparent,
                 Content = Ui.Text(text, TextRole.LabelLarge)
@@ -259,6 +405,7 @@ public sealed class PosterCard : PressableView
         SetCrewViewings(null);
         if (BindingContext is Movie movie)
         {
+            ActionAutomationId = $"OpenMovie{movie.Id}";
             poster.Url = movie.PosterUrl("w342");
             title.Text = movie.Title;
             year.Text = movie.Year();
@@ -267,6 +414,7 @@ public sealed class PosterCard : PressableView
         }
         else
         {
+            ActionAutomationId = null;
             poster.Url = title.Text = year.Text = null;
             year.IsVisible = false;
             Description = null;

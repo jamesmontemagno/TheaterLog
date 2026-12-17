@@ -8,3 +8,4 @@ public record CreateGroupInput([property: JsonRequired] string Name, [property: 
 public record JoinInput([property: JsonRequired] string JoinCode, [property: JsonRequired] string DisplayName);
 public record OwnerInput([property: JsonRequired] string IdentityId);
 public record InviteInput([property: JsonRequired] bool Enabled);
+public record GroupNameInput([property: JsonRequired] string Name);

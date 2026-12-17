@@ -52,8 +52,10 @@ jobs:
         env:
           TMDB_API_TOKEN: ${{ secrets.TMDB_API_TOKEN }}
           NOTIFICATION_HUB_CONNECTION_STRING: ${{ secrets.NOTIFICATION_HUB_CONNECTION_STRING }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           test -n "$TMDB_API_TOKEN"
+          test -n "$SENTRY_DSN"
           if [ "$PUSH_ENABLED" = "true" ]; then
             test -n "$NOTIFICATION_HUB_NAME"
             test -n "$NOTIFICATION_HUB_CONNECTION_STRING"
@@ -71,6 +73,7 @@ jobs:
               tmdbApiToken="$TMDB_API_TOKEN" budgetEmail="$BUDGET_EMAIL" budgetStartDate="$BUDGET_START" \
               pushEnabled="$PUSH_ENABLED" notificationHubName="$NOTIFICATION_HUB_NAME" \
               notificationHubConnectionString="$NOTIFICATION_HUB_CONNECTION_STRING" \
+              sentryDsn="$SENTRY_DSN" sentryRelease="$GITHUB_SHA" \
             --output none
       - name: Deploy compiled Functions package
         run: |

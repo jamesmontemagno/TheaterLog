@@ -7,21 +7,25 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Create/join one private group, with separate membership records for future multi-group support.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie. Available release date, runtime and genres are always shown.
 - Expand **More details** to load tagline, original title/language, US certification, directors, up to 10 cast members and a YouTube trailer. Extended details are saved locally for offline return visits; browsing, opening a movie and background hydration never fetch them.
-- Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle; saving from a movie's toolbar asks whether to share it with your crew, and declining keeps it private. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them. Open a film's details before recording each viewing.
+- Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle; saving from a movie's toolbar asks whether to share it with your crew, and declining keeps it private. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them and include distinct actual-viewing context. Open a film's details before recording each viewing.
 - Mark movies as private Favorites independently of wishlist intent, viewings, and ratings; sort diary visits by date, rating, or Favorite status.
 - Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
 - Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
-- Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity.
+- Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity. React to friends' shared visits with an emoji, and reply inline to any shared visit; replies show under the visit in the Circle feed and on film details.
 - Sort the diary by date seen (newest or oldest first), your rating (highest or lowest first), or Favorites on iOS and Android. Date and Favorites sorts keep year sections; rating sorts rank all visits, with unrated visits last and newest-seen tie-breaks. Favorites puts visits for favorited movies first within each year. The choice is saved on this device for your identity; demo mode keeps it in memory only.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
-- Rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
+- Rename groups (owner), rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
 - Opt in per device to circle movie-log and wishlist-addition push notifications, with separate switches on iOS and Android. Delivery defaults off until APNs/FCM v1 and Azure Notification Hubs are provisioned; see [push policy and setup](docs/push-notifications.md).
 
-No streaming integration, public profiles, followers, ads, GPS tracking, comments, or recommendations.
+No streaming integration, public profiles, followers, ads, GPS tracking, or recommendations. Replies stay inside your private circle.
 
-Wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
+Log's personal wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
+
+Circle wishlist cards on iOS and Android show **Seen by** context separately from the complete **Shared by** attribution. The current viewer is included in the viewing count because this reflects actual circle viewings, not other-member recommendations; accessible labels list each viewer, with "You" for the current viewer. A successful check with no viewings says **No crew members have seen this yet**. Only positive stale results are retained and labeled cached during offline or failed refreshes; loading, unknown, and failed checks never become evidence that nobody has watched.
+
+These checks use authorized per-movie circle statistics for actual shared viewings, never wishlist shares or a partial activity page. They run for visible circle wishlist cards, refresh when returning to or selecting the Circle Wishlist, after sync and manual/pull refresh, and when viewing or membership state changes. One movie remains one card, complete sharing attribution stays intact, and checking viewing status never publishes the personal wishlist.
 
 On iOS, temporary connectivity and server failures during automatic sync appear inline with a retry action rather than interrupting app resume with a disconnected alert. Changes remain saved locally and retry automatically. Actual credential revocation still opens the recovery guidance.
 
@@ -84,9 +88,9 @@ See [Storage architecture](docs/storage.md) for the partition and row-key layout
 
 ## Run the Android app
 
-The Android client is at feature parity with the iOS app: identity setup and recovery, movie search with recent searches and upcoming releases, movie details with circle statistics, a wishlist and private Favorites, repeat-viewing logging with reactions, ratings, reviews, venues, and private/shared visibility, editing and deleting visits with draft protection, a personal diary with date/rating/Favorites sorting, statistics and JSON export, circle creation, joining, and a paginated feed, and group administration (invites, member removal, ownership transfer, leaving, withdrawing shares). Changes are saved locally first and synchronized by an offline outbox; conflicts are presented for explicit resolution. Favorites remain device-local and private, like the personal wishlist. iOS continues to use the native Swift app. The launcher icon reuses the iOS app icon.
+The Android client is at feature parity with the iOS app: identity setup and recovery, movie search with recent searches and upcoming releases, movie details with circle statistics, a wishlist and private Favorites, repeat-viewing logging with reactions, ratings, reviews, venues, and private/shared visibility, editing and deleting visits with draft protection, a personal diary with date/rating/Favorites sorting, statistics and JSON export, circle creation, joining, and a paginated feed, and group administration (renaming, invites, member removal, ownership transfer, leaving, withdrawing shares). Changes are saved locally first and synchronized by an offline outbox; conflicts are presented for explicit resolution. Favorites remain device-local and private, like the personal wishlist. iOS continues to use the native Swift app. The launcher icon reuses the iOS app icon.
 
-The UI is a dark-only, black-and-gold Material 3 design built in C# on .NET 10 MAUI's Material 3 controls: a bottom navigation bar with filled/outlined Material Symbols Rounded icons, Roboto Serif display type, edge-to-edge movie details with a collapsing app bar, snackbars, and the Material calendar date picker. Recents thumbnails are hidden and the recovery-code screen blocks screenshots. See [docs/android-design.md](docs/android-design.md) for tokens, components, and how to rebuild the icon font subsets. Font licenses (Apache 2.0 and SIL OFL 1.1) are packaged with the app and listed under **Settings → Licenses**.
+The UI is a cinematic Material 3 design built in C# on .NET 10 MAUI's Material 3 controls: a bottom navigation bar with filled/outlined Material Symbols Rounded icons, Roboto Serif display type, edge-to-edge movie details with a collapsing app bar, snackbars, and the Material calendar date picker. **Settings → Appearance** offers **Automatic**, **Light**, **Dark** (Midnight Marquee), and opt-in **Retro Web ’98**. Recents thumbnails are hidden and the recovery-code screen blocks screenshots. See [docs/android-design.md](docs/android-design.md) for tokens, components, and how to rebuild the icon font subsets. Font licenses (Apache 2.0 and SIL OFL 1.1) are packaged with the app and listed under **Settings → Licenses**.
 
 Requirements: .NET 10 SDK, the `maui-android` workload, JDK 21, Android SDK API 36, and an Android 8 (API 26) or newer emulator/device. Install tooling after accepting the relevant Android SDK licenses:
 
@@ -184,6 +188,20 @@ Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_UR
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 
+In **Settings → Appearance**, choose **Automatic** (the default), **Light**, **Dark** (Midnight Marquee), or **Retro Web ’98**: a navy starfield with neon accents, square cards, and retro typography. Automatic follows the device's Light/Dark appearance, never Retro. The choice is saved on this device and applies immediately. Existing explicit Midnight or Retro choices are retained. Light uses warm ivory and a deeper gold for readable actions; Dark retains Cinema Black and Marquee Gold. iOS supplies semantic foreground colors, native form surfaces, tab bars, navigation, disabled controls, and prominent confirmation buttons.
+
+### Appearance and accessibility
+
+Both platforms default to Automatic, support explicit Light/Dark overrides, and keep Retro opt-in. iOS follows system changes live without recreating the view hierarchy. Android refreshes its C#-built pages at a main-tab or Settings navigation boundary; open forms and detail flows retain their palette until closed so a scheduled change does not discard input. The preference is device-local and survives restart and identity changes.
+
+Acceptance checks for each platform:
+
+- Exercise onboarding, Circle/feed, Discover/search, film details, Log/editor and date picker, Diary, wishlist, Settings, recovery, empty/loading/offline/error states, and sheets/dialogs in Light and Dark. Check Retro remains selected across system changes.
+- Switch the device appearance while Automatic is selected, including background/resume and scheduled transitions. Explicit Light/Dark must not follow it; Automatic must never select Retro. Restart to confirm persistence.
+- Require 4.5:1 contrast for normal text and 3:1 for large text and meaningful controls. Check ratings, placeholder artwork, selected reactions, chips, disabled states, and text over images, not just page backgrounds.
+- Verify large Dynamic Type / Android font scaling, VoiceOver / TalkBack reading order and selected-appearance announcements, platform touch targets, and text/icon cues for sync, errors, privacy, and selected states rather than color alone.
+- Check iOS Increase Contrast with semantic system foregrounds, forms, and materials; check Android's system high-contrast text and color-correction settings. No separate app-specific high-contrast mode is introduced; broader accessibility settings remain follow-up scope for #26.
+
 ### Demo mode
 
 Set `AppConfiguration.demoMode` to `true` in `ios/App/DemoMode.swift`, then rebuild and launch. The flag defaults to `false`; keep it disabled for production builds.
@@ -251,6 +269,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | DELETE | `/groups/{id}/membership` | Leave group |
 | DELETE | `/groups/{id}/members/{identityId}` | Owner removes a member |
 | PUT | `/groups/{id}/owner` | Transfer ownership |
+| PUT | `/groups/{id}/name` | Owner renames the group (`{"name":"..."}`, 1-80 characters) |
 | PUT | `/groups/{id}/invite` | Rotate (`enabled: true`) or disable invite code |
 | DELETE | `/groups/{id}/shares` | Withdraw caller's group sharing, retaining diary |
 | GET | `/movies/search?q=...&page=1` | Paginated TMDB search |
@@ -263,6 +282,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | GET | `/groups/{id}/feed?cursor=...&limit=...` | Paginated current group activity |
 | GET | `/groups/{id}/movies/{movieId}/stats` | Ratings, reviews, seen/not-seen |
 | PUT / DELETE | `/groups/{id}/viewings/{ownerId}/{viewingId}/reaction` | Set (`{"kind":"popcorn"}`), swap, or clear your emoji reaction on a friend's shared visit; returns its `reactions` |
+| PUT / DELETE | `/groups/{id}/viewings/{ownerId}/{viewingId}/comments/{commentId}` | Reply (`{"text":"..."}`, 1-500 characters) to any shared visit in your circle, including your own, or delete a reply you wrote or one on your visit; returns its `comments` |
 
 Each visit has a client-generated ID. Writes carry a stable `mutationId`; edits/deletions also carry `expectedVersion`. Reusing a mutation identifier with different content is invalid. A version conflict must be resolved explicitly, not silently overwritten. Deleted entries cannot be resurrected; another visit needs a new ID.
 
@@ -288,6 +308,7 @@ The initial service bounds groups to 20 members and pages to 100 items. Movie st
 - Save the recovery code somewhere private. Reveal it to use the adjacent copy icon; iOS limits the clipboard copy to this device and expires it after two minutes, while Android marks it sensitive to hide clipboard previews. Losing both it and the device credential means losing access; there is no email-based reset.
 - An owner must transfer ownership or delete the group before leaving/deleting their identity.
 - Viewing location is a home/cinema choice with an optional cinema name; the app does not track precise location.
+- Sentry error-monitoring setup and DSN configuration are documented in [docs/sentry.md](docs/sentry.md); default PII, screenshots, replay, and request tracing are disabled.
 
 ## Deploy to Azure
 

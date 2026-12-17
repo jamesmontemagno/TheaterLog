@@ -11,6 +11,8 @@ public sealed class WelcomePage : AppPage
     private readonly Button start;
     private readonly Button recover;
 
+    internal bool CanRefreshAppearance => start.IsEnabled;
+
     public WelcomePage(SessionHost host, AppNavigator navigator) : base(host, "Welcome", showStatus: false)
     {
         this.navigator = navigator;

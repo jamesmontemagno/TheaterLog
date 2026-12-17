@@ -62,6 +62,15 @@ struct CrewViewingSummaryTests {
         #expect(summary([friend]).label == "Seen by 1 crew member")
     }
 
+    @Test func circleSummaryIncludesCurrentViewerAndUsesYouInAccessibleAttribution() {
+        let value = CrewViewingSummary(
+            stats: MovieStats(averageRating: nil, seen: [me, friend], notSeen: [], reviews: []),
+            identityId: "me", group: group, includeCurrentUser: true)
+        #expect(value.viewers.map(\.identityId) == ["me", "friend"])
+        #expect(value.label == "Seen by 2 crew members")
+        #expect(value.accessibilityLabel == "Seen by 2 crew members: You, Friend")
+    }
+
     @Test func refreshedStatisticsRemoveDeletedViewings() {
         #expect(summary([friend]).label != nil)
         #expect(summary([]).label == nil)
@@ -368,5 +377,13 @@ struct NetworkTests {
         let client = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
         try await client.delete("me")
         #expect(await transport.last()?.httpMethod == "DELETE")
+    }
+}
+
+@Suite("Group administration wire bodies")
+struct GroupAdministrationTests {
+    @Test func encodesTheRenameBody() throws {
+        let json = String(decoding: try Wire.encoder().encode(GroupNameBody(name: "Friday Crew")), as: UTF8.self)
+        #expect(json == #"{"name":"Friday Crew"}"#)
     }
 }

@@ -1,12 +1,18 @@
 import SwiftUI
 import TheaterLogCore
+import UIKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
+    @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.automatic.rawValue
     @State private var setup = false
     @State private var recover = false
     @State private var action: DestructiveAction?
     @State private var transferMember: Member?
+    @State private var copiedInvite: (code: String, id: UUID)?
+    @State private var renaming = false
+    @State private var newName = ""
     private enum DestructiveAction: Identifiable {
         case leave, deleteGroup, withdraw, identity, remove(Member)
         var id: String {
@@ -39,6 +45,30 @@ struct SettingsView: View {
     }
     var body: some View {
         List {
+                Section("Appearance") {
+                    ForEach(AppTheme.allCases, id: \.self) { option in
+                        Button {
+                            themeName = option.rawValue
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(option.name).foregroundStyle(.primary)
+                                    Text(option.tagline).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if theme == option {
+                                    Image(systemName: "checkmark").foregroundStyle(theme.accent)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue(theme == option ? "Selected" : "Not selected")
+                        .accessibilityIdentifier("appearance-\(option.rawValue)")
+                    }
+                }
                 if model.isDemo {
                     Section("Demo mode") {
                         Text("Explore sample movies and friends. Logs and edits stay in memory and reset when the app restarts. No backend or Keychain access is used.")
@@ -51,11 +81,30 @@ struct SettingsView: View {
                         LabeledContent("People", value: String(group.members.count))
                         LabeledContent("Your role", value: model.isOwner ? "Owner" : "Member")
                         if model.isOwner {
+                            Button("Rename circle") { newName = group.name; renaming = true }
+                                .accessibilityIdentifier("renameCircle")
                             if let code = group.joinCode {
-                                HStack {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text("Invite code")
-                                    Spacer()
-                                    Text(code).font(.system(.body, design: .monospaced)).textSelection(.enabled).privacySensitive()
+                                    HStack {
+                                        Text(code).font(.system(.body, design: .monospaced))
+                                            .textSelection(.enabled).privacySensitive()
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Button {
+                                            UIPasteboard.general.string = code
+                                            copiedInvite = (code, UUID())
+                                        } label: {
+                                            Image(systemName: "doc.on.doc").frame(minWidth: 44, minHeight: 44)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .accessibilityLabel("Copy invite code")
+                                        .accessibilityIdentifier("copyInviteCode")
+                                    }
+                                    if copiedInvite?.code == code {
+                                        Text("Invite code copied")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                            .accessibilityIdentifier("inviteCodeCopied")
+                                    }
                                 }
                                 ShareLink("Share invite code", item: code)
                             } else { Text("Invites are disabled").foregroundStyle(.secondary) }
@@ -98,7 +147,7 @@ struct SettingsView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(member.displayName)
-                                    if member.id == group.ownerId { Text("Owner").font(.caption).foregroundStyle(Color.cinemaGold) }
+                                    if member.id == group.ownerId { Text("Owner").font(.caption).foregroundStyle(theme.accent) }
                                 }
                                 Spacer()
                                 if member.id == model.identityId {
@@ -140,9 +189,18 @@ struct SettingsView: View {
                 }.font(.footnote).foregroundStyle(.secondary)
                 Section { TMDBAttribution() }.listRowBackground(Color.clear)
             }
+            .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
+            .theaterFormBackground(theme: theme)
             .navigationTitle("Settings")
             .task { await model.refreshPushRegistration() }
             .disabled(model.isBusy)
+            .onChange(of: model.group?.joinCode) { copiedInvite = nil }
+            .onChange(of: model.isOwner) { copiedInvite = nil }
+            .task(id: copiedInvite?.id) {
+                guard copiedInvite != nil else { return }
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { copiedInvite = nil }
+            }
             .sheet(isPresented: $setup) { GroupSetupView() }
             .sheet(isPresented: $recover) { RecoverIdentityView() }
             .confirmationDialog(action?.title ?? "", isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), titleVisibility: .visible) {
@@ -161,6 +219,15 @@ struct SettingsView: View {
                     }
                 }
             } message: { Text(action?.explanation ?? "") }
+            .alert("Rename circle", isPresented: $renaming) {
+                TextField("Circle name", text: $newName)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") {
+                    let name = newName.trimmed
+                    Task { await model.renameGroup(to: name) }
+                }
+                .disabled(newName.trimmed.isEmpty || newName.trimmed.utf16.count > 80 || newName.trimmed == model.group?.name)
+            } message: { Text("Everyone in the circle will see the new name.") }
             .confirmationDialog("Transfer ownership?", isPresented: Binding(get: { transferMember != nil }, set: { if !$0 { transferMember = nil } }), titleVisibility: .visible) {
                 Button("Make \(transferMember?.displayName ?? "member") owner") {
                     if let member = transferMember { Task { await model.transfer(to: member.id) } }

@@ -36,3 +36,8 @@ public record HistoryReference(string EventKey, string MutationKey);
 /// <summary>Stored in the log owner's partition at <c>k_&lt;viewingId&gt;_&lt;reactorIdentityId&gt;</c>.</summary>
 public record LogReaction(string ReactorIdentityId, string ReactorMembershipId, string GroupId, string OwnerMembershipId,
     string Kind, DateTimeOffset UpdatedAt);
+/// <summary>Stored in the log owner's partition at <c>c_&lt;viewingId&gt;_&lt;commentId&gt;</c>.</summary>
+public record LogComment(string Id, string AuthorIdentityId, string AuthorMembershipId, string GroupId, string OwnerMembershipId,
+    string Text, DateTimeOffset CreatedAt);
+/// <summary>Directory job at <c>cc_&lt;identityId&gt;_&lt;membershipId&gt;</c>: owners whose partitions still need sweeping, and where to resume.</summary>
+public record CommentCleanup(string IdentityId, string MembershipId, string[] Owners, string? After = null);

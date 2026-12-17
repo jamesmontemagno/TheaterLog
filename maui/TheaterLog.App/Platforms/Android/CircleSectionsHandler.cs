@@ -44,7 +44,7 @@ public sealed class CircleSectionsHandler : ViewHandler<CircleSections, Material
         button.SetTextColor(new ColorStateList(states, [Palette.OnGoldContainer.ToPlatform(), Palette.OnSurface.ToPlatform()]));
         button.StrokeColor = ColorStateList.ValueOf(Palette.Outline.ToPlatform());
         button.StrokeWidth = Math.Max(1, (int)density);
-        button.CornerRadius = (int)(24 * density);
+        button.CornerRadius = (int)(Themes.Radius(24) * density);
         return button;
     }
 

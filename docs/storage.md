@@ -65,6 +65,8 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Identity UUID | `wf_<groupId>_<membershipId>` | Small permanent retirement fence blocking late writes during bounded cleanup. |
 | `directory` | `wc_<identityId>_<membershipId>` | Retired wishlist-incarnation cleanup job, committed with membership revocation. |
 | Identity UUID | `k_<viewingId>_<reactorIdentityId>` | A circle member's emoji reaction to this identity's shared viewing (one per reactor), with the reactor's and owner's membership incarnations. Lives in the **owner's** partition. |
+| Identity UUID | `c_<viewingId>_<commentId>` | A circle member's reply to this identity's shared viewing (the owner may reply too), with the author's and owner's membership incarnations, trimmed text (1-500 characters), and server creation time. `commentId` is a client-generated lowercase UUID. Lives in the **owner's** partition. |
+| `directory` | `cc_<identityId>_<membershipId>` | Retired-membership reply cleanup job, committed with membership revocation: the owners still to sweep and a resume key. |
 | `movies` | `movie_<id>`, `upcoming_us_<page>`, `search_<hash>` | TMDB response cache entries with expiration times. Oversized responses are not cached. |
 | `movies` | `details_v1_<id>` | Compact version-1 extended details with a seven-day expiry; JSON `null` represents a one-day unavailable marker. Raw appended TMDB JSON is never persisted. |
 | `movies` | `details_lock_<id>` | Short, conditional-write lease for an extended-details cache fill. Uses the same `CacheValue` envelope as cache rows so maintenance can reclaim abandoned leases. |
@@ -90,6 +92,12 @@ Membership incarnations are part of share-index keys. Leaving and rejoining crea
 
 Push events use the same source transaction and stable mutation ID, not a best-effort post-save enqueue. Delivery claims an event with an ETag-conditional three-minute lease, then rechecks live source/roster, device consent, credential generation and token ownership before each generic payload. Success checkpoints prevent ordinary retry duplicates; a crash after provider acceptance can resend. Device registration uses an atomic directory transaction that guards the unchanged identity and group rows, so recovery/deletion/membership changes cannot race a stale registration into eligibility. Expired/retired registrations are removed by the cursor worker; identity deletion queues cleanup independently of the private partition purge. See [push policy and provisioning](push-notifications.md).
 
+## Circle feed reads
+
+The feed retains cursor pagination (default 30, maximum 100 items). Member share-index queries run with at most eight concurrent operations, reading at most `limit + 1` rows per member before merging in activity-key order and rechecking the live roster. Only the selected page is enriched: distinct movie metadata is prefetched with the same concurrency cap, then up to eight visits at a time load their reactions and replies. Each visit reads reactions and replies sequentially, keeping storage concurrency capped at eight. Indexed result slots preserve ordering and cursor boundaries regardless of completion order.
+
+Per-movie statistics reuse the bounded page-enrichment path. Missing or temporarily unavailable movie metadata still produces a "Movie unavailable" placeholder without hiding the visit. Storage rows, response shapes, page sizes, and cursor formats are unchanged.
+
 ## Circle wishlist API
 
 The private device wishlist is never uploaded implicitly. Sharing does not create a viewing or affect statistics.
@@ -112,6 +120,12 @@ Every wishlist read/write reauthorizes the active incarnation, including receipt
 ## Viewing reactions
 
 Emoji reactions (`k_` rows) are written by another member into the log owner's partition, in one transaction with a conditional, unchanged rewrite of the owner's `v_<viewingId>` row. That ETag guard makes a reaction fail if it races an edit, unshare, deletion, or identity purge, and reactions never touch the owner's `h` sequence or sync history. A reaction is returned only while the reactor's membership incarnation is live and its recorded owner incarnation and group match the viewing's current share; display names come from the live roster. A viewing mutation that deletes the log or changes its share target removes its `k_` rows in the same transaction, and viewing-deletion jobs sweep any remainder.
+
+## Viewing replies
+
+Replies (`c_` rows) follow the reaction model: any current member, including the log's author, writes into the owner's partition in one transaction with the same conditional, unchanged rewrite of `v_<viewingId>`, so a reply cannot land after an edit, unshare, deletion, or identity purge and never touches the owner's `h` sequence or sync history. That guard also serializes concurrent replies. `PUT .../comments/{commentId}` is idempotent: retrying the same author and text replays, while reusing the ID for anything else is a conflict. Replies are immutable; the reply's author or the log's author may delete one, and deleting a missing reply succeeds.
+
+A reply is returned only while its author's membership incarnation is live and its recorded owner incarnation and group match the viewing's current share, oldest first, with display names from the live roster. Each log keeps at most 30 `c_` rows: posting prunes replies that can no longer be shown (departed authors or an earlier share) in the same transaction, and a full thread rejects new replies with `409 comment_limit`. The bound lets a viewing mutation that deletes the log or changes its share target remove every `c_` row in the same transaction as its reactions; viewing-deletion jobs sweep any remainder. Every membership retirement (leaving, removal, unshare-all, group deletion, or identity deletion) also queues a `cc_` job in the same directory transaction; the maintenance timer then erases, in bounded pages that resume across runs, the replies that incarnation wrote on the roster's visits and the replies on the member's own visits shared under it, so reply text does not outlive the membership.
 
 ## iOS local persistence
 

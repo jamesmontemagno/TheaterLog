@@ -3,6 +3,7 @@ import TheaterLogCore
 
 struct FeedView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
     @Binding var showSettings: Bool
     @State private var setup = false
     @State private var section = "Watched"
@@ -12,9 +13,9 @@ struct FeedView: View {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     if let group = model.group {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("THE GOOD STUFF, TOGETHER").font(.caption.weight(.bold)).tracking(2).foregroundStyle(Color.cinemaGold)
-                            Text(group.name).font(.system(.largeTitle, design: .serif).bold())
-                            Text("\(group.members.count) people · a shared love of the big screen").foregroundStyle(.secondary)
+                            TheaterOverline(text: "THE GOOD STUFF, TOGETHER")
+                            Text(group.name).font(.system(.largeTitle, design: theme.isRetro ? .rounded : .serif).bold())
+                            Text("\(group.members.count) \(group.members.count == 1 ? "person" : "people") · a shared love of the big screen").foregroundStyle(.secondary)
                         }.padding(.vertical)
                         Picker("Circle content", selection: $section) {
                             Text("Watched").tag("Watched")
@@ -41,18 +42,18 @@ struct FeedView: View {
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 18) {
-                            Image(systemName: "person.3.sequence.fill").font(.system(size: 56)).foregroundStyle(Color.cinemaGold)
-                            Text("A little circle.\nA lot of cinema.").font(.system(.largeTitle, design: .serif).bold())
+                            Image(systemName: "person.3.sequence.fill").font(.system(size: 56)).foregroundStyle(theme.accent)
+                            Text("A little circle.\nA lot of cinema.").font(.system(.largeTitle, design: theme.isRetro ? .rounded : .serif).bold())
                             Text("Create a private group with your friends or join with an invite code. Your diary works on its own, too.")
                                 .foregroundStyle(.secondary)
-                            Button("Create or join a circle") { setup = true }.buttonStyle(.glassProminent)
+                            Button("Create or join a circle") { setup = true }.theaterPrimaryButton(theme: theme)
                                 .disabled(!model.isAuthenticated)
                         }.padding(.vertical, 48)
                     }
                     TMDBAttribution()
                 }.padding(20)
             }
-            .background(Color.cinemaBlack).navigationTitle("Your circle").navigationBarTitleDisplayMode(.inline)
+            .theaterBackground().navigationTitle("Your circle").navigationBarTitleDisplayMode(.inline)
             .refreshable {
                 if section == "Wishlist" { await model.syncWishlist() }
                 else { await model.sync() }
@@ -65,6 +66,7 @@ struct FeedView: View {
                     Button { showSettings = true } label: {
                         Label("Settings", systemImage: "gearshape")
                     }
+                    .foregroundStyle(theme.accent)
                     .accessibilityIdentifier("openSettings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -74,6 +76,7 @@ struct FeedView: View {
                             else { await model.sync() }
                         }
                     }
+                    .foregroundStyle(theme.accent)
                     .disabled(model.isSyncing || model.isWishlistSyncing)
                 }
             }
@@ -85,6 +88,8 @@ struct FeedView: View {
 struct CircleWishlistView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.appTheme) private var theme
+    @State private var crewRefresh = UUID()
     private var items: [WishlistItem] { model.sharedWishlist?.items ?? [] }
     private var pendingMovies: [Int] {
         var seen = Set(items.map(\.id))
@@ -127,13 +132,14 @@ struct CircleWishlistView: View {
                             MovieArtwork(movie: item.movie)
                                 .frame(width: dynamicTypeSize.isAccessibilitySize ? 120 : 82,
                                        height: dynamicTypeSize.isAccessibilitySize ? 180 : 123)
-                                .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+                                .clipShape(.rect(cornerRadius: theme.radius(12))).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(item.movie.title).font(.system(.title3, design: .serif).bold())
                                 Text(item.movie.year).foregroundStyle(.secondary)
                                 Text("Shared by \(item.members.map(\.displayName).joined(separator: ", "))")
                                     .font(.subheadline).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
+                                WishlistCrewStatus(movie: item.movie, refresh: crewRefresh, includeCurrentUser: true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -142,7 +148,11 @@ struct CircleWishlistView: View {
                     .accessibilityIdentifier("circle-wishlist-movie-\(item.id)")
                     WishlistPendingView(movieId: item.id)
                 }
-                .padding(16).background(.white.opacity(0.04), in: .rect(cornerRadius: 18))
+                .padding(16)
+                .background(theme.surface, in: .rect(cornerRadius: theme.radius(18)))
+                .overlay {
+                    if theme.isRetro { Rectangle().strokeBorder(theme.border, lineWidth: 2) }
+                }
             }
             ForEach(pendingMovies, id: \.self) { movieId in
                 VStack(alignment: .leading, spacing: 8) {
@@ -151,7 +161,10 @@ struct CircleWishlistView: View {
                     WishlistPendingView(movieId: movieId)
                 }
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.white.opacity(0.04), in: .rect(cornerRadius: 18))
+                .background(theme.surface, in: .rect(cornerRadius: theme.radius(18)))
+                .overlay {
+                    if theme.isRetro { Rectangle().strokeBorder(theme.border, lineWidth: 2) }
+                }
             }
             if model.sharedWishlist?.nextCursor != nil {
                 Button("Load more wishlist movies") { Task { await model.syncWishlist(loadMore: true) } }
@@ -160,17 +173,19 @@ struct CircleWishlistView: View {
                     .accessibilityIdentifier("loadMoreWishlist")
             }
         }
+        .onAppear { crewRefresh = UUID() }
     }
 }
 
 struct WishlistPendingView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
     let movieId: Int
     var body: some View {
         if let intent = model.sharedWishlist?.intent(for: movieId) {
             VStack(alignment: .leading, spacing: 8) {
                 Label(intent.label, systemImage: intent.status == .queued ? "clock" : "exclamationmark.triangle")
-                    .foregroundStyle(Color.cinemaGold)
+                    .foregroundStyle(theme.accent)
                     .accessibilityIdentifier("wishlistStatus-\(movieId)")
                 if let last = model.sharedWishlist?.outbox.last(where: { $0.movieId == movieId }), last.id != intent.id {
                     Text("\(last.label) next").font(.footnote)
@@ -246,6 +261,7 @@ struct SearchView: View {
     }
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.appTheme) private var theme
     var loggingMode = false
     @State private var query = ""
     @State private var section: BrowseSection = .upcoming
@@ -282,7 +298,7 @@ struct SearchView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if query.trimmed.isEmpty {
                         Text(loggingMode ? "What did you see?" : "Find your next\nbig-screen memory.")
-                            .font(.system(.largeTitle, design: .serif).bold()).padding(.vertical, 20)
+                            .font(.system(.largeTitle, design: theme.isRetro ? .rounded : .serif).bold()).padding(.vertical, 20)
                         if loggingMode {
                             Text("Choose a saved film or search for a title. Every log creates a separate cinema visit.")
                                 .foregroundStyle(.secondary)
@@ -295,8 +311,7 @@ struct SearchView: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("discoverSection")
                         }
-                        Text(sectionHeading)
-                            .font(.caption.bold()).tracking(2).foregroundStyle(Color.cinemaGold)
+                        TheaterOverline(text: sectionHeading)
                     }
                     if let message, !query.trimmed.isEmpty || section == .upcoming {
                         Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
@@ -335,7 +350,7 @@ struct SearchView: View {
                     TMDBAttribution()
                 }.padding(20)
             }
-            .background(Color.cinemaBlack)
+            .theaterBackground()
             .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
             .searchable(text: $query, prompt: "Search movies")
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
@@ -413,13 +428,17 @@ private struct WishlistCrewStatus: View {
         let isAuthenticated: Bool
         let isBusy: Bool
         let isSyncing: Bool
+        let isWishlistSyncing: Bool
+        let includeCurrentUser: Bool
         let demoRevision: Int
         let refresh: UUID
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
     let movie: Movie
     let refresh: UUID
+    var includeCurrentUser = false
     @State private var summary: CrewViewingSummary?
     @State private var loading = false
     @State private var error: String?
@@ -427,12 +446,16 @@ private struct WishlistCrewStatus: View {
     private var request: Request {
         Request(movieId: movie.id, identityId: model.identityId, group: GroupAccessSignature(model.group),
                 isOnline: model.isOnline, isAuthenticated: model.isAuthenticated, isBusy: model.isBusy,
-                isSyncing: model.isSyncing, demoRevision: model.isDemo ? model.revision : 0, refresh: refresh)
+                isSyncing: model.isSyncing, isWishlistSyncing: model.isWishlistSyncing,
+                includeCurrentUser: includeCurrentUser, demoRevision: model.isDemo ? model.revision : 0,
+                refresh: refresh)
     }
     private var currentSummary: CrewViewingSummary? {
         summary?.isCurrent(identityId: model.identityId, group: model.group) == true ? summary : nil
     }
-    private var isCached: Bool { !model.isOnline || loading || model.isSyncing || model.isBusy || error != nil }
+    private var isCached: Bool {
+        !model.isOnline || loading || model.isSyncing || model.isWishlistSyncing || model.isBusy || error != nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -440,15 +463,19 @@ private struct WishlistCrewStatus: View {
                 if model.isAuthenticated {
                     if let summary = currentSummary, let label = summary.label {
                         Label(isCached ? "Cached · \(label)" : label, systemImage: "person.2.fill")
-                            .foregroundStyle(Color.cinemaGold)
+                            .foregroundStyle(theme.accent)
                             .accessibilityLabel("\(isCached ? "Cached. " : "")\(summary.accessibilityLabel ?? label)")
+                            .accessibilityIdentifier("crew-viewed-\(movie.id)")
+                    } else if includeCurrentUser, currentSummary != nil, !isCached {
+                        Text("No crew members have seen this yet")
                             .accessibilityIdentifier("crew-viewed-\(movie.id)")
                     }
                     if !model.isOnline && currentSummary?.label == nil {
                         Label("Crew viewing status unavailable offline", systemImage: "wifi.slash")
                     } else if let error {
                         Label("Couldn't refresh crew viewings. \(error) Pull to retry.", systemImage: "exclamationmark.triangle")
-                    } else if (loading || model.isSyncing || model.isBusy) && currentSummary == nil {
+                    } else if (loading || model.isSyncing || model.isWishlistSyncing || model.isBusy) &&
+                                currentSummary?.label == nil {
                         Label("Checking crew viewings…", systemImage: "clock")
                     }
                 } else {
@@ -465,14 +492,17 @@ private struct WishlistCrewStatus: View {
         let key = request
         error = nil
         guard model.isAuthenticated, model.group != nil, model.isOnline,
-              !model.isBusy, !model.isSyncing else { loading = false; return }
+              !model.isBusy, !model.isSyncing, !model.isWishlistSyncing else { loading = false; return }
         loading = true
         defer { if key == request { loading = false } }
         do {
             let stats = try await model.stats(for: movie)
             guard !Task.isCancelled, key == request, let identityId = model.identityId,
                   let group = model.group else { return }
-            summary = stats.map { CrewViewingSummary(stats: $0, identityId: identityId, group: group) }
+            summary = stats.map {
+                CrewViewingSummary(stats: $0, identityId: identityId, group: group,
+                                   includeCurrentUser: includeCurrentUser)
+            }
         } catch {
             guard !Task.isCancelled, key == request else { return }
             self.error = error.localizedDescription
@@ -482,6 +512,7 @@ private struct WishlistCrewStatus: View {
 
 struct MovieDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appTheme) private var theme
     let movie: Movie
     @State private var fullMovie: Movie?
     @State private var stats: MovieStats?
@@ -522,9 +553,9 @@ struct MovieDetailView: View {
             VStack(alignment: .leading, spacing: 24) {
                 ZStack(alignment: .bottomLeading) {
                     MovieArtwork(movie: displayed, backdrop: true).frame(height: 310)
-                    LinearGradient(colors: [.clear, .cinemaBlack], startPoint: .center, endPoint: .bottom)
+                    LinearGradient(colors: [.clear, theme.canvas], startPoint: .center, endPoint: .bottom)
                     HStack(alignment: .bottom, spacing: 18) {
-                        MovieArtwork(movie: displayed).frame(width: 114, height: 171).clipShape(.rect(cornerRadius: 14))
+                        MovieArtwork(movie: displayed).frame(width: 114, height: 171).clipShape(.rect(cornerRadius: theme.radius(14)))
                         VStack(alignment: .leading, spacing: 8) {
                             Text(displayed.title).font(.system(.title, design: .serif).bold())
                             Text(displayed.year).foregroundStyle(.secondary)
@@ -534,12 +565,12 @@ struct MovieDetailView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Button { log = true } label: {
                         Label("Log a movie viewing", systemImage: "ticket.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }.buttonStyle(.glassProminent).accessibilityIdentifier("logVisit")
+                    }.theaterPrimaryButton(theme: theme).accessibilityIdentifier("logVisit")
                     if !displayed.overview.isEmpty { Text(displayed.overview).foregroundStyle(.secondary).lineSpacing(5) }
                     let own = model.liveEntries.filter { $0.movieId == movie.id }
                     if !own.isEmpty {
                         Label("You've seen this \(own.count) \(own.count == 1 ? "time" : "times")", systemImage: "checkmark.seal")
-                            .foregroundStyle(Color.cinemaGold)
+                            .foregroundStyle(theme.accent)
                     }
                     if displayed.releaseDate != nil || displayed.formattedRuntime != nil ||
                         displayed.genres?.contains(where: { !$0.isEmpty }) == true {
@@ -565,7 +596,7 @@ struct MovieDetailView: View {
                                 if let rating = stats.averageRating {
                                     HStack(alignment: .firstTextBaseline) {
                                         Text(rating.formatted(.number.precision(.fractionLength(1)))).font(.system(size: 46, weight: .bold, design: .rounded))
-                                        Text("★ / 5").foregroundStyle(Color.cinemaGold)
+                                        Text("★ / 5").foregroundStyle(theme.accent)
                                         Text("circle average").font(.caption).foregroundStyle(.secondary)
                                     }
                                 } else { Text("No ratings yet").foregroundStyle(.secondary) }
@@ -575,6 +606,9 @@ struct MovieDetailView: View {
                                     CircleFeedCard(item: review, onReactionsChange: { reactions in
                                         guard let index = self.stats?.reviews.firstIndex(where: { $0.id == review.id }) else { return }
                                         self.stats?.reviews[index].reactions = reactions
+                                    }, onCommentsChange: { comments in
+                                        guard let index = self.stats?.reviews.firstIndex(where: { $0.id == review.id }) else { return }
+                                        self.stats?.reviews[index].comments = comments
                                     }) {
                                         FeedCard(item: review, allowsReviewExpansion: true, framed: false)
                                     }
@@ -590,7 +624,7 @@ struct MovieDetailView: View {
                 }.padding(.horizontal, 20)
             }
         }
-        .background(Color.cinemaBlack)
+        .theaterBackground()
         .navigationTitle(displayed.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $log) { LogVisitView(movie: displayed) }
         .toolbar {
@@ -600,6 +634,7 @@ struct MovieDetailView: View {
                 } label: {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
                 }
+                .foregroundStyle(theme.accent)
                 .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
                 .accessibilityIdentifier("toggleFavorite")
             }
@@ -615,6 +650,7 @@ struct MovieDetailView: View {
                 } label: {
                     Label(isWishlisted ? "On wishlist" : "Wishlist", systemImage: isWishlisted ? "gift.fill" : "gift")
                 }
+                .foregroundStyle(theme.accent)
                 .accessibilityLabel(isWishlisted ? "Remove from wishlist" : "Save to wishlist")
                 .accessibilityIdentifier("toggleWishlist")
             }

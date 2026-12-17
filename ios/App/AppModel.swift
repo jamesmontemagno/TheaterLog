@@ -81,7 +81,8 @@ import CryptoKit
     init(store: LocalStore, isolated: Bool = false, apiClient: APIClient? = nil) {
         self.store = store; self.isolated = isolated
         let configured = isolated ? nil : Bundle.main.object(forInfoDictionaryKey: "THEATERLOG_API_URL") as? String
-        api = apiClient ?? APIClient(baseURL: URL(string: configured ?? "") ?? URL(string: "https://localhost.invalid/api/v1")!)
+        api = apiClient ?? APIClient(baseURL: URL(string: configured ?? "") ?? URL(string: "https://localhost.invalid/api/v1")!,
+                                     transport: SentryTransport())
     }
 
     static func demo() throws -> AppModel {
@@ -276,6 +277,17 @@ import CryptoKit
         }
     }
 
+    func renameGroup(to name: String) async {
+        guard let group else { return }
+        await groupAction {
+            do {
+                let updated: Group = try await self.api.send("PUT", "groups/\(group.id)/name", body: GroupNameBody(name: name))
+                try self.adopt(updated)
+            } catch let error as APIError where error.status == 403 {
+                self.show(error)
+            }
+        }
+    }
     func rotateInvite(enabled: Bool) async {
         guard let group else { return }
         await groupAction {
@@ -881,6 +893,87 @@ import CryptoKit
         guard let row = try store.feed().first(where: { $0.id == itemId }) else { return }
         var item = try row.value()
         item.reactions = reactions
+        row.data = try Wire.encoder().encode(item)
+        try store.context.save()
+        try reload()
+    }
+
+    /// Replies to a shared visit in your circle, including your own. The reply shows in the cached feed immediately and is
+    /// withdrawn if the server refuses or can't be reached. Retrying with the same `commentId` stores the reply at most once.
+    /// Returns the replies now shown, or nil after a failure (already reported).
+    func comment(on item: FeedItem, text: String, commentId: String) async -> [FeedComment]? {
+        guard let me = identityId, let group, isAuthenticated else {
+            errorMessage = "Join a circle to reply to visits."
+            return nil
+        }
+        guard let body = FeedComments.normalize(text) else {
+            errorMessage = "Replies need 1 to \(FeedComments.maxLength) characters."
+            return nil
+        }
+        let name = group.members.first { $0.identityId == me }?.displayName ?? "You"
+        let pending = FeedComment(id: commentId, identityId: me, displayName: name, text: body, createdAt: .now)
+        return await changeComments(on: item, group: group, commentId: commentId, change: .post(CommentBody(text: body)),
+                                    apply: { FeedComments.inserting(pending, into: $0) },
+                                    revert: { FeedComments.removing(commentId, from: $0) })
+    }
+
+    /// Deletes your reply, or anyone's reply on your own visit. The reply disappears at once and returns on failure.
+    func deleteComment(_ comment: FeedComment, on item: FeedItem) async -> [FeedComment]? {
+        guard let me = identityId, let group, isAuthenticated else {
+            errorMessage = "Join a circle to manage replies."
+            return nil
+        }
+        guard FeedComments.canDelete(comment, on: item, me: me) else {
+            errorMessage = "You can delete your own replies and replies on your visits."
+            return nil
+        }
+        return await changeComments(on: item, group: group, commentId: comment.id, change: .delete,
+                                    apply: { FeedComments.removing(comment.id, from: $0) },
+                                    revert: { FeedComments.inserting(comment, into: $0) })
+    }
+
+    private enum CommentChange { case post(CommentBody), delete }
+
+    private func changeComments(on item: FeedItem, group: Group, commentId: String, change: CommentChange,
+                                apply: ([FeedComment]) -> [FeedComment],
+                                revert: ([FeedComment]) -> [FeedComment]) async -> [FeedComment]? {
+        let epoch = generation
+        let optimistic = apply(item.comments)
+        do { try cacheComments(for: item.id, apply) } catch { show(error); return nil }
+        if isDemo { return optimistic }
+        let path = "groups/\(group.id)/viewings/\(item.identityId)/\(item.id)/comments/\(commentId)"
+        do {
+            let result: CommentsResult
+            switch change {
+            case .post(let body): result = try await api.send("PUT", path, body: body)
+            case .delete: result = try await api.remove(path)
+            }
+            guard epoch == generation else { return nil }
+            try cacheComments(for: item.id) { _ in result.comments }
+            return result.comments
+        } catch {
+            guard epoch == generation else { return nil }
+            // Undo only this change, so another reply sent meanwhile on the same visit stays visible.
+            try? cacheComments(for: item.id, revert)
+            if let apiError = error as? APIError, apiError.status == 404 {
+                errorMessage = "This visit is no longer shared with your circle. Pull to refresh the feed."
+            } else if error is URLError {
+                if case .post = change {
+                    errorMessage = "Couldn't send your reply. Check your connection and try again."
+                } else {
+                    errorMessage = "Couldn't delete the reply. Check your connection and try again."
+                }
+            } else {
+                await handle(error)
+            }
+            return nil
+        }
+    }
+
+    private func cacheComments(for itemId: String, _ change: ([FeedComment]) -> [FeedComment]) throws {
+        guard let row = try store.feed().first(where: { $0.id == itemId }) else { return }
+        var item = try row.value()
+        item.comments = change(item.comments)
         row.data = try Wire.encoder().encode(item)
         try store.context.save()
         try reload()

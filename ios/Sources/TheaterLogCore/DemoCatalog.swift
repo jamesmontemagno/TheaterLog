@@ -95,18 +95,35 @@ public enum DemoCatalog {
         return samples.compactMap { identity, viewing in
             guard let member = group.members.first(where: { $0.identityId == identity }),
                   let movie = movies.first(where: { $0.id == viewing.movieId }) else { return nil }
-            var item = feedItem(for: viewing, movie: movie)
+            var item = feedItem(for: viewing, movie: movie, now: now)
             item.identityId = member.identityId
             item.displayName = member.displayName
             return item
         }
     }
 
-    public static func feedItem(for viewing: Viewing, movie: Movie) -> FeedItem {
+    public static func feedItem(for viewing: Viewing, movie: Movie, now: Date = .now) -> FeedItem {
         FeedItem(id: viewing.id, identityId: identityId, displayName: "Alex", movie: movie,
                  seenDate: viewing.seenDate, ratingHalfStars: viewing.ratingHalfStars,
                  reaction: viewing.reaction, review: viewing.review, location: viewing.location,
-                 updatedAt: viewing.updatedAt, reactions: sampleReactions[viewing.id] ?? [])
+                 updatedAt: viewing.updatedAt, reactions: sampleReactions[viewing.id] ?? [],
+                 comments: sampleComments(now: now)[viewing.id] ?? [])
+    }
+
+    /// Circle replies seeded on sample visits, keyed by visit ID, oldest first.
+    public static func sampleComments(now: Date = .now) -> [String: [FeedComment]] {
+        [
+            "demo-sam-arrival": [
+                FeedComment(id: "demo-comment-priya-arrival", identityId: "demo-priya", displayName: "Priya",
+                            text: "That ending got me too. Rewatch together soon?", createdAt: now.addingTimeInterval(-20 * 3_600)),
+                FeedComment(id: "demo-comment-jordan-arrival", identityId: "demo-jordan", displayName: "Jordan",
+                            text: "I'm in! Bringing tissues this time.", createdAt: now.addingTimeInterval(-18 * 3_600))
+            ],
+            "demo-alex-arrival-rewatch": [
+                FeedComment(id: "demo-comment-sam-rewatch", identityId: "demo-sam", displayName: "Sam",
+                            text: "Told you it gets better the second time!", createdAt: now.addingTimeInterval(-30 * 3_600))
+            ]
+        ]
     }
 
     /// Circle emoji seeded on sample visits, keyed by visit ID.

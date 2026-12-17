@@ -149,11 +149,13 @@ public struct FeedItem: Codable, Sendable, Identifiable {
     public var updatedAt: Date
     /// Circle members' emoji on this visit (not the author's own verdict in `reaction`).
     public var reactions: [FeedReaction] = []
+    /// Circle members' replies on this visit, oldest first.
+    public var comments: [FeedComment] = []
 }
 
 extension FeedItem {
     private enum CodingKeys: String, CodingKey {
-        case id, identityId, displayName, movie, seenDate, ratingHalfStars, reaction, review, location, updatedAt, reactions
+        case id, identityId, displayName, movie, seenDate, ratingHalfStars, reaction, review, location, updatedAt, reactions, comments
     }
 
     public init(from decoder: any Decoder) throws {
@@ -170,6 +172,8 @@ extension FeedItem {
         updatedAt = try values.decode(Date.self, forKey: .updatedAt)
         // Older cached rows and servers predating reactions omit the field.
         reactions = try values.decodeIfPresent([FeedReaction].self, forKey: .reactions) ?? []
+        // Likewise for rows and servers predating replies.
+        comments = try values.decodeIfPresent([FeedComment].self, forKey: .comments) ?? []
     }
 }
 
@@ -256,6 +260,104 @@ public enum FeedReactions {
     }
 }
 
+/// A circle member's reply on a shared visit. Anyone in the circle may reply, including the visit's author.
+public struct FeedComment: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String
+    public var identityId: String
+    public var displayName: String
+    public var text: String
+    public var createdAt: Date
+    public init(id: String, identityId: String, displayName: String, text: String, createdAt: Date) {
+        self.id = id; self.identityId = identityId; self.displayName = displayName; self.text = text; self.createdAt = createdAt
+    }
+}
+
+public struct CommentBody: Encodable, Sendable {
+    public let text: String
+    public init(text: String) { self.text = text }
+}
+
+public struct CommentsResult: Codable, Sendable {
+    public var comments: [FeedComment]
+}
+
+/// Reply rules shared by the views and `AppModel`. Limits match the backend `CommentLimits`.
+public enum FeedComments {
+    public static let maxLength = 500
+    public static let maxPerLog = 30
+    /// How many of the newest replies a collapsed thread shows.
+    public static let collapsed = 3
+
+    /// The trimmed text the server will store, or nil if it is empty or too long (counted in UTF-16 like the server).
+    public static func normalize(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed.utf16.count > maxLength ? nil : trimmed
+    }
+
+    public static func author(_ comment: FeedComment, me: String?) -> String {
+        comment.identityId == me ? "You" : comment.displayName
+    }
+
+    /// A reply's author, and the author of the visit it replies to, may delete it.
+    public static func canDelete(_ comment: FeedComment, on item: FeedItem, me: String?) -> Bool {
+        guard let me else { return false }
+        return comment.identityId == me || item.identityId == me
+    }
+
+    /// The whole thread when expanded or short, otherwise its newest `collapsed` replies.
+    public static func visible(_ comments: [FeedComment], expanded: Bool) -> [FeedComment] {
+        expanded || comments.count <= collapsed ? comments : Array(comments.suffix(collapsed))
+    }
+
+    /// Adds or replaces `comment`, keeping the thread oldest first.
+    public static func inserting(_ comment: FeedComment, into comments: [FeedComment]) -> [FeedComment] {
+        (comments.filter { $0.id != comment.id } + [comment]).sorted {
+            $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id
+        }
+    }
+
+    public static func removing(_ commentId: String, from comments: [FeedComment]) -> [FeedComment] {
+        comments.filter { $0.id != commentId }
+    }
+
+    /// A compact age such as "now", "5m", "3h", "2d", or a short date for older replies.
+    public static func age(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let elapsed = now.timeIntervalSince(date)
+        if elapsed < 60 { return "now" }
+        if elapsed < 3_600 { return "\(Int(elapsed / 60))m" }
+        if elapsed < 86_400 { return "\(Int(elapsed / 3_600))h" }
+        if elapsed < 7 * 86_400 { return "\(Int(elapsed / 86_400))d" }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        let style: Date.FormatStyle = sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year()
+        return date.formatted(style)
+    }
+}
+
+/// Unsent reply text. It keeps one comment ID while the text is unchanged, so retrying a reply whose response was
+/// lost cannot post it twice.
+public struct ReplyDraft: Sendable, Equatable {
+    public var text = ""
+    private var sentText: String?
+    private var sentId: String?
+
+    public init() {}
+
+    /// The comment ID to send `body` with: the previous attempt's ID when the text is unchanged, otherwise a new one.
+    public mutating func commentId(for body: String) -> String {
+        if body == sentText, let sentId { return sentId }
+        let id = UUID().uuidString.lowercased()
+        sentText = body
+        sentId = id
+        return id
+    }
+
+    /// Forgets the draft once the reply sent with `commentId` is stored.
+    public mutating func sent(_ commentId: String) {
+        guard commentId == sentId else { return }
+        self = ReplyDraft()
+    }
+}
+
 public struct MovieStats: Codable, Sendable {
     public var averageRating: Double?
     public var seen: [Member]
@@ -268,11 +370,11 @@ public struct CrewViewingSummary: Sendable {
     public let group: GroupAccessSignature
     public let viewers: [Member]
 
-    public init(stats: MovieStats, identityId: String, group: Group) {
+    public init(stats: MovieStats, identityId: String, group: Group, includeCurrentUser: Bool = false) {
         self.identityId = identityId
         self.group = GroupAccessSignature(group)
         var seen = Set(stats.seen.map(\.identityId))
-        seen.remove(identityId)
+        if !includeCurrentUser { seen.remove(identityId) }
         viewers = group.members.filter { seen.remove($0.identityId) != nil }
     }
 
@@ -285,7 +387,10 @@ public struct CrewViewingSummary: Sendable {
     }
 
     public var accessibilityLabel: String? {
-        label.map { "\($0): \(viewers.map(\.displayName).joined(separator: ", "))" }
+        label.map { summary in
+            let names = viewers.map { $0.identityId == identityId ? "You" : $0.displayName }
+            return "\(summary): \(names.joined(separator: ", "))"
+        }
     }
 }
 

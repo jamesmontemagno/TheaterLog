@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
+using Microsoft.Extensions.Logging;
 using TheaterLog;
 using Xunit;
 
@@ -11,6 +12,60 @@ namespace TheaterLog.Tests;
 
 public sealed class HttpTests
 {
+    [Theory]
+    [InlineData(false, HttpStatusCode.InternalServerError)]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable)]
+    public async Task ServerFailuresAreLoggedWithoutChangingSafeResponses(bool storageFailure, HttpStatusCode status)
+    {
+        var store = new MemoryStore();
+        var f = new Fixture(store);
+        var logger = new RecordingLogger();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle,
+            new(store, f.Directory, new FakeMovies()), logger: logger);
+        var user = await f.Directory.CreateIdentity();
+        Exception failure = storageFailure
+            ? new Azure.RequestFailedException(503, "internal details")
+            : new InvalidOperationException("internal details");
+        store.BeforeCommit = (_, _) => throw failure;
+        var request = new Request("POST", "{\"name\":\"Circle\",\"displayName\":\"Alice\"}");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+
+        var response = await api.Run(request, "groups");
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.DoesNotContain("internal details", Read(response));
+        var logged = Assert.Single(logger.Errors);
+        Assert.Same(failure, logged);
+        logger.Errors.Clear();
+        await api.Run(new Request("GET"), "me");
+        await api.Run(new Request("POST", "invalid json"), "identity");
+        Assert.Empty(logger.Errors);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-number")]
+    [InlineData("123")]
+    public async Task SuccessfulMeDoesNotLogAnErrorForClientBuildHeader(string? build)
+    {
+        var f = new Fixture();
+        var logger = new RecordingLogger();
+        var movies = new FakeMovies();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, movies, f.Throttle,
+            new(f.Store, f.Directory, movies), logger: logger);
+        var user = await f.Directory.CreateIdentity();
+        var request = new Request("GET");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+        if (build is not null) request.Headers.Add("X-Client-Build", build);
+
+        var response = await api.Run(request, "me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"group\":null", Read(response));
+        Assert.Empty(logger.Errors);
+    }
+
     [Fact]
     public async Task HttpContractIsCamelCaseAndRequiresAuthentication()
     {
@@ -160,6 +215,50 @@ public sealed class HttpTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("{\"enabled\":false}", Read(response));
         Assert.DoesNotContain(token, Read(response));
+    }
+
+    [Fact]
+    public async Task CommentRoutesUseCamelCaseContract()
+    {
+        var f = new Fixture();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
+        var owner = await f.Directory.CreateIdentity();
+        var friend = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        await f.Directory.JoinGroup(friend.IdentityId, group.JoinCode!, "Friend");
+        var log = await f.Diary.Put(owner.IdentityId, Security.Id(), f.Input(group));
+        var commentId = Security.Id();
+        var path = $"groups/{group.Id}/viewings/{owner.IdentityId}/{log.Id}/comments/{commentId}";
+        var put = new Request("PUT", "{\"text\":\"Same row next time?\"}");
+        put.Headers.Add("Authorization", "Bearer " + friend.Credential);
+        var created = await api.Run(put, path);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        Assert.Contains($"{{\"comments\":[{{\"id\":\"{commentId}\",\"identityId\":\"{friend.IdentityId}\",\"displayName\":\"Friend\",\"text\":\"Same row next time?\",\"createdAt\":", Read(created));
+        var feed = new Request("GET");
+        feed.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        Assert.Contains("\"comments\":[{\"id\"", Read(await api.Run(feed, $"groups/{group.Id}/feed")));
+        var missing = new Request("PUT", "{}");
+        missing.Headers.Add("Authorization", "Bearer " + friend.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(missing, path)).StatusCode);
+        var delete = new Request("DELETE");
+        delete.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        var removed = await api.Run(delete, path);
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Equal("{\"comments\":[]}", Read(removed));
+        Assert.Equal("groups.comment", SafeTelemetryProcessor.Operation("PUT", path.Split('/')));
+        Assert.Equal("groups.uncomment", SafeTelemetryProcessor.Operation("DELETE", path.Split('/')));
+    }
+
+    private sealed class RecordingLogger : ILogger<HttpApi>
+    {
+        public List<Exception?> Errors { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error) Errors.Add(exception);
+        }
     }
 
     private static string Read(HttpResponseData response)

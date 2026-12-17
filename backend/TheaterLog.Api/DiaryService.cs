@@ -96,9 +96,10 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
             var references = await store.Query(job.IdentityId, prefix, prefix + "~", 30);
             if (references.Count == 0)
             {
-                var reactions = await store.Query(job.IdentityId, ReactionPrefix(job.ViewingId), ReactionPrefix(job.ViewingId) + "~", 100);
-                if (reactions.Count == 0) { await RemoveDeletionJob(jobRow); return; }
-                try { await store.Commit(job.IdentityId, reactions.Select(Write.Delete).ToList()); }
+                var reactions = await store.Query(job.IdentityId, ReactionPrefix(job.ViewingId), ReactionPrefix(job.ViewingId) + "~", 50);
+                var comments = await store.Query(job.IdentityId, CommentPrefix(job.ViewingId), CommentPrefix(job.ViewingId) + "~", 50);
+                if (reactions.Count + comments.Count == 0) { await RemoveDeletionJob(jobRow); return; }
+                try { await store.Commit(job.IdentityId, reactions.Concat(comments).Select(Write.Delete).ToList()); }
                 catch (ApiException e) when (e.Status == 409) { }
                 continue;
             }
@@ -170,9 +171,13 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
             if (updated.Deleted) { if (diaryRow is not null) writes.Add(Write.Delete(diaryRow)); }
             else writes.Add(Write.Put("d_" + id, updated, diaryRow?.ETag));
 
-            // Reactions belong to one share incarnation; drop them when the log is deleted or its share target changes.
+            // Reactions and replies belong to one share incarnation; drop them when the log is deleted or its share target
+            // changes. Both are bounded (one reaction per member, MaxPerLog replies) so they fit this transaction.
             if (old?.GroupId is not null && (updated.Deleted || updated.GroupId != old.GroupId || updated.MembershipId != old.MembershipId))
+            {
                 writes.AddRange((await store.Query(identityId, ReactionPrefix(id), ReactionPrefix(id) + "~", 50)).Select(Write.Delete));
+                writes.AddRange((await store.Query(identityId, CommentPrefix(id), CommentPrefix(id) + "~", CommentLimits.MaxPerLog)).Select(Write.Delete));
+            }
 
             var oldKeys = IndexKeys(identityId, old);
             var newKeys = IndexKeys(identityId, updated);
@@ -244,6 +249,7 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
     public static string EventKey(long sequence) => "e_" + sequence.ToString("D20", CultureInfo.InvariantCulture);
     public static string SharePrefix(string groupId, string membershipId) => "s_" + groupId + "_" + membershipId + "_";
     public static string ReactionPrefix(string viewingId) => "k_" + viewingId + "_";
+    public static string CommentPrefix(string viewingId) => "c_" + viewingId + "_";
     public static string ActivityKey(string identityId, Viewing viewing) =>
         (DateTimeOffset.MaxValue.Ticks - viewing.UpdatedAt.UtcTicks).ToString("D19", CultureInfo.InvariantCulture) + "_" + viewing.Id + "_" + identityId;
     private static string ShareKey(string identityId, Viewing viewing) => SharePrefix(viewing.GroupId!, viewing.MembershipId!) + ActivityKey(identityId, viewing);

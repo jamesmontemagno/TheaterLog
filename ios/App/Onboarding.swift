@@ -1,4 +1,5 @@
 import SwiftUI
+import TheaterLogCore
 import UIKit
 
 struct WelcomeView: View {

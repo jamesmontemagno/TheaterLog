@@ -47,7 +47,7 @@ Log and wishlist events commit in the **same identity-partition transaction** as
 
 No push receipt marks a viewing or wishlist mutation as synced. Push is a hint to reopen the app, not a background-sync mechanism. OS notification history and an already accepted push cannot be retracted after leaving or disabling notifications.
 
-If a device registration changes during delivery, the worker retries against the latest registration rather than sending against stale consent.
+The push worker runs every five minutes, scanning up to 25 identities and attempting up to 20 device sends per run. This is a scan interval, not a delivery deadline: cursor rotation, backlog, and retries can delay individual alerts beyond five minutes. If a device registration changes during delivery, the worker retries against the latest registration rather than sending against stale consent.
 
 ## Provisioning
 

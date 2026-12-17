@@ -72,7 +72,7 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | `movies` | `details_lock_<id>` | Short, conditional-write lease for an extended-details cache fill. Uses the same `CacheValue` envelope as cache rows so maintenance can reclaim abandoned leases. |
 | `throttle` | `<category>_<keyHash>` | Rate-limit counter and time window. |
 | `maintenance` | `movieCache` | Cursor checkpoint for the bounded movie-cache expiration sweep. |
-| `maintenance` | `pushCursor` | Last scanned directory identity key for the bounded minute-by-minute push worker. |
+| `maintenance` | `pushCursor` | Last scanned directory identity key for the bounded push worker, which runs every five minutes. |
 
 The identity partition is the unit of diary storage and querying. Prefixes make it possible to read a page or index with a row-key range instead of scanning all records. The `s_`, `t_`, and `r_` rows duplicate viewing JSON intentionally: Azure Table Storage does not provide relational joins or arbitrary secondary indexes.
 

@@ -9,7 +9,7 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
     private sealed record Source(int MovieId, string ActorName, string? OwnerName = null, string? ReactionEmoji = null);
 
     [Function("DeliverCircleNotifications")]
-    public async Task Run([TimerTrigger("0 * * * * *")] TimerInfo timer)
+    public async Task Run([TimerTrigger("0 */5 * * * *")] TimerInfo timer)
     {
         await devices.CleanupDeletedDevices();
         var cursor = await store.Get("maintenance", "pushCursor");

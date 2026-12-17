@@ -47,6 +47,8 @@ Log and wishlist events commit in the **same identity-partition transaction** as
 
 No push receipt marks a viewing or wishlist mutation as synced. Push is a hint to reopen the app, not a background-sync mechanism. OS notification history and an already accepted push cannot be retracted after leaving or disabling notifications.
 
+If a device registration changes during delivery, the worker retries against the latest registration rather than sending against stale consent.
+
 ## Provisioning
 
 Provision one Azure Notification Hubs namespace/hub separately from the existing minimal app infrastructure. Direct sends use the hub's APNs and **FCM v1** platform credentials; no registration tags, public broadcasts or hub SDK are exposed to clients.

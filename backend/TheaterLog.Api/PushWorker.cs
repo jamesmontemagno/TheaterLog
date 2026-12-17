@@ -60,14 +60,16 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
                     PushService.DevicePrefix(recipient.IdentityId) + "~", 5))
                 {
                     if (pending.Completed.Contains(deviceRow.Key)) continue;
-                    var source = await EligibleSource(identityId, pending, recipient, deviceRow);
+                    var (source, registrationChanged) = await EligibleSource(identityId, pending, recipient, deviceRow);
+                    retry |= registrationChanged;
                     if (source is null) continue;
                     if (sends == maxSends) { exhausted = true; break; }
                     if (movie is not { } resolved || resolved.Id != source.MovieId)
                     {
                         movie = resolved = (source.MovieId, await LookupTitle(source.MovieId));
                         // Metadata lookup can outlast consent or the shared activity.
-                        source = await EligibleSource(identityId, pending, recipient, deviceRow);
+                        (source, registrationChanged) = await EligibleSource(identityId, pending, recipient, deviceRow);
+                        retry |= registrationChanged;
                         if (source is null) continue;
                         if (source.MovieId != resolved.Id) { retry = true; continue; }
                     }
@@ -144,7 +146,8 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
         }
     }
 
-    private async Task<Source?> EligibleSource(string partitionIdentityId, PushEvent pending, PushMember recipient, Stored row)
+    private async Task<(Source? Source, bool RegistrationChanged)> EligibleSource(
+        string partitionIdentityId, PushEvent pending, PushMember recipient, Stored row)
     {
         var device = row.As<PushDevice>();
         var since = pending.Kind switch
@@ -156,15 +159,17 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
             _ => null
         };
         if (since is null || since > pending.CreatedAt || device.ExpiresAt <= clock.GetUtcNow() ||
-            device.Input.GroupId != pending.GroupId || device.Input.MembershipId != recipient.MembershipId) return null;
+            device.Input.GroupId != pending.GroupId || device.Input.MembershipId != recipient.MembershipId) return (null, false);
         var identity = (await store.Get("directory", "i_" + recipient.IdentityId))?.As<IdentityState>();
-        if (identity?.GroupId != pending.GroupId || identity.CredentialHash != device.CredentialHash) return null;
-        if ((await store.Get("directory", PushService.ClaimKey(device.Input)))?.As<string>() != row.Key) return null;
-        // Re-read consent immediately before the send; stale query candidates never restore opt-out.
-        if ((await store.Get("directory", row.Key))?.ETag != row.ETag) return null;
+        if (identity?.GroupId != pending.GroupId || identity.CredentialHash != device.CredentialHash) return (null, false);
+        if ((await store.Get("directory", PushService.ClaimKey(device.Input)))?.As<string>() != row.Key) return (null, false);
         var source = await ReadLiveSource(partitionIdentityId, pending, recipient);
-        return pending.CreatedAt.AddHours(24) > clock.GetUtcNow() && device.ExpiresAt > clock.GetUtcNow()
-            ? source : null;
+        if (source is null) return (null, false);
+        // A refresh can change the row without revoking consent. Retry with a fresh registration, never the stale one.
+        var current = await store.Get("directory", row.Key);
+        if (current is null || pending.CreatedAt.AddHours(24) <= clock.GetUtcNow()) return (null, false);
+        if (current.ETag != row.ETag) return (null, true);
+        return device.ExpiresAt > clock.GetUtcNow() ? (source, false) : (null, false);
     }
 
     private async Task<Source?> ReadLiveSource(string partitionIdentityId, PushEvent pending, PushMember? recipient = null)

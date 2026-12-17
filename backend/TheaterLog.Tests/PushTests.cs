@@ -147,6 +147,33 @@ public sealed class PushTests
     }
 
     [Fact]
+    public async Task RegistrationRefreshDuringMovieLookupRetriesWithoutLosingDelivery()
+    {
+        var movies = new DeliveryMovies();
+        var h = await Setup(movies: movies);
+        await Register(h, h.Member, h.Joined, 'a', logs: true, wishlist: false);
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        movies.Lookup = async id =>
+        {
+            h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+            await Register(h, h.Member, h.Joined, 'a', logs: true, wishlist: false);
+            return await new FakeMovies().Get(id);
+        };
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+
+        Assert.Empty(h.Sender.Accepted);
+        var pending = Assert.Single(await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 5)).As<PushEvent>();
+        movies.Lookup = new FakeMovies().Get;
+        h.F.Clock.Now = pending.NextAttempt;
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Equal("Owner just logged Movie 42.", Assert.Single(h.Sender.Accepted).Body);
+        Assert.Empty(await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 5));
+    }
+
+    [Fact]
     public async Task OptOutDuringMovieLookupPreventsDelivery()
     {
         var movies = new DeliveryMovies();
@@ -163,6 +190,7 @@ public sealed class PushTests
         await h.Worker.Deliver(h.Owner.IdentityId);
 
         Assert.Empty(h.Sender.Accepted);
+        Assert.Empty(await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 5));
     }
 
     [Fact]

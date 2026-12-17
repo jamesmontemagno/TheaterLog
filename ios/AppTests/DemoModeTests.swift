@@ -8,7 +8,7 @@ struct DemoModeTests {
     @Test func pushRemainsIsolatedFromSecureStorageAndTheNotificationService() async throws {
         let model = try AppModel.demo()
         await model.start()
-        await model.setCircleNotifications(logs: true, wishlist: true)
+        await model.setCircleNotifications(logs: true, wishlist: true, replies: true, reactions: true)
         await model.receivePushToken(String(repeating: "a", count: 64))
         await model.refreshPushRegistration()
         #expect(!model.canUsePush)

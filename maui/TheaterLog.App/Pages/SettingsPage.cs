@@ -64,27 +64,32 @@ public sealed class SettingsPage : AppPage
         var logs = new Switch { IsToggled = settings.Logs, IsEnabled = enabled, AutomationId = "circleLogNotifications" };
         SemanticProperties.SetDescription(logs, "Notifications for new circle movie logs");
         logs.Toggled += async (_, args) => await Host.Notifications.SetAsync(
-            args.Value, Host.Notifications.State.Wishlist, Host.Notifications.State.Replies);
+            args.Value, Host.Notifications.State.Wishlist, Host.Notifications.State.Replies, Host.Notifications.State.Reactions);
         var wishlist = new Switch { IsToggled = settings.Wishlist, IsEnabled = enabled, AutomationId = "circleWishlistNotifications" };
         SemanticProperties.SetDescription(wishlist, "Notifications for circle wishlist additions");
         wishlist.Toggled += async (_, args) => await Host.Notifications.SetAsync(
-            Host.Notifications.State.Logs, args.Value, Host.Notifications.State.Replies);
+            Host.Notifications.State.Logs, args.Value, Host.Notifications.State.Replies, Host.Notifications.State.Reactions);
         var replies = new Switch { IsToggled = settings.Replies, IsEnabled = enabled, AutomationId = "circleReplyNotifications" };
         SemanticProperties.SetDescription(replies, "Notifications for new circle replies");
         replies.Toggled += async (_, args) => await Host.Notifications.SetAsync(
-            Host.Notifications.State.Logs, Host.Notifications.State.Wishlist, args.Value);
+            Host.Notifications.State.Logs, Host.Notifications.State.Wishlist, args.Value, Host.Notifications.State.Reactions);
+        var reactions = new Switch { IsToggled = settings.Reactions, IsEnabled = enabled, AutomationId = "circleReactionNotifications" };
+        SemanticProperties.SetDescription(reactions, "Notifications for reactions to your logs");
+        reactions.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            Host.Notifications.State.Logs, Host.Notifications.State.Wishlist, Host.Notifications.State.Replies, args.Value);
         return Ui.Section("Circle notifications",
         [
             Ui.ListItem("New movie logs", null, Icons.Ticket, logs),
             Ui.ListItem("Wishlist additions", null, Icons.Schedule, wishlist),
             Ui.ListItem("New replies", null, Icons.Review, replies),
+            Ui.ListItem("Reactions to your logs", null, Icons.Favorite, reactions),
             Ui.Secondary(settings.Status, TextRole.BodyMedium),
             Enabled(Ui.ActionItem("Retry notification setup", null, Icons.Refresh, async (_, _) =>
             {
                 await Host.Notifications.InitializeAsync();
             }), !state.IsDemo && !settings.Busy),
             Ui.ActionItem("Open Android notification settings", null, Icons.CloudDone, (_, _) => AppInfo.Current.ShowSettingsUI())
-        ], "Opt in for this device and circle only. Alerts exclude your own activity and never include movie titles, reviews, or reply text.");
+        ], "Alerts are for this device and circle only and exclude your own activity. Names and movie titles can appear on your lock screen. Reviews and reply text stay in the app.");
     }
 
     private View DemoSection() => Ui.Section("Demo mode",

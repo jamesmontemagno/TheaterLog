@@ -106,7 +106,18 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
             // cannot land after a concurrent unshare, delete, or identity purge of the owner's partition.
             var writes = new List<Write> { new(row.Key, row.Value, row.ETag) };
             if (kind is null) { if (existing is not null) writes.Add(Write.Delete(existing)); }
-            else writes.Add(Write.Put(key, new LogReaction(identityId, me.MembershipId, groupId, owner.MembershipId, kind, clock.GetUtcNow()), existing?.ETag));
+            else
+            {
+                var previous = existing?.As<LogReaction>();
+                var alreadyReacted = previous is not null && previous.GroupId == groupId &&
+                    previous.ReactorMembershipId == me.MembershipId && previous.OwnerMembershipId == owner.MembershipId;
+                var now = clock.GetUtcNow();
+                var instanceId = alreadyReacted ? previous?.InstanceId : Security.Id();
+                writes.Add(Write.Put(key, new LogReaction(identityId, me.MembershipId, groupId, owner.MembershipId,
+                    kind, now, instanceId), existing?.ETag));
+                if (!alreadyReacted && instanceId is not null)
+                    writes.Add(PushEvents.EnqueueReaction(owner, me, viewingId, instanceId, group, now));
+            }
             if (writes.Count > 1)
             {
                 try { await store.Commit(ownerId, writes); }

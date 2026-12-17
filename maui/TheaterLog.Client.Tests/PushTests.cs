@@ -26,7 +26,7 @@ public sealed class PushTests
         Assert.DoesNotContain(h.Server.Log, r => r.Path == "notifications/device");
         Assert.Equal(platformCalls, platform.Calls);
         Assert.Equal(0, platform.PermissionRequests);
-        if (intro is not null) Assert.False(intro.Logs || intro.Wishlist || intro.Replies);
+        if (intro is not null) Assert.False(intro.Logs || intro.Wishlist || intro.Replies || intro.Reactions);
     }
 
     [Fact]
@@ -97,6 +97,22 @@ public sealed class PushTests
             ClientJson.Default.PushPreferences);
         Assert.NotNull(old);
         Assert.False(old.Replies);
+    }
+
+    [Fact]
+    public async Task ReactionsAloneRegisterConsentForTheCurrentCircle()
+    {
+        await using var h = await Setup();
+        var coordinator = new PushCoordinator(h.Session, new PushVault(), new PushPlatform());
+        await coordinator.InitializeAsync();
+        await coordinator.SetAsync(false, false, reactions: true);
+
+        Assert.True(coordinator.State.Reactions);
+        var request = Assert.Single(h.Server.Log, r => r.Path == "notifications/device");
+        using var json = JsonDocument.Parse(request.Body);
+        Assert.True(json.RootElement.GetProperty("reactions").GetBoolean());
+        Assert.False(json.RootElement.GetProperty("replies").GetBoolean());
+        Assert.Equal(TestData.Circle.MembershipId, json.RootElement.GetProperty("membershipId").GetString());
     }
 
     [Fact]

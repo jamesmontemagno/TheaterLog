@@ -23,14 +23,16 @@ public struct PushPreferences: Codable, Equatable, Sendable {
     public var logs: Bool
     public var wishlist: Bool
     public var replies: Bool
+    public var reactions: Bool
 
-    public var hasEnabledAlerts: Bool { logs || wishlist || replies }
+    public var hasEnabledAlerts: Bool { logs || wishlist || replies || reactions }
 
     public init(identityId: String, groupId: String, membershipId: String, credentialFingerprint: String,
-                logs: Bool = false, wishlist: Bool = false, replies: Bool = false) {
+                logs: Bool = false, wishlist: Bool = false, replies: Bool = false, reactions: Bool = false) {
         self.identityId = identityId; self.groupId = groupId; self.membershipId = membershipId
         self.credentialFingerprint = credentialFingerprint; self.logs = logs; self.wishlist = wishlist
         self.replies = replies
+        self.reactions = reactions
     }
 
     public func matches(identityId: String?, group: Group?, credentialFingerprint: String?) -> Bool {
@@ -39,7 +41,7 @@ public struct PushPreferences: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case identityId, groupId, membershipId, credentialFingerprint, logs, wishlist, replies
+        case identityId, groupId, membershipId, credentialFingerprint, logs, wishlist, replies, reactions
     }
 
     public init(from decoder: any Decoder) throws {
@@ -51,6 +53,7 @@ public struct PushPreferences: Codable, Equatable, Sendable {
         logs = try values.decodeIfPresent(Bool.self, forKey: .logs) ?? false
         wishlist = try values.decodeIfPresent(Bool.self, forKey: .wishlist) ?? false
         replies = try values.decodeIfPresent(Bool.self, forKey: .replies) ?? false
+        reactions = try values.decodeIfPresent(Bool.self, forKey: .reactions) ?? false
     }
 }
 
@@ -62,6 +65,7 @@ public struct PutPushDevice: Encodable, Equatable, Sendable {
     public let logs: Bool
     public let wishlist: Bool
     public let replies: Bool
+    public let reactions: Bool
 
     public init(platform: String, token: String, preferences: PushPreferences?) {
         self.platform = platform; self.token = token
@@ -70,9 +74,10 @@ public struct PutPushDevice: Encodable, Equatable, Sendable {
         membershipId = enabled ? preferences?.membershipId : nil
         logs = preferences?.logs ?? false; wishlist = preferences?.wishlist ?? false
         replies = preferences?.replies ?? false
+        reactions = preferences?.reactions ?? false
     }
 
-    enum CodingKeys: String, CodingKey { case platform, token, groupId, membershipId, logs, wishlist, replies }
+    enum CodingKeys: String, CodingKey { case platform, token, groupId, membershipId, logs, wishlist, replies, reactions }
     public func encode(to encoder: any Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(platform, forKey: .platform)
@@ -82,5 +87,6 @@ public struct PutPushDevice: Encodable, Equatable, Sendable {
         try values.encode(logs, forKey: .logs)
         try values.encode(wishlist, forKey: .wishlist)
         try values.encode(replies, forKey: .replies)
+        try values.encode(reactions, forKey: .reactions)
     }
 }

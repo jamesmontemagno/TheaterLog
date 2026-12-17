@@ -46,8 +46,10 @@ public sealed class PushTests
             h.Owner.IdentityId, h.Group.Id, 42, new(h.Group.MembershipId, true, null, Security.Id()));
         await h.Worker.Deliver(h.Owner.IdentityId);
         Assert.Equal(2, h.Sender.Accepted.Count);
-        Assert.Contains(h.Sender.Accepted, n => n.Device.Token == new string('a', 64) && n.Event.Kind == "log");
-        Assert.Contains(h.Sender.Accepted, n => n.Device.Token == new string('c', 64) && n.Event.Kind == "wishlist");
+        Assert.Contains(h.Sender.Accepted, n => n.Device.Token == new string('a', 64) && n.Event.Kind == "log" &&
+            n.Body == "Owner just logged Movie 42.");
+        Assert.Contains(h.Sender.Accepted, n => n.Device.Token == new string('c', 64) && n.Event.Kind == "wishlist" &&
+            n.Body == "Owner added Movie 42 to your circle wishlist.");
         Assert.DoesNotContain(h.Sender.Accepted, n => n.Device.Token == new string('b', 64));
     }
 
@@ -86,7 +88,144 @@ public sealed class PushTests
         await h.Worker.Deliver(h.Owner.IdentityId);
         Assert.Equal(4, h.Sender.Accepted.Count);
         Assert.DoesNotContain(h.Sender.Accepted, sent => sent.Device.Token == new string('a', 64));
-        Assert.All(h.Sender.Accepted, sent => Assert.Equal("reply", sent.Event.Kind));
+        Assert.All(h.Sender.Accepted, sent =>
+        {
+            Assert.Equal("reply", sent.Event.Kind);
+            Assert.Equal(sent.Device.Token[0] == 'b'
+                ? "Member replied to your log for Movie 42."
+                : "Member replied to Owner's log for Movie 42.", sent.Body);
+        });
+    }
+
+    [Fact]
+    public async Task ReactionAlertsUseTheLiveEmojiAndOnlyReachTheOptedInLogOwner()
+    {
+        var h = await Setup();
+        var other = await h.F.Directory.CreateIdentity();
+        var otherGroup = await h.F.Directory.JoinGroup(other.IdentityId, h.Group.JoinCode!, "Other");
+        await Register(h, h.Owner, h.Group, 'a', false, false, reactions: true);
+        await Register(h, h.Owner, h.Group, 'b', false, false, replies: true);
+        await Register(h, h.Member, h.Joined, 'c', false, false, reactions: true);
+        await Register(h, other, otherGroup, 'd', false, false, reactions: true);
+        var log = await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        Task React(string kind) => h.F.Groups.React(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, kind);
+        await React(ReactionKinds.Clap);
+        await React(ReactionKinds.Clap);
+        await React(ReactionKinds.Popcorn);
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        var sent = Assert.Single(h.Sender.Accepted);
+        Assert.Equal(new string('a', 64), sent.Device.Token);
+        Assert.Equal("reaction", sent.Event.Kind);
+        Assert.Equal("Member reacted 🍿 to your log for Movie 42.", sent.Body);
+        using var apple = JsonDocument.Parse(NotificationHubSender.Payload("apple", sent.Event, sent.Body, h.F.Clock.Now));
+        Assert.Equal(sent.Body, apple.RootElement.GetProperty("aps").GetProperty("alert").GetProperty("body").GetString());
+        using var fcm = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", sent.Event, sent.Body, h.F.Clock.Now));
+        Assert.Equal(sent.Body, fcm.RootElement.GetProperty("message").GetProperty("notification").GetProperty("body").GetString());
+        await React(ReactionKinds.Heart);
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Single(h.Sender.Accepted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemovedReactionDoesNotDeliverEvenIfTheSameEmojiIsAddedAgain(bool reAdd)
+    {
+        var h = await Setup();
+        await Register(h, h.Owner, h.Group, 'a', false, false, reactions: true);
+        var log = await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        Task React(string? kind) => h.F.Groups.React(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, kind);
+        await React(ReactionKinds.Heart);
+        await React(null);
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        if (reAdd) await React(ReactionKinds.Heart);
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        if (reAdd) Assert.Equal(h.F.Clock.Now, Assert.Single(h.Sender.Accepted).Event.CreatedAt);
+        else Assert.Empty(h.Sender.Accepted);
+    }
+
+    [Fact]
+    public async Task RegistrationRefreshDuringMovieLookupRetriesWithoutLosingDelivery()
+    {
+        var movies = new DeliveryMovies();
+        var h = await Setup(movies: movies);
+        await Register(h, h.Member, h.Joined, 'a', logs: true, wishlist: false);
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        movies.Lookup = async id =>
+        {
+            h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+            await Register(h, h.Member, h.Joined, 'a', logs: true, wishlist: false);
+            return await new FakeMovies().Get(id);
+        };
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+
+        Assert.Empty(h.Sender.Accepted);
+        var pending = Assert.Single(await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 5)).As<PushEvent>();
+        movies.Lookup = new FakeMovies().Get;
+        h.F.Clock.Now = pending.NextAttempt;
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Equal("Owner just logged Movie 42.", Assert.Single(h.Sender.Accepted).Body);
+        Assert.Empty(await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 5));
+    }
+
+    [Fact]
+    public async Task OptOutDuringMovieLookupPreventsDelivery()
+    {
+        var movies = new DeliveryMovies();
+        var h = await Setup(movies: movies);
+        await Register(h, h.Member, h.Joined, 'a', logs: true, wishlist: false);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        movies.Lookup = async id =>
+        {
+            await h.Devices.Register(await h.F.Directory.Authenticate("Bearer " + h.Member.Credential),
+                new("apple", new string('a', 64), null, null, false, false));
+            return await new FakeMovies().Get(id);
+        };
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+
+        Assert.Empty(h.Sender.Accepted);
+        Assert.Empty(await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 5));
+    }
+
+    [Fact]
+    public async Task MissingTitleStillDeliversTheActorName()
+    {
+        var h = await Setup(movies: new DeliveryMovies { Lookup = _ => throw ApiException.Missing() });
+        await Register(h, h.Member, h.Joined, 'a', logs: true, wishlist: false);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+
+        Assert.Equal("Owner just logged a movie.", Assert.Single(h.Sender.Accepted).Body);
+    }
+
+    [Theory]
+    [InlineData("apple")]
+    [InlineData("fcmV1")]
+    public async Task LongUnicodeTitlesFitNativePayloads(string platform)
+    {
+        var glyph = char.ConvertFromUtf32(0x1F3AC);
+        var title = string.Concat(Enumerable.Repeat(glyph, 1000));
+        var h = await Setup(movies: new DeliveryMovies
+        {
+            Lookup = id => Task.FromResult(new Movie(id, title, "", null, null, null))
+        });
+        await Register(h, h.Member, h.Joined, 'a', logs: true, wishlist: false);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+
+        var sent = Assert.Single(h.Sender.Accepted);
+        var payload = NotificationHubSender.Payload(platform, sent.Event, sent.Body, h.F.Clock.Now);
+        Assert.InRange(Encoding.UTF8.GetByteCount(payload), 1, 4096);
+        Assert.Contains(string.Concat(Enumerable.Repeat(glyph, 140)), sent.Body);
+        Assert.DoesNotContain('\uFFFD', sent.Body);
     }
 
     [Fact]
@@ -361,7 +500,7 @@ public sealed class PushTests
     }
 
     [Fact]
-    public async Task ProviderUsesSignedDirectSendAndGenericBoundedNativePayloads()
+    public async Task ProviderUsesSignedDirectSendAndKeepsPersonalizedCopyInsideNativeAlerts()
     {
         var h = await Setup();
         await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
@@ -371,7 +510,8 @@ public sealed class PushTests
         const string secret = "c3ludGhldGljLXRlc3Qta2V5";
         using var sender = new NotificationHubSender(http, h.F.Clock, true,
             "Endpoint=sb://example.servicebus.windows.net/;SharedAccessKeyName=SendOnly;SharedAccessKey=" + secret, "crew");
-        await sender.Send(new("apple", new string('a', 64), null, null, true, false), notification);
+        const string logBody = "Owner just logged Movie 42.";
+        await sender.Send(new("apple", new string('a', 64), null, null, true, false), notification, logBody);
         Assert.Equal("https://example.servicebus.windows.net/crew/messages?api-version=2020-06&direct", handler.Url);
         Assert.Equal("apple", handler.Format);
         Assert.Equal(new string('a', 64), handler.DeviceHandle);
@@ -380,26 +520,31 @@ public sealed class PushTests
         var signature = Uri.EscapeDataString(Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret),
             Encoding.UTF8.GetBytes(resource + "\n" + expiry))));
         Assert.Equal($"SharedAccessSignature sr={resource}&sig={signature}&se={expiry}&skn=SendOnly", handler.Authorization);
-        Assert.Contains("\"aps\"", handler.Body);
+        using var apple = JsonDocument.Parse(handler.Body!);
+        Assert.Equal(logBody, apple.RootElement.GetProperty("aps").GetProperty("alert").GetProperty("body").GetString());
         Assert.DoesNotContain(h.Owner.IdentityId, handler.Body);
         Assert.DoesNotContain(h.Group.Id, handler.Body);
         Assert.DoesNotContain("Good movie", handler.Body);
-        using var fcm = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", notification, h.F.Clock.Now.AddHours(1)));
+        using var fcm = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", notification, logBody, h.F.Clock.Now.AddHours(1)));
         Assert.Equal("82800s", fcm.RootElement.GetProperty("message").GetProperty("android").GetProperty("ttl").GetString());
         Assert.Equal("circle_activity", fcm.RootElement.GetProperty("message").GetProperty("android").GetProperty("notification").GetProperty("channel_id").GetString());
 
         var reply = notification with { Kind = "reply", SourceId = Security.Id(), SourceVersion = Security.Id() };
-        var replyPayload = NotificationHubSender.Payload("apple", reply, h.F.Clock.Now);
+        const string replyBody = "Member replied to your log for Movie 42.";
+        var replyPayload = NotificationHubSender.Payload("apple", reply, replyBody, h.F.Clock.Now);
         using var appleReplyJson = JsonDocument.Parse(replyPayload);
         Assert.Equal("reply", appleReplyJson.RootElement.GetProperty("kind").GetString());
-        Assert.Contains("Someone replied to a movie log in your circle.", replyPayload);
+        Assert.Contains(replyBody, replyPayload);
         Assert.DoesNotContain(reply.SourceVersion!, replyPayload);
         Assert.DoesNotContain(h.Owner.IdentityId, replyPayload);
-        using var fcmReplyJson = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", reply, h.F.Clock.Now));
-        Assert.Equal("reply", fcmReplyJson.RootElement.GetProperty("message").GetProperty("data").GetProperty("kind").GetString());
+        using var fcmReplyJson = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", reply, replyBody, h.F.Clock.Now));
+        var replyMessage = fcmReplyJson.RootElement.GetProperty("message");
+        Assert.Equal(replyBody, replyMessage.GetProperty("notification").GetProperty("body").GetString());
+        Assert.Equal("reply", replyMessage.GetProperty("data").GetProperty("kind").GetString());
+        Assert.DoesNotContain("Member", replyMessage.GetProperty("data").GetRawText());
     }
 
-    private static async Task<Harness> Setup(IStore? store = null)
+    private static async Task<Harness> Setup(IStore? store = null, IMovies? movies = null)
     {
         var f = new Fixture(store);
         var owner = await f.Directory.CreateIdentity();
@@ -408,14 +553,14 @@ public sealed class PushTests
         var joined = await f.Directory.JoinGroup(member.IdentityId, group.JoinCode!, "Member");
         var sender = new FakeSender();
         var devices = new PushService(f.Store, sender, f.Clock);
-        return new(f, owner, member, group, joined, sender, devices, new(f.Store, sender, devices, f.Clock));
+        return new(f, owner, member, group, joined, sender, devices, new(f.Store, sender, devices, f.Clock, movies ?? new FakeMovies()));
     }
 
     private static async Task Register(Harness h, IdentityResult identity, Group group, char token, bool logs, bool wishlist,
-        bool replies = false)
+        bool replies = false, bool reactions = false)
     {
         await h.Devices.Register(await h.F.Directory.Authenticate("Bearer " + identity.Credential),
-            new("apple", new string(token, 64), group.Id, group.MembershipId, logs, wishlist, replies));
+            new("apple", new string(token, 64), group.Id, group.MembershipId, logs, wishlist, replies, reactions));
     }
 
     private sealed record Harness(Fixture F, IdentityResult Owner, IdentityResult Member, Group Group, Group Joined,
@@ -424,13 +569,22 @@ public sealed class PushTests
     private sealed class FakeSender : IPushSender
     {
         public bool Enabled { get; set; } = true;
-        public List<(PutPushDevice Device, PushEvent Event)> Accepted { get; } = [];
+        public List<(PutPushDevice Device, PushEvent Event, string Body)> Accepted { get; } = [];
         public Func<PutPushDevice, PushEvent, Task>? BeforeSend { get; set; }
-        public async Task Send(PutPushDevice device, PushEvent notification)
+        public async Task Send(PutPushDevice device, PushEvent notification, string body)
         {
             if (BeforeSend is { } before) await before(device, notification);
-            Accepted.Add((device, notification));
+            Accepted.Add((device, notification, body));
         }
+    }
+
+    private sealed class DeliveryMovies : IMovies
+    {
+        public Func<int, Task<Movie>> Lookup { get; set; } = new FakeMovies().Get;
+        public Task<Movie> Get(int id) => Lookup(id);
+        public Task<MovieDetails> Details(int id) => throw new NotSupportedException();
+        public Task<MoviePage> Search(string query, int page) => throw new NotSupportedException();
+        public Task<MoviePage> Upcoming(int page) => throw new NotSupportedException();
     }
 
     private sealed class RecordingHandler : HttpMessageHandler

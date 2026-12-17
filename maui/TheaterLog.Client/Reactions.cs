@@ -12,16 +12,7 @@ public static class ReactionPresentation
 {
     public static IReadOnlyList<string> Kinds => ReactionKinds.All;
 
-    public static string Emoji(string kind) => kind switch
-    {
-        ReactionKinds.Popcorn => "🍿",
-        ReactionKinds.Heart => "❤️",
-        ReactionKinds.Laugh => "😂",
-        ReactionKinds.Wow => "😮",
-        ReactionKinds.Sad => "😢",
-        ReactionKinds.Clap => "👏",
-        _ => ""
-    };
+    public static string Emoji(string kind) => ReactionKinds.Emoji(kind);
 
     public static string Label(string kind) => kind switch
     {

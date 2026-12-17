@@ -1,9 +1,13 @@
+using System.Text;
 using Microsoft.Azure.Functions.Worker;
 
 namespace TheaterLog;
 
-public sealed class PushWorker(IStore store, IPushSender sender, PushService devices, TimeProvider clock, IAppEvents? events = null)
+public sealed class PushWorker(IStore store, IPushSender sender, PushService devices, TimeProvider clock, IMovies movies,
+    IAppEvents? events = null)
 {
+    private sealed record Source(int MovieId, string ActorName, string? OwnerName = null, string? ReactionEmoji = null);
+
     [Function("DeliverCircleNotifications")]
     public async Task Run([TimerTrigger("0 * * * * *")] TimerInfo timer)
     {
@@ -35,7 +39,7 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
             var now = clock.GetUtcNow();
             if (pending.NextAttempt > now || pending.LeaseUntil > now) continue;
             var row = candidate;
-            if (pending.CreatedAt.AddHours(24) <= now || !await SourceLive(identityId, pending))
+            if (pending.CreatedAt.AddHours(24) <= now || await ReadLiveSource(identityId, pending) is null)
             {
                 await Remove(identityId, row);
                 events?.Request("notifications.delivery", 410);
@@ -49,18 +53,41 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
             if (row is null) continue; // Identity deletion also removes its outbox.
             var retry = false;
             var exhausted = false;
+            (int Id, string Title)? movie = null;
             foreach (var recipient in pending.Recipients)
             {
                 foreach (var deviceRow in await store.Query("directory", PushService.DevicePrefix(recipient.IdentityId),
                     PushService.DevicePrefix(recipient.IdentityId) + "~", 5))
                 {
                     if (pending.Completed.Contains(deviceRow.Key)) continue;
-                    if (!await Eligible(identityId, pending, recipient, deviceRow)) continue;
+                    var (source, registrationChanged) = await EligibleSource(identityId, pending, recipient, deviceRow);
+                    retry |= registrationChanged;
+                    if (source is null) continue;
                     if (sends == maxSends) { exhausted = true; break; }
+                    if (movie is not { } resolved || resolved.Id != source.MovieId)
+                    {
+                        movie = resolved = (source.MovieId, await LookupTitle(source.MovieId));
+                        // Metadata lookup can outlast consent or the shared activity.
+                        (source, registrationChanged) = await EligibleSource(identityId, pending, recipient, deviceRow);
+                        retry |= registrationChanged;
+                        if (source is null) continue;
+                        if (source.MovieId != resolved.Id) { retry = true; continue; }
+                    }
+                    var movieTitle = resolved.Title;
+                    var body = pending.Kind switch
+                    {
+                        "log" => $"{source.ActorName} just logged {movieTitle}.",
+                        "wishlist" => $"{source.ActorName} added {movieTitle} to your circle wishlist.",
+                        "reaction" => $"{source.ActorName} reacted {source.ReactionEmoji} to your log for {movieTitle}.",
+                        "reply" when recipient.IdentityId == pending.SourceOwnerId =>
+                            $"{source.ActorName} replied to your log for {movieTitle}.",
+                        "reply" => $"{source.ActorName} replied to {source.OwnerName}'s log for {movieTitle}.",
+                        _ => throw new InvalidOperationException("Unknown notification kind.")
+                    };
                     sends++;
                     try
                     {
-                        await sender.Send(deviceRow.As<PushDevice>().Input, pending);
+                        await sender.Send(deviceRow.As<PushDevice>().Input, pending, body);
                         events?.Request("notifications.delivery", 202);
                     }
                     catch (Exception e) when (e is PushDeliveryException or HttpRequestException or TaskCanceledException)
@@ -96,7 +123,31 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
         return sends;
     }
 
-    private async Task<bool> Eligible(string partitionIdentityId, PushEvent pending, PushMember recipient, Stored row)
+    private async Task<string> LookupTitle(int movieId)
+    {
+        try
+        {
+            var title = (await movies.Get(movieId)).Title.Trim();
+            if (title.Length == 0)
+            {
+                events?.Request("notifications.movie_metadata", 503);
+                return "a movie";
+            }
+            const int maxTitleRunes = 140;
+            var runes = title.EnumerateRunes().Take(maxTitleRunes + 1).ToArray();
+            return runes.Length <= maxTitleRunes
+                ? title
+                : string.Concat(runes.Take(maxTitleRunes).Select(rune => rune.ToString())) + "...";
+        }
+        catch (ApiException e) when (e.Status is 404 or 429 or 503)
+        {
+            events?.Request("notifications.movie_metadata", e.Status);
+            return "a movie";
+        }
+    }
+
+    private async Task<(Source? Source, bool RegistrationChanged)> EligibleSource(
+        string partitionIdentityId, PushEvent pending, PushMember recipient, Stored row)
     {
         var device = row.As<PushDevice>();
         var since = pending.Kind switch
@@ -104,52 +155,69 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
             "log" => device.LogsSince,
             "wishlist" => device.WishlistSince,
             "reply" => device.RepliesSince,
+            "reaction" => device.ReactionsSince,
             _ => null
         };
         if (since is null || since > pending.CreatedAt || device.ExpiresAt <= clock.GetUtcNow() ||
-            device.Input.GroupId != pending.GroupId || device.Input.MembershipId != recipient.MembershipId) return false;
+            device.Input.GroupId != pending.GroupId || device.Input.MembershipId != recipient.MembershipId) return (null, false);
         var identity = (await store.Get("directory", "i_" + recipient.IdentityId))?.As<IdentityState>();
-        if (identity?.GroupId != pending.GroupId || identity.CredentialHash != device.CredentialHash) return false;
-        if ((await store.Get("directory", PushService.ClaimKey(device.Input)))?.As<string>() != row.Key) return false;
-        // Re-read consent immediately before the send; stale query candidates never restore opt-out.
-        if ((await store.Get("directory", row.Key))?.ETag != row.ETag) return false;
-        var group = (await store.Get("directory", "g_" + pending.GroupId))?.As<GroupState>();
-        var eventActorId = pending.ActorIdentityId ?? partitionIdentityId;
-        return group?.Members.Any(m => m.IdentityId == recipient.IdentityId && m.MembershipId == recipient.MembershipId) == true &&
-            group.Members.Any(m => m.IdentityId == eventActorId && m.MembershipId == pending.MembershipId) &&
-            await SourceLive(partitionIdentityId, pending) && pending.CreatedAt.AddHours(24) > clock.GetUtcNow() &&
-            device.ExpiresAt > clock.GetUtcNow();
+        if (identity?.GroupId != pending.GroupId || identity.CredentialHash != device.CredentialHash) return (null, false);
+        if ((await store.Get("directory", PushService.ClaimKey(device.Input)))?.As<string>() != row.Key) return (null, false);
+        var source = await ReadLiveSource(partitionIdentityId, pending, recipient);
+        if (source is null) return (null, false);
+        // A refresh can change the row without revoking consent. Retry with a fresh registration, never the stale one.
+        var current = await store.Get("directory", row.Key);
+        if (current is null || pending.CreatedAt.AddHours(24) <= clock.GetUtcNow()) return (null, false);
+        if (current.ETag != row.ETag) return (null, true);
+        return device.ExpiresAt > clock.GetUtcNow() ? (source, false) : (null, false);
     }
 
-    private async Task<bool> SourceLive(string partitionIdentityId, PushEvent pending)
+    private async Task<Source?> ReadLiveSource(string partitionIdentityId, PushEvent pending, PushMember? recipient = null)
     {
         var actorId = pending.ActorIdentityId ?? partitionIdentityId;
-        if ((await store.Get("directory", "i_" + actorId))?.As<IdentityState>().GroupId != pending.GroupId) return false;
+        if ((await store.Get("directory", "i_" + actorId))?.As<IdentityState>().GroupId != pending.GroupId) return null;
         var group = (await store.Get("directory", "g_" + pending.GroupId))?.As<GroupState>();
-        if (group?.Members.Any(m => m.IdentityId == actorId && m.MembershipId == pending.MembershipId) != true) return false;
+        if (group is null || (recipient is not null &&
+            !group.Members.Any(m => m.IdentityId == recipient.IdentityId && m.MembershipId == recipient.MembershipId))) return null;
+        var actor = group.Members.FirstOrDefault(m => m.IdentityId == actorId && m.MembershipId == pending.MembershipId);
+        if (actor is null) return null;
         if (pending.Kind == "log")
         {
             var viewing = (await store.Get(actorId, "v_" + pending.SourceId))?.As<Viewing>();
-            return viewing is { Deleted: false } && viewing.GroupId == pending.GroupId && viewing.MembershipId == pending.MembershipId;
+            return viewing is { Deleted: false } && viewing.GroupId == pending.GroupId && viewing.MembershipId == pending.MembershipId
+                ? new(viewing.MovieId, actor.DisplayName) : null;
         }
         if (pending.Kind == "wishlist")
         {
             var state = (await store.Get(actorId, WishlistService.Prefix(pending.GroupId, pending.MembershipId) +
                 "s_" + pending.SourceId))?.As<WishlistState>();
             return state?.Shared == true && (await store.Get(actorId,
-                WishlistService.Prefix(pending.GroupId, pending.MembershipId) + "n_" + pending.SourceId))?.As<string>() == pending.SourceVersion;
+                WishlistService.Prefix(pending.GroupId, pending.MembershipId) + "n_" + pending.SourceId))?.As<string>() == pending.SourceVersion
+                ? new(state.MovieId, actor.DisplayName) : null;
         }
-        if (pending.Kind != "reply" || pending.SourceVersion is null ||
-            pending.SourceOwnerId != partitionIdentityId) return false;
+        if (pending.Kind is not ("reply" or "reaction") || pending.SourceVersion is null ||
+            pending.SourceOwnerId != partitionIdentityId) return null;
         var owner = group.Members.FirstOrDefault(m => m.IdentityId == partitionIdentityId);
         var ownerViewing = (await store.Get(partitionIdentityId, "v_" + pending.SourceId))?.As<Viewing>();
         if (owner is null || ownerViewing is not { Deleted: false } || ownerViewing.GroupId != pending.GroupId ||
-            ownerViewing.MembershipId != owner.MembershipId) return false;
+            ownerViewing.MembershipId != owner.MembershipId) return null;
+        if (pending.Kind == "reaction")
+        {
+            if (recipient is not null && recipient.IdentityId != owner.IdentityId) return null;
+            var reaction = (await store.Get(partitionIdentityId,
+                DiaryService.ReactionPrefix(pending.SourceId) + actorId))?.As<LogReaction>();
+            return reaction is not null && reaction.InstanceId == pending.SourceVersion &&
+                reaction.ReactorIdentityId == actorId && reaction.ReactorMembershipId == pending.MembershipId &&
+                reaction.GroupId == pending.GroupId && reaction.OwnerMembershipId == owner.MembershipId &&
+                ReactionKinds.All.Contains(reaction.Kind)
+                ? new(ownerViewing.MovieId, actor.DisplayName, ReactionEmoji: ReactionKinds.Emoji(reaction.Kind)) : null;
+        }
         var comment = (await store.Get(partitionIdentityId,
             DiaryService.CommentPrefix(pending.SourceId) + pending.SourceVersion))?.As<LogComment>();
         return comment is not null && comment.AuthorIdentityId == actorId &&
             comment.AuthorMembershipId == pending.MembershipId && comment.GroupId == pending.GroupId &&
-            comment.OwnerMembershipId == owner.MembershipId;
+            comment.OwnerMembershipId == owner.MembershipId
+            ? new(ownerViewing.MovieId, actor.DisplayName, owner.DisplayName) : null;
     }
 
     private async Task Remove(string identityId, Stored row)

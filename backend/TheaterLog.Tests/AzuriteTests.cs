@@ -26,7 +26,7 @@ public sealed class AzuriteTests
             var input = new PutPushDevice("fcmV1", "synthetic-token", group.Id, joined.MembershipId, true, true, true);
             await devices.Register(user, input);
             await devices.Register(await f.Directory.Authenticate("Bearer " + owner.Credential),
-                new("fcmV1", "owner-token", group.Id, group.MembershipId, false, false, true));
+                new("fcmV1", "owner-token", group.Id, group.MembershipId, false, false, true, Reactions: true));
             f.Clock.Now = f.Clock.Now.AddSeconds(1);
             var viewingInput = f.Input(group);
             var logId = Security.Id();
@@ -34,10 +34,12 @@ public sealed class AzuriteTests
             await new WishlistService(store, f.Directory, new FakeMovies(), f.Clock).Put(owner.IdentityId, group.Id, 42,
                 new(group.MembershipId, true, null, Security.Id()));
             await f.Groups.Comment(recipient.IdentityId, group.Id, owner.IdentityId, logId, Security.Id(), "A real-table reply.");
-            Assert.Equal(3, (await store.Query(owner.IdentityId, "pn_", "pn`", 10)).Count);
-            var worker = new PushWorker(store, sender, devices, f.Clock);
+            await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+                f.Groups.React(recipient.IdentityId, group.Id, owner.IdentityId, logId, ReactionKinds.Popcorn)));
+            Assert.Equal(4, (await store.Query(owner.IdentityId, "pn_", "pn`", 10)).Count);
+            var worker = new PushWorker(store, sender, devices, f.Clock, new FakeMovies());
             await worker.Deliver(owner.IdentityId);
-            Assert.Equal(3, sender.Sends);
+            Assert.Equal(4, sender.Sends);
             Assert.Empty(await store.Query(owner.IdentityId, "pn_", "pn`", 10));
             await devices.Register(user, input with { GroupId = null, MembershipId = null, Logs = false, Wishlist = false, Replies = false });
             Assert.Empty(await store.Query("directory", PushService.DevicePrefix(recipient.IdentityId),
@@ -51,7 +53,7 @@ public sealed class AzuriteTests
     {
         public bool Enabled => true;
         public int Sends { get; private set; }
-        public Task Send(PutPushDevice device, PushEvent notification) { Sends++; return Task.CompletedTask; }
+        public Task Send(PutPushDevice device, PushEvent notification, string body) { Sends++; return Task.CompletedTask; }
     }
 
     [AzuriteFact]

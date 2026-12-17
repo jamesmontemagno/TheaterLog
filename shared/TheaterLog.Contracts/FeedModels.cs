@@ -18,6 +18,16 @@ public static class ReactionKinds
 {
     public const string Popcorn = "popcorn", Heart = "heart", Laugh = "laugh", Wow = "wow", Sad = "sad", Clap = "clap";
     public static readonly IReadOnlyList<string> All = [Popcorn, Heart, Laugh, Wow, Sad, Clap];
+    public static string Emoji(string kind) => kind switch
+    {
+        Popcorn => "🍿",
+        Heart => "❤️",
+        Laugh => "😂",
+        Wow => "😮",
+        Sad => "😢",
+        Clap => "👏",
+        _ => ""
+    };
 }
 /// <summary>One member's reply on a shared log. <see cref="Id"/> is a client-generated lowercase UUID.</summary>
 public record FeedComment(string Id, string IdentityId, string DisplayName, string Text, DateTimeOffset CreatedAt);

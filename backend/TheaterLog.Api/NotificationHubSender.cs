@@ -8,7 +8,7 @@ namespace TheaterLog;
 public interface IPushSender
 {
     bool Enabled { get; }
-    Task Send(PutPushDevice device, PushEvent notification);
+    Task Send(PutPushDevice device, PushEvent notification, string body);
 }
 
 public sealed class PushDeliveryException(int status) : Exception("The push provider could not accept the notification.")
@@ -64,7 +64,7 @@ public sealed class NotificationHubSender : IPushSender, IDisposable
 
     public bool Enabled { get; }
 
-    public async Task Send(PutPushDevice device, PushEvent notification)
+    public async Task Send(PutPushDevice device, PushEvent notification, string body)
     {
         if (!Enabled) throw new PushDeliveryException(503);
         var escaped = Uri.EscapeDataString(resource!.AbsoluteUri.ToLowerInvariant());
@@ -81,20 +81,13 @@ public sealed class NotificationHubSender : IPushSender, IDisposable
             request.Headers.Add("apns-collapse-id", notification.Id);
             request.Headers.Add("apns-expiration", notification.CreatedAt.AddHours(24).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         }
-        request.Content = new StringContent(Payload(device.Platform, notification, clock.GetUtcNow()), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(Payload(device.Platform, notification, body, clock.GetUtcNow()), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request);
         if (!response.IsSuccessStatusCode) throw new PushDeliveryException((int)response.StatusCode);
     }
 
-    public static string Payload(string platform, PushEvent notification, DateTimeOffset now)
+    public static string Payload(string platform, PushEvent notification, string body, DateTimeOffset now)
     {
-        var body = notification.Kind switch
-        {
-            "log" => "Someone logged a movie in your circle. Open TheaterLog to catch up.",
-            "wishlist" => "Someone added a movie to your circle wishlist. Open TheaterLog to catch up.",
-            "reply" => "Someone replied to a movie log in your circle. Open TheaterLog to catch up.",
-            _ => throw new ArgumentOutOfRangeException(nameof(notification), "Unknown notification kind.")
-        };
         if (platform == "apple")
             return JsonSerializer.Serialize(new
             {

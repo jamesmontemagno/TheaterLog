@@ -32,6 +32,7 @@ public static class ImageViews
 public sealed class PushPlatform : IPushPlatform
 {
     public string Platform => "fcmV1";
+    public bool IsConfigured => false;
     public Task<bool> HasPermissionAsync() => throw new PlatformNotSupportedException();
     public Task<string> TokenAsync(bool requestPermission) => throw new PlatformNotSupportedException();
     public Task StopAsync() => throw new PlatformNotSupportedException();

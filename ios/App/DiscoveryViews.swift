@@ -4,11 +4,23 @@ import TheaterLogCore
 struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var showSettings: Bool
+    let isSelected: Bool
+    @State private var path = NavigationPath()
     @State private var setup = false
+    @State private var pushIntro: PushIntroMode?
     @State private var section = "Watched"
+
+    private var pushIntroMembership: String? {
+        guard isSelected, scenePhase == .active, path.isEmpty, !showSettings, !setup,
+              model.recoveryCode == nil, model.errorMessage == nil, model.canUsePush,
+              model.isAuthenticated, model.isOnline, !model.hasSeenPushIntro else { return nil }
+        return model.group?.membershipId
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     if let group = model.group {
@@ -81,6 +93,12 @@ struct FeedView: View {
                 }
             }
             .sheet(isPresented: $setup) { GroupSetupView() }
+            .sheet(item: $pushIntro) { mode in CircleNotificationIntro(mode: mode) }
+            .task(id: pushIntroMembership) {
+                guard let membership = pushIntroMembership else { return }
+                let mode = await model.pushIntroMode()
+                if !Task.isCancelled, pushIntroMembership == membership { pushIntro = mode }
+            }
         }
     }
 }

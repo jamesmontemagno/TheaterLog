@@ -7,6 +7,8 @@ namespace TheaterLog.App.Pages;
 /// <summary>The circle's shared feed, or an invitation to create or join one.</summary>
 public sealed class CirclePage : DestinationPage
 {
+    private CancellationTokenSource? pushIntroCheck;
+    private string? checkedPushMembership;
     private readonly RefreshView refresh = new();
     private readonly CollectionView feed;
     private readonly ReplyDrafts drafts = new();
@@ -141,6 +143,14 @@ public sealed class CirclePage : DestinationPage
 
     protected override void Render(SessionState state)
     {
+        var canCheckIntro = state.Status == AccountStatus.Active && state.Sync.IsOnline && !state.IsDemo;
+        if (!canCheckIntro) checkedPushMembership = null;
+        if (pageVisible && canCheckIntro && state.Group is { } membership &&
+            checkedPushMembership != membership.MembershipId && !PushIntroPage.HasSeen)
+        {
+            checkedPushMembership = membership.MembershipId;
+            _ = CheckPushIntroAsync();
+        }
         UpdateCrewViewings(state);
         var hasGroup = state.Group is not null;
         refresh.IsVisible = hasGroup;
@@ -202,8 +212,26 @@ public sealed class CirclePage : DestinationPage
     protected override void OnDisappearing()
     {
         pageVisible = false;
+        checkedPushMembership = null;
+        pushIntroCheck?.Cancel();
         UpdateCrewViewings(State);
         base.OnDisappearing();
+    }
+
+    private async Task CheckPushIntroAsync()
+    {
+        pushIntroCheck?.Cancel();
+        using var check = new CancellationTokenSource();
+        pushIntroCheck = check;
+        try
+        {
+            await Task.Yield();
+            await PushIntroPage.TryShowAsync(this, Host, check.Token);
+        }
+        finally
+        {
+            if (pushIntroCheck == check) pushIntroCheck = null;
+        }
     }
 
     private void UpdateCrewViewings(SessionState state) => _ = UpdateCrewViewingsAsync(state);

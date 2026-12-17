@@ -13,6 +13,12 @@ This initial implementation covers native iOS and Android. Notifications are **o
 
 The device refreshes its registration while the app is active, including token changes. Registrations expire after 30 days without refresh; up to five active tokens per identity are supported. A global token-ownership claim prevents a device switched to another identity from receiving notifications for its old identity. Tokens and preferences are kept in Keychain / Android SecureStorage, not diary exports or logs. Demo/test isolation never registers for real push or contacts the notification service.
 
+## First-time notification intro
+
+After creating or joining a circle, the native apps offer a short, optional notification setup step. Existing members see the same intro the first time they visit the Circle page with push available. The automatic intro waits until Circle is visible rather than interrupting Settings, a detail page, or another sheet. It is not shown in demo mode, while server push is disabled or cannot be checked, or on Android builds without Firebase configuration.
+
+The three choices start off. Selecting them does not request permission until you tap **Enable selected alerts**. Declining OS permission leaves notifications off. If you've already opted in on this device for your current circle, the intro shows which alerts are on without asking again or changing your choices. The device remembers that the intro was shown, even if you dismiss it or choose **Not now**. This does not carry over to another device and is separate from consent: you can still change individual alerts in **Settings → Circle notifications**.
+
 ## Backend and delivery guarantees
 
 The backend defaults to disabled. Set `PUSH_ENABLED=true`, `NOTIFICATION_HUB_NAME` and `NOTIFICATION_HUB_CONNECTION_STRING` to enable it. Store the connection string in a secret store / Key Vault reference in Function app settings; never commit it. Use a hub-scoped SAS policy with **Send** permission only. Clients never receive hub credentials and cannot select notification recipients.
@@ -62,3 +68,5 @@ Do not enable production delivery until both credentials and the relevant signed
 ## Release verification
 
 Use three disposable identities in one circle on real devices (plus an outsider). Verify all three event types independently, default-off, denied OS permission, self-exclusion, private logs, edits, redundant wishlist saves, reply retries/deletion, exact mutation replay, offline save/reconnect, token rotation, recovery/switch, leave/removal/rejoin, circle deletion, opt-out and expiry. Confirm generic lock-screen copy and opening Circle. Interrupt delivery/checkpointing to verify retries do not lose an event, while allowing the documented rare duplicate.
+
+Verify the intro after joining and on a fresh install recovered into an existing circle. Check that dismissal survives relaunch, already selected alerts are left unchanged, permission is requested only after tapping Enable, and demo mode, disabled server push, and an Android build without Firebase all skip the intro.

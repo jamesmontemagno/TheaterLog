@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Text.Json;
 using TheaterLog.Client;
 
 namespace TheaterLog.App.Services;
@@ -26,6 +27,18 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
     public SessionState State => session?.State ?? SessionState.Empty;
 
     public bool IsDemo => session?.IsDemo ?? AppConfig.IsDemo;
+
+    internal async Task<PushUiState?> CheckPushIntroAsync(bool hasSeen, CancellationToken cancellation)
+    {
+        try { return await Notifications.GetIntroAsync(hasSeen, cancellation); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return null; }
+        catch (Exception error) when (error is ApiException or HttpRequestException or JsonException or
+            OperationCanceledException or InvalidOperationException)
+        {
+            logger.LogWarning("Could not check availability for the circle notification intro.");
+            return null;
+        }
+    }
 
     /// <summary>The reason the last start failed, for the failure screens.</summary>
     public string? StartError { get; private set; }

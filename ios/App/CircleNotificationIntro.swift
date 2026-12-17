@@ -8,6 +8,7 @@ struct CircleNotificationIntro: View {
     @State private var logs = false
     @State private var wishlist = false
     @State private var replies = false
+    @State private var reactions = false
     @State private var enabling = false
     @State private var attempted = false
     @State private var membership: String?
@@ -44,23 +45,22 @@ struct CircleNotificationIntro: View {
 
                 if sameCircle {
                     VStack(alignment: .leading, spacing: 4) {
-                        if alertsSelected {
-                            alertSummary("Movie logs", enabled: model.currentPushPreferences?.logs == true)
-                            alertSummary("Wishlist additions", enabled: model.currentPushPreferences?.wishlist == true)
-                            alertSummary("Replies", enabled: model.currentPushPreferences?.replies == true)
-                        } else {
-                            Toggle("Movie logs", isOn: $logs).frame(minHeight: 44)
-                            Toggle("Wishlist additions", isOn: $wishlist).frame(minHeight: 44)
-                            Toggle("Replies", isOn: $replies).frame(minHeight: 44)
-                        }
+                        alertOption("Movie logs", example: "James just logged Arrival.",
+                                    selection: $logs, enabled: model.currentPushPreferences?.logs == true)
+                        alertOption("Wishlist additions", example: "Alex added Past Lives to your circle wishlist.",
+                                    selection: $wishlist, enabled: model.currentPushPreferences?.wishlist == true)
+                        alertOption("Replies", example: "James replied to your log for Arrival.",
+                                    selection: $replies, enabled: model.currentPushPreferences?.replies == true)
+                        alertOption("Reactions to your logs", example: "James reacted 🍿 to your log for Arrival.",
+                                    selection: $reactions, enabled: model.currentPushPreferences?.reactions == true)
                     }
                     .disabled(enabling)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Private on your lock screen", systemImage: "lock")
+                    Label("Lock screen previews", systemImage: "lock")
                         .font(.headline)
-                    Text("Alerts use generic text. They don't include movie names, reviews, or people's names.")
+                    Text("Names and movie titles can appear on your lock screen. Reviews and reply text stay in the app.")
                         .foregroundStyle(.secondary)
                     Text("Change what you receive anytime in Settings.")
                         .foregroundStyle(.secondary)
@@ -80,7 +80,7 @@ struct CircleNotificationIntro: View {
                     if sameCircle && !alertsSelected {
                         Button("Enable selected alerts", action: enable).theaterPrimaryButton(theme: theme)
                             .frame(minHeight: 44)
-                            .disabled(enabling || model.isPushBusy || !(logs || wishlist || replies))
+                            .disabled(enabling || model.isPushBusy || !(logs || wishlist || replies || reactions))
                     }
                     Button(alertsSelected || !sameCircle ? "Done" : "Not now") { dismiss() }
                         .buttonStyle(.glass)
@@ -100,9 +100,20 @@ struct CircleNotificationIntro: View {
         }
     }
 
-    private func alertSummary(_ title: String, enabled: Bool) -> some View {
-        LabeledContent(title, value: enabled ? "On" : "Off")
-            .frame(minHeight: 44)
+    private func alertOption(_ title: LocalizedStringKey, example: LocalizedStringKey,
+                             selection: Binding<Bool>, enabled: Bool) -> some View {
+        let label = VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(example).font(.footnote).foregroundStyle(.secondary)
+        }
+        return SwiftUI.Group {
+            if alertsSelected {
+                LabeledContent { Text(enabled ? "On" : "Off") } label: { label }
+            } else {
+                Toggle(isOn: selection) { label }
+            }
+        }
+        .frame(minHeight: 44)
     }
 
     private func enable() {
@@ -110,7 +121,7 @@ struct CircleNotificationIntro: View {
         attempted = true
         Task {
             if sameCircle {
-                await model.setCircleNotifications(logs: logs, wishlist: wishlist, replies: replies)
+                await model.setCircleNotifications(logs: logs, wishlist: wishlist, replies: replies, reactions: reactions)
             }
             enabling = false
         }

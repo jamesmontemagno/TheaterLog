@@ -4,14 +4,15 @@ using System.Text;
 namespace TheaterLog.Client;
 
 public sealed record PushPreferences(string IdentityId, string GroupId, string MembershipId,
-    string CredentialFingerprint, bool Logs = false, bool Wishlist = false, bool Replies = false)
+    string CredentialFingerprint, bool Logs = false, bool Wishlist = false, bool Replies = false, bool Reactions = false)
 {
+    public bool HasEnabledAlerts() => Logs || Wishlist || Replies || Reactions;
     public static string Fingerprint(IdentityResult identity) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity.Credential)));
     public bool Matches(IdentityResult? identity, Group? group) => identity is not null &&
         IdentityId == identity.IdentityId && GroupId == group?.Id && MembershipId == group?.MembershipId &&
         CredentialFingerprint == Fingerprint(identity);
     public PutPushDevice Request(string platform, string token) => new(platform, token,
-        Logs || Wishlist || Replies ? GroupId : null, Logs || Wishlist || Replies ? MembershipId : null, Logs, Wishlist, Replies);
+        HasEnabledAlerts() ? GroupId : null, HasEnabledAlerts() ? MembershipId : null, Logs, Wishlist, Replies, Reactions);
 }
 
 public sealed record PushLocalState(PushPreferences? Preferences, string? Token, IReadOnlyList<string> RetiredTokens)
@@ -19,7 +20,7 @@ public sealed record PushLocalState(PushPreferences? Preferences, string? Token,
     public static PushLocalState Empty => new(null, null, []);
 }
 
-public sealed record PushUiState(bool Logs, bool Wishlist, bool Replies, bool Busy, string Status);
+public sealed record PushUiState(bool Logs, bool Wishlist, bool Replies, bool Busy, string Status, bool Reactions = false);
 
 public interface IPushSettingsVault
 {
@@ -61,7 +62,7 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
 
         var preferences = CurrentPreferences;
         return State with { Logs = preferences?.Logs ?? false, Wishlist = preferences?.Wishlist ?? false,
-            Replies = preferences?.Replies ?? false };
+            Replies = preferences?.Replies ?? false, Reactions = preferences?.Reactions ?? false };
     }
 
     public async Task InitializeAsync()
@@ -80,7 +81,7 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
         if (loaded) await RefreshAsync();
     }
 
-    public async Task SetAsync(bool logs, bool wishlist, bool replies = false)
+    public async Task SetAsync(bool logs, bool wishlist, bool replies = false, bool reactions = false)
     {
         if (session.IsDemo || !loaded || !await gate.WaitAsync(0)) return;
         Publish(true, "Updating this device...");
@@ -89,9 +90,9 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
             var identity = session.Identity ?? throw new InvalidOperationException("Recover your identity first.");
             var group = session.State.Group ?? throw new InvalidOperationException("Join a circle first.");
             var preferences = new PushPreferences(identity.IdentityId, group.Id, group.MembershipId,
-                PushPreferences.Fingerprint(identity), logs, wishlist, replies);
+                PushPreferences.Fingerprint(identity), logs, wishlist, replies, reactions);
             var token = local.Token;
-            if (logs || wishlist || replies)
+            if (preferences.HasEnabledAlerts())
             {
                 if (!(await session.PushConfigurationAsync()).Enabled)
                     throw new InvalidOperationException("Circle notifications are not configured on this server.");
@@ -141,11 +142,12 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
             await SaveAsync(local with { Preferences = null });
             confirmed = null;
         }
-        var enabled = local.Preferences is { } p && (p.Logs || p.Wishlist || p.Replies);
+        var enabled = local.Preferences?.HasEnabledAlerts() == true;
         var permissionRevoked = false;
         if (enabled && !await platform.HasPermissionAsync())
         {
-            await SaveAsync(local with { Preferences = local.Preferences! with { Logs = false, Wishlist = false, Replies = false } });
+            await SaveAsync(local with { Preferences = local.Preferences! with
+                { Logs = false, Wishlist = false, Replies = false, Reactions = false } });
             confirmed = null;
             enabled = false;
             permissionRevoked = true;
@@ -184,7 +186,7 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
             confirmedAt = now;
         }
         Publish(false, permissionRevoked ? "Notifications were disabled in Android Settings." :
-            request.Logs || request.Wishlist || request.Replies ? "Enabled on this device." : "Off on this device.");
+            request.HasEnabledAlerts() ? "Enabled on this device." : "Off on this device.");
     }
 
     private bool SameScope(IdentityResult identity, Group? group) =>
@@ -206,7 +208,7 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
     {
         var preferences = CurrentPreferences;
         var next = new PushUiState(preferences?.Logs ?? false, preferences?.Wishlist ?? false,
-            preferences?.Replies ?? false, busy, status);
+            preferences?.Replies ?? false, busy, status, preferences?.Reactions ?? false);
         Volatile.Write(ref state, next);
         Changed?.Invoke(next);
     }

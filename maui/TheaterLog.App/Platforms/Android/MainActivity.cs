@@ -49,7 +49,7 @@ public class MainActivity : MauiAppCompatActivity
 
     private static void OpenCircleFromNotification(Intent? intent)
     {
-        if (intent?.GetStringExtra("kind") is not ("log" or "wishlist" or "reply")) return;
+        if (intent?.GetStringExtra("kind") is not ("log" or "wishlist" or "reply" or "reaction")) return;
         MainThread.BeginInvokeOnMainThread(() =>
         {
             if (Shell.Current is MainShell shell) shell.ShowCircle();

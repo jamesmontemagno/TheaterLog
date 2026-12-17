@@ -23,6 +23,12 @@ struct PushTests {
         #expect(enabled.introMode(hasSeen: false, preferences: saved) == .alertsSelected)
         saved.replies = false
         #expect(enabled.introMode(hasSeen: false, preferences: saved) == .chooseAlerts)
+        saved.reactions = true
+        #expect(enabled.introMode(hasSeen: false, preferences: saved) == .alertsSelected)
+        let request = PutPushDevice(platform: "apple", token: "token", preferences: saved)
+        let body = try #require(try JSONSerialization.jsonObject(with: Wire.encoder().encode(request)) as? [String: Any])
+        #expect(body["reactions"] as? Bool == true)
+        #expect(body["membershipId"] as? String == "membership")
     }
 
     @Test func consentCannotCrossIdentityMembershipOrRecovery() {
@@ -51,7 +57,7 @@ struct PushTests {
         #expect(disabled["replies"] as? Bool == false)
     }
 
-    @Test func legacySavedPreferencesKeepRepliesOff() throws {
+    @Test func legacySavedPreferencesKeepRepliesAndReactionsOff() throws {
         let json = """
         {"identityId":"me","groupId":"circle","membershipId":"membership",
          "credentialFingerprint":"generation","logs":true,"wishlist":false}
@@ -59,5 +65,6 @@ struct PushTests {
         let decoded = try Wire.decoder().decode(PushPreferences.self, from: Data(json.utf8))
         #expect(decoded.logs)
         #expect(!decoded.replies)
+        #expect(!decoded.reactions)
     }
 }

@@ -35,7 +35,7 @@ public record ViewingDeletionJob(string IdentityId, string ViewingId, string Exp
 public record HistoryReference(string EventKey, string MutationKey);
 /// <summary>Stored in the log owner's partition at <c>k_&lt;viewingId&gt;_&lt;reactorIdentityId&gt;</c>.</summary>
 public record LogReaction(string ReactorIdentityId, string ReactorMembershipId, string GroupId, string OwnerMembershipId,
-    string Kind, DateTimeOffset UpdatedAt);
+    string Kind, DateTimeOffset UpdatedAt, string? InstanceId = null);
 /// <summary>Stored in the log owner's partition at <c>c_&lt;viewingId&gt;_&lt;commentId&gt;</c>.</summary>
 public record LogComment(string Id, string AuthorIdentityId, string AuthorMembershipId, string GroupId, string OwnerMembershipId,
     string Text, DateTimeOffset CreatedAt);

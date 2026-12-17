@@ -39,7 +39,7 @@ extension Notification.Name {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void) {
         let kind = response.notification.request.content.userInfo["kind"] as? String
-        if kind == "log" || kind == "wishlist" || kind == "reply" {
+        if kind == "log" || kind == "wishlist" || kind == "reply" || kind == "reaction" {
             Task { @MainActor in NotificationCenter.default.post(name: .circlePushOpened, object: nil) }
         }
         completionHandler()
@@ -91,7 +91,7 @@ extension AppModel {
         }
         let desired = PutPushDevice(platform: "apple", token: token, preferences: currentPushPreferences)
         if desired != lastPushRequest { return "Waiting for server confirmation. Changes retry when connected." }
-        return desired.logs || desired.wishlist || desired.replies ? "Enabled on this device." : "Off on this device."
+        return currentPushPreferences?.hasEnabledAlerts == true ? "Enabled on this device." : "Off on this device."
     }
 
     func loadPushSettings() throws {
@@ -126,14 +126,14 @@ extension AppModel {
         } catch { pushError = error.localizedDescription }
     }
 
-    func setCircleNotifications(logs: Bool, wishlist: Bool, replies: Bool = false) async {
+    func setCircleNotifications(logs: Bool, wishlist: Bool, replies: Bool, reactions: Bool) async {
         guard canUsePush, isAuthenticated, !isPushBusy, let group, let identityId,
               let fingerprint = pushCredentialFingerprint else { return }
         let scope = PushPreferences(identityId: identityId, groupId: group.id, membershipId: group.membershipId,
-            credentialFingerprint: fingerprint, logs: logs, wishlist: wishlist, replies: replies)
+            credentialFingerprint: fingerprint, logs: logs, wishlist: wishlist, replies: replies, reactions: reactions)
         do {
             try loadPushSettings()
-            if logs || wishlist || replies {
+            if scope.hasEnabledAlerts {
                 isPushBusy = true
                 defer { isPushBusy = false }
                 let configuration: PushConfiguration = try await api.get("notifications/configuration")
@@ -176,8 +176,8 @@ extension AppModel {
                   group?.id == circleId, group?.membershipId == membershipId else { return }
             if settings.authorizationStatus != .authorized && settings.authorizationStatus != .provisional &&
                 settings.authorizationStatus != .ephemeral, var preferences = currentPushPreferences,
-                preferences.logs || preferences.wishlist || preferences.replies {
-                preferences.logs = false; preferences.wishlist = false; preferences.replies = false
+                preferences.hasEnabledAlerts {
+                preferences.logs = false; preferences.wishlist = false; preferences.replies = false; preferences.reactions = false
                 try savePushPreferences(preferences)
                 lastPushRequest = nil
                 pushError = "Notifications were disabled in iOS Settings."

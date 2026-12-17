@@ -2,14 +2,15 @@
 
 ## Delivery policy (#58)
 
-This initial implementation covers native iOS and Android. Notifications are **off by default**, per device and current circle membership, with separate switches for movie logs, circle-wishlist additions, and replies to shared visits. Enabling a switch requests OS notification permission; denying permission does not opt the device in. Joining/rejoining, withdrawing shares (which rotates membership), and recovering/switching identity require fresh opt-in. OS permission alone is not circle consent.
+Notifications on native iOS and Android are **off by default**, per device and current circle membership, with separate switches for movie logs, circle-wishlist additions, replies to shared visits, and reactions to your logs. Enabling a switch requests OS notification permission; denying permission does not opt the device in. Joining/rejoining, withdrawing shares (which rotates membership), and recovering/switching identity require fresh opt-in. OS permission alone is not circle consent.
 
-- A newly created viewing shared with a circle queues a log notification. Private viewings, edits (including sharing an existing private visit), deletes, reactions and other activity do not.
+- A newly created viewing shared with a circle queues a log notification. Private viewings, edits (including sharing an existing private visit), and deletes do not.
 - Each member's transition from not sharing to sharing a movie queues a wishlist notification. Replaying a mutation or redundantly saving an already-shared movie does not. A later remove/re-add is a new addition.
 - A newly created reply on a shared visit queues a reply notification for the other circle members. Replaying the same reply ID does not enqueue another event; deleting the reply, visit, or relevant membership before delivery makes the queued event ineligible.
-- Recipients are other members in the authorized roster snapshot taken while forming the event, provided the same memberships remain live at delivery. The reply author never receives a notification for their own reply. Only devices opted in before the event's timestamp and still opted in at delivery qualify. No self-notifications, retroactive backlog on opt-in, or cross-incarnation delivery.
+- Adding a reaction queues an emoji alert for the log owner only: “James reacted 🍿 to your log for Arrival.” Changing the emoji doesn't queue another alert; if the alert is still pending, it uses the current emoji. Removing the reaction cancels a pending alert. A later re-add is a new reaction.
+- Log, wishlist, and reply recipients are other members in the authorized roster snapshot taken while forming the event. For all alert types, the same memberships must remain live at delivery, and only devices opted in before the event's timestamp and still opted in at delivery qualify. No self-notifications, retroactive backlog on opt-in, or cross-incarnation delivery.
 - Delivery rechecks the source still exists and is shared, recipient membership, credential generation, device consent and current token ownership. Recovery invalidates old registrations immediately. Removing a member, leaving/deleting a circle and deleting an identity stop eligibility even if cleanup has not run.
-- Lock-screen payloads are generic: “Someone logged a movie in your circle,” “Someone added a movie to your circle wishlist,” or “Someone replied to a movie log in your circle.” No movie title, name, review, reply text, rating, invite, credential or recovery code is sent. Tapping opens Circle; foreground alerts are suppressed.
+- Alerts include circle display names and movie titles: “James just logged Arrival,” “Alex added Past Lives to your circle wishlist,” or “James replied to your log for Arrival.” Other recipients see the log owner's name instead of “your.” Those details can appear on the lock screen, depending on device preview settings. If the title is unavailable, the alert says “a movie.” No review, reply text, rating, invite, credential or recovery code is sent. Tapping opens Circle; foreground alerts are suppressed.
 
 The device refreshes its registration while the app is active, including token changes. Registrations expire after 30 days without refresh; up to five active tokens per identity are supported. A global token-ownership claim prevents a device switched to another identity from receiving notifications for its old identity. Tokens and preferences are kept in Keychain / Android SecureStorage, not diary exports or logs. Demo/test isolation never registers for real push or contacts the notification service.
 
@@ -17,7 +18,7 @@ The device refreshes its registration while the app is active, including token c
 
 After creating or joining a circle, the native apps offer a short, optional notification setup step. Existing members see the same intro the first time they visit the Circle page with push available. The automatic intro waits until Circle is visible rather than interrupting Settings, a detail page, or another sheet. It is not shown in demo mode, while server push is disabled or cannot be checked, or on Android builds without Firebase configuration.
 
-The three choices start off. Selecting them does not request permission until you tap **Enable selected alerts**. Declining OS permission leaves notifications off. If you've already opted in on this device for your current circle, the intro shows which alerts are on without asking again or changing your choices. The device remembers that the intro was shown, even if you dismiss it or choose **Not now**. This does not carry over to another device and is separate from consent: you can still change individual alerts in **Settings → Circle notifications**.
+All four choices start off. Selecting them does not request permission until you tap **Enable selected alerts**. Declining OS permission leaves notifications off. If you've already opted in on this device for your current circle, the intro shows which alerts are on without asking again or changing your choices. The device remembers that the intro was shown, even if you dismiss it or choose **Not now**. This does not carry over to another device and is separate from consent: you can still change individual alerts in **Settings → Circle notifications**.
 
 ## Backend and delivery guarantees
 
@@ -35,11 +36,12 @@ The Bicep template accepts `pushEnabled`, `notificationHubName` and secure `noti
   "membershipId": "<current incarnation UUID>",
   "logs": true,
   "wishlist": false,
-  "replies": false
+  "replies": false,
+  "reactions": false
 }
 ```
 
-To disable both types, send both switches as `false` and null group/membership. Responses contain only `{ "enabled": true }`, never a token. Enabled registration is atomically fenced against identity recovery/deletion and membership changes. Platform/token validation and normal authenticated rate limits apply. Registration refresh preserves the original consent time while the scope and switches are unchanged.
+To disable all alerts, send all switches as `false` and null group/membership. Responses contain only `{ "enabled": true }`, never a token. Enabled registration is atomically fenced against identity recovery/deletion and membership changes. Platform/token validation and normal authenticated rate limits apply. Registration refresh preserves the original consent time while the scope and switches are unchanged.
 
 Log and wishlist events commit in the **same identity-partition transaction** as their originating mutation. Reply events commit with the comment in the shared-visit owner's partition, using a deterministic ID derived from the visit and reply IDs so a retried reply cannot enqueue twice. The worker verifies the reply author, owner, shared visit, live memberships, and opted-in recipient again before delivery. A bounded timer worker scans identities using a durable cursor, retries failures with backoff and expires events after 24 hours. Successful device sends are checkpointed in the event. A crash between provider acceptance and checkpointing can resend: this is **at-least-once**, not exactly-once or guaranteed device delivery. Disabling push pauses delivery; expiration cleanup continues. Identifier-free `notifications.delivery` telemetry reports accepted, skipped, expired and failed attempts.
 
@@ -67,6 +69,6 @@ Do not enable production delivery until both credentials and the relevant signed
 
 ## Release verification
 
-Use three disposable identities in one circle on real devices (plus an outsider). Verify all three event types independently, default-off, denied OS permission, self-exclusion, private logs, edits, redundant wishlist saves, reply retries/deletion, exact mutation replay, offline save/reconnect, token rotation, recovery/switch, leave/removal/rejoin, circle deletion, opt-out and expiry. Confirm generic lock-screen copy and opening Circle. Interrupt delivery/checkpointing to verify retries do not lose an event, while allowing the documented rare duplicate.
+Use three disposable identities in one circle on real devices (plus an outsider). Verify all four event types independently, default-off, denied OS permission, self-exclusion, private logs, edits, redundant wishlist saves, reply retries/deletion, reaction changes/removal, exact mutation replay, offline save/reconnect, token rotation, recovery/switch, leave/removal/rejoin, circle deletion, opt-out and expiry. Confirm personalized preview copy, including the reply wording and the emoji visible only to the log owner, and verify that tapping opens Circle. Interrupt delivery/checkpointing to verify retries do not lose an event, while allowing the documented rare duplicate.
 
 Verify the intro after joining and on a fresh install recovered into an existing circle. Check that dismissal survives relaunch, already selected alerts are left unchanged, permission is requested only after tapping Enable, and demo mode, disabled server push, and an Android build without Firebase all skip the intro.

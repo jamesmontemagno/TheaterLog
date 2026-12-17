@@ -123,29 +123,36 @@ struct SettingsView: View {
                         get: { model.currentPushPreferences?.logs ?? false },
                         set: { value in Task { await model.setCircleNotifications(logs: value,
                             wishlist: model.currentPushPreferences?.wishlist ?? false,
-                            replies: model.currentPushPreferences?.replies ?? false) } }))
+                            replies: model.currentPushPreferences?.replies ?? false,
+                            reactions: model.currentPushPreferences?.reactions ?? false) } }))
                         .accessibilityIdentifier("circleLogNotifications")
                     Toggle("Wishlist additions", isOn: Binding(
                         get: { model.currentPushPreferences?.wishlist ?? false },
                         set: { value in Task { await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
-                            wishlist: value, replies: model.currentPushPreferences?.replies ?? false) } }))
+                            wishlist: value, replies: model.currentPushPreferences?.replies ?? false,
+                            reactions: model.currentPushPreferences?.reactions ?? false) } }))
                         .accessibilityIdentifier("circleWishlistNotifications")
                     Toggle("New replies", isOn: Binding(
                         get: { model.currentPushPreferences?.replies ?? false },
                         set: { value in Task { await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
-                            wishlist: model.currentPushPreferences?.wishlist ?? false, replies: value) } }))
+                            wishlist: model.currentPushPreferences?.wishlist ?? false, replies: value,
+                            reactions: model.currentPushPreferences?.reactions ?? false) } }))
                         .accessibilityIdentifier("circleReplyNotifications")
+                    Toggle("Reactions to your logs", isOn: Binding(
+                        get: { model.currentPushPreferences?.reactions ?? false },
+                        set: { value in Task { await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
+                            wishlist: model.currentPushPreferences?.wishlist ?? false,
+                            replies: model.currentPushPreferences?.replies ?? false, reactions: value) } }))
+                        .accessibilityIdentifier("circleReactionNotifications")
                     Text(model.pushStatus).font(.footnote).foregroundStyle(.secondary)
-                    Text("Opt in for this device and circle only. Alerts exclude your own activity and never include movie titles, reviews, or reply text.")
+                    Text("Alerts are for this device and circle only and exclude your own activity. Names and movie titles can appear on your lock screen. Reviews and reply text stay in the app.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Button("Retry notification setup") {
                         Task {
                             do { try model.loadPushSettings() } catch { model.pushError = error.localizedDescription; return }
-                            if model.currentPushPreferences?.logs == true || model.currentPushPreferences?.wishlist == true ||
-                                model.currentPushPreferences?.replies == true {
-                                await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
-                                    wishlist: model.currentPushPreferences?.wishlist ?? false,
-                                    replies: model.currentPushPreferences?.replies ?? false)
+                            if let preferences = model.currentPushPreferences, preferences.hasEnabledAlerts {
+                                await model.setCircleNotifications(logs: preferences.logs, wishlist: preferences.wishlist,
+                                    replies: preferences.replies, reactions: preferences.reactions)
                             } else { await model.refreshPushRegistration() }
                         }
                     }

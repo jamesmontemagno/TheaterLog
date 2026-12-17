@@ -298,6 +298,7 @@ struct SearchView: View {
     @State private var matchCursor: String?
     @State private var matchesLoaded = false
     @State private var matchError: String?
+    @State private var matchGeneration = 0
     private var columns: [GridItem] {
         dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140), spacing: 18)]
     }
@@ -469,20 +470,24 @@ struct SearchView: View {
     /// Loads the first (or, with `reset: false`, the next) Circle Matches page for the current identity and circle access.
     private func loadMatches(reset: Bool) async {
         let request = currentRequest
-        if reset { matches = []; matchCursor = nil; matchesLoaded = false }
+        // A reset starts a new generation; results and errors from earlier loads (such as an in-flight
+        // "More films" page) are discarded so they can't splice an old page or cursor into the fresh list.
+        if reset { matchGeneration += 1; matches = []; matchCursor = nil; matchesLoaded = false }
+        let generation = matchGeneration
         matchError = nil; message = nil
         loading = true
         do {
             let response = try await model.circleMatches(cursor: reset ? nil : matchCursor)
             try Task.checkCancellation()
-            guard request == currentRequest else { return }
+            guard generation == matchGeneration, request == currentRequest else { return }
             matches = CircleMatches.merging(matches, response?.items ?? [])
             matchCursor = response?.nextCursor
             matchesLoaded = true
             loading = false
             loadedRequest = request
         } catch {
-            guard !Task.isCancelled, !(error is CancellationError), request == currentRequest else { return }
+            guard !Task.isCancelled, !(error is CancellationError), generation == matchGeneration,
+                  request == currentRequest else { return }
             loading = false
             loadedRequest = request
             // Keep matches already shown; only an empty list switches to the retry state.

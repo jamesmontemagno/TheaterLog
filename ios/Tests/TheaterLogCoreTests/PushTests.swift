@@ -8,7 +8,7 @@ struct PushTests {
                               membershipId: "membership", members: [])
     private var preferences: PushPreferences {
         PushPreferences(identityId: "me", groupId: "circle", membershipId: "membership",
-                        credentialFingerprint: "generation", logs: true, wishlist: false)
+                        credentialFingerprint: "generation", logs: true, wishlist: false, replies: true)
     }
 
     @Test func consentCannotCrossIdentityMembershipOrRecovery() {
@@ -26,6 +26,7 @@ struct PushTests {
             PutPushDevice(platform: "apple", token: "token", preferences: preferences))) as? [String: Any])
         #expect(enabled["logs"] as? Bool == true)
         #expect(enabled["wishlist"] as? Bool == false)
+        #expect(enabled["replies"] as? Bool == true)
         #expect(enabled["membershipId"] as? String == "membership")
         let disabled = try #require(try JSONSerialization.jsonObject(with: Wire.encoder().encode(
             PutPushDevice(platform: "apple", token: "token", preferences: nil))) as? [String: Any])
@@ -33,5 +34,16 @@ struct PushTests {
         #expect(disabled["membershipId"] is NSNull)
         #expect(disabled["logs"] as? Bool == false)
         #expect(disabled["wishlist"] as? Bool == false)
+        #expect(disabled["replies"] as? Bool == false)
+    }
+
+    @Test func legacySavedPreferencesKeepRepliesOff() throws {
+        let json = """
+        {"identityId":"me","groupId":"circle","membershipId":"membership",
+         "credentialFingerprint":"generation","logs":true,"wishlist":false}
+        """
+        let decoded = try Wire.decoder().decode(PushPreferences.self, from: Data(json.utf8))
+        #expect(decoded.logs)
+        #expect(!decoded.replies)
     }
 }

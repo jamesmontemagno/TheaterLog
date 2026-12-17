@@ -1,19 +1,32 @@
 namespace TheaterLog;
 
 public record PushDevice(PutPushDevice Input, string CredentialHash, DateTimeOffset? LogsSince,
-    DateTimeOffset? WishlistSince, DateTimeOffset ExpiresAt);
+    DateTimeOffset? WishlistSince, DateTimeOffset ExpiresAt, DateTimeOffset? RepliesSince = null);
 public record PushMember(string IdentityId, string MembershipId);
 public record PushEvent(string Id, string GroupId, string MembershipId, string Kind, string SourceId,
     string? SourceVersion, DateTimeOffset CreatedAt, IReadOnlyList<PushMember> Recipients,
-    IReadOnlyList<string> Completed, int Attempts, DateTimeOffset NextAttempt, DateTimeOffset LeaseUntil);
+    IReadOnlyList<string> Completed, int Attempts, DateTimeOffset NextAttempt, DateTimeOffset LeaseUntil,
+    string? ActorIdentityId = null, string? SourceOwnerId = null);
 
 public static class PushEvents
 {
     public static Write Enqueue(string identityId, string mutationId, GroupState group, string membershipId,
         string kind, string sourceId, string? sourceVersion, DateTimeOffset now) =>
-        Write.Put("pn_" + mutationId, new PushEvent(mutationId, group.Id, membershipId, kind, sourceId,
-            sourceVersion, now, group.Members.Where(m => m.IdentityId != identityId)
-                .Select(m => new PushMember(m.IdentityId, m.MembershipId)).ToArray(), [], 0, now, DateTimeOffset.MinValue));
+        Create(mutationId, group, identityId, membershipId, kind, sourceId, sourceVersion, now);
+
+    public static Write EnqueueReply(string ownerId, string actorId, string viewingId, string commentId,
+        GroupState group, string membershipId, DateTimeOffset now)
+    {
+        var id = Security.Hash($"reply:{ownerId}:{viewingId}:{commentId}");
+        return Create(id, group, actorId, membershipId, "reply", viewingId, commentId, now, ownerId);
+    }
+
+    private static Write Create(string id, GroupState group, string actorId, string membershipId,
+        string kind, string sourceId, string? sourceVersion, DateTimeOffset now, string? sourceOwnerId = null) =>
+        Write.Put("pn_" + id, new PushEvent(id, group.Id, membershipId, kind, sourceId,
+            sourceVersion, now, group.Members.Where(m => m.IdentityId != actorId)
+                .Select(m => new PushMember(m.IdentityId, m.MembershipId)).ToArray(), [], 0, now, DateTimeOffset.MinValue,
+            sourceOwnerId is null ? null : actorId, sourceOwnerId));
 }
 
 public sealed class PushService(IStore store, IPushSender sender, TimeProvider clock)
@@ -28,7 +41,7 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
     {
         Validate(input);
         if (input.Platform == "apple") input = input with { Token = input.Token.ToLowerInvariant() };
-        var enabled = input.Logs || input.Wishlist;
+        var enabled = input.Logs || input.Wishlist || input.Replies;
         if (enabled && !sender.Enabled)
             throw new ApiException(503, "push_unavailable", "Circle notifications are not configured on this server.");
         await CleanupDevices(user.Id);
@@ -58,7 +71,8 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
                 var now = clock.GetUtcNow();
                 var device = new PushDevice(input, user.CredentialHash,
                     input.Logs ? sameScope ? old?.LogsSince ?? now : now : null,
-                    input.Wishlist ? sameScope ? old?.WishlistSince ?? now : now : null, now.AddDays(30));
+                    input.Wishlist ? sameScope ? old?.WishlistSince ?? now : now : null, now.AddDays(30),
+                    input.Replies ? sameScope ? old?.RepliesSince ?? now : now : null);
                 writes.Add(Write.Put(key, device, row?.ETag));
                 writes.Add(Write.Put(ClaimKey(input), key, claim?.ETag));
             }
@@ -111,7 +125,7 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
             throw ApiException.Bad("Invalid push token.");
         if (input.Platform == "apple" && (input.Token.Length != 64 || input.Token.Any(c => !Uri.IsHexDigit(c))))
             throw ApiException.Bad("Invalid APNs token.");
-        if (input.Logs || input.Wishlist)
+        if (input.Logs || input.Wishlist || input.Replies)
         {
             Security.Uuid(input.GroupId ?? "");
             Security.Uuid(input.MembershipId ?? "");

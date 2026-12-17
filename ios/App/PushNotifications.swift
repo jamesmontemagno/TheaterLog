@@ -38,7 +38,7 @@ extension Notification.Name {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void) {
         let kind = response.notification.request.content.userInfo["kind"] as? String
-        if kind == "log" || kind == "wishlist" {
+        if kind == "log" || kind == "wishlist" || kind == "reply" {
             Task { @MainActor in NotificationCenter.default.post(name: .circlePushOpened, object: nil) }
         }
         completionHandler()
@@ -57,12 +57,13 @@ extension AppModel {
         if isDemo { return "Notifications are unavailable in demo mode." }
         if isPushBusy { return "Updating this device..." }
         guard let token = pushTokens.current else {
-            return currentPushPreferences?.logs == true || currentPushPreferences?.wishlist == true
+            return currentPushPreferences?.logs == true || currentPushPreferences?.wishlist == true ||
+                currentPushPreferences?.replies == true
                 ? "Waiting for a device token. Reopen Settings to retry." : "Off on this device."
         }
         let desired = PutPushDevice(platform: "apple", token: token, preferences: currentPushPreferences)
         if desired != lastPushRequest { return "Waiting for server confirmation. Changes retry when connected." }
-        return desired.logs || desired.wishlist ? "Enabled on this device." : "Off on this device."
+        return desired.logs || desired.wishlist || desired.replies ? "Enabled on this device." : "Off on this device."
     }
 
     func loadPushSettings() throws {
@@ -78,7 +79,7 @@ extension AppModel {
         pushPreferences = preferences
         pushTokens = tokens
         pushSettingsLoaded = true
-        if pushPreferences?.logs == true || pushPreferences?.wishlist == true {
+        if pushPreferences?.logs == true || pushPreferences?.wishlist == true || pushPreferences?.replies == true {
             UIApplication.shared.registerForRemoteNotifications()
         }
     }
@@ -97,14 +98,14 @@ extension AppModel {
         } catch { pushError = error.localizedDescription }
     }
 
-    func setCircleNotifications(logs: Bool, wishlist: Bool) async {
+    func setCircleNotifications(logs: Bool, wishlist: Bool, replies: Bool = false) async {
         guard canUsePush, isAuthenticated, !isPushBusy, let group, let identityId,
               let fingerprint = pushCredentialFingerprint else { return }
         let scope = PushPreferences(identityId: identityId, groupId: group.id, membershipId: group.membershipId,
-            credentialFingerprint: fingerprint, logs: logs, wishlist: wishlist)
+            credentialFingerprint: fingerprint, logs: logs, wishlist: wishlist, replies: replies)
         do {
             try loadPushSettings()
-            if logs || wishlist {
+            if logs || wishlist || replies {
                 isPushBusy = true
                 defer { isPushBusy = false }
                 let configuration: PushConfiguration = try await api.get("notifications/configuration")
@@ -147,8 +148,8 @@ extension AppModel {
                   group?.id == circleId, group?.membershipId == membershipId else { return }
             if settings.authorizationStatus != .authorized && settings.authorizationStatus != .provisional &&
                 settings.authorizationStatus != .ephemeral, var preferences = currentPushPreferences,
-                preferences.logs || preferences.wishlist {
-                preferences.logs = false; preferences.wishlist = false
+                preferences.logs || preferences.wishlist || preferences.replies {
+                preferences.logs = false; preferences.wishlist = false; preferences.replies = false
                 try savePushPreferences(preferences)
                 lastPushRequest = nil
                 pushError = "Notifications were disabled in iOS Settings."

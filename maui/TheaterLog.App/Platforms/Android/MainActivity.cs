@@ -25,6 +25,7 @@ public class MainActivity : MauiAppCompatActivity
         if (Intent?.GetBooleanExtra("demo", false) == true) AppConfig.DemoRequested = true;
 #endif
         base.OnCreate(savedInstanceState);
+        OpenCircleFromNotification(Intent);
         // Diary entries, reviews and codes stay out of the recents thumbnail, matching the iOS privacy screen.
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) SetRecentsScreenshotEnabled(false);
     }
@@ -43,11 +44,16 @@ public class MainActivity : MauiAppCompatActivity
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);
-        if (intent?.GetStringExtra("kind") is "log" or "wishlist")
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                if (Shell.Current is MainShell shell) shell.ShowCircle();
-            });
+        OpenCircleFromNotification(intent);
+    }
+
+    private static void OpenCircleFromNotification(Intent? intent)
+    {
+        if (intent?.GetStringExtra("kind") is not ("log" or "wishlist" or "reply")) return;
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (Shell.Current is MainShell shell) shell.ShowCircle();
+        });
     }
 
     protected override void OnResume()

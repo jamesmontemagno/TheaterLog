@@ -51,6 +51,79 @@ public sealed class PushTests
         Assert.DoesNotContain(h.Sender.Accepted, n => n.Device.Token == new string('b', 64));
     }
 
+    [Fact]
+    public async Task RepliesAreAtomicallyQueuedIdempotentAndDeliveredOnlyToOtherReplyOptedInMembers()
+    {
+        var h = await Setup();
+        var other = await h.F.Directory.CreateIdentity();
+        var otherGroup = await h.F.Directory.JoinGroup(other.IdentityId, h.Group.JoinCode!, "Other");
+        await Register(h, h.Owner, h.Group, 'b', logs: false, wishlist: false, replies: true);
+        await Register(h, h.Member, h.Joined, 'a', logs: false, wishlist: false, replies: true);
+        await Register(h, other, otherGroup, 'c', logs: false, wishlist: false, replies: true);
+
+        var log = await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        var replyId = Security.Id();
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.F.Groups.Comment(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, replyId, "A great movie.");
+        await h.F.Groups.Comment(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, replyId, "A great movie.");
+
+        var firstEvents = (await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 100))
+            .Select(row => row.As<PushEvent>()).Where(notification => notification.Kind == "reply").ToArray();
+        var firstEvent = Assert.Single(firstEvents);
+        Assert.Equal(h.Member.IdentityId, firstEvent.ActorIdentityId);
+        Assert.Equal(h.Owner.IdentityId, firstEvent.SourceOwnerId);
+        Assert.Equal(log.Id, firstEvent.SourceId);
+        Assert.Equal(replyId, firstEvent.SourceVersion);
+        Assert.DoesNotContain(firstEvent.Recipients, recipient => recipient.IdentityId == h.Member.IdentityId);
+
+        var secondLog = await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        await h.F.Groups.Comment(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, secondLog.Id, replyId, "Another visit.");
+        var replyEvents = (await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 100))
+            .Select(row => row.As<PushEvent>()).Where(notification => notification.Kind == "reply").ToArray();
+        Assert.Equal(2, replyEvents.Length);
+        Assert.NotEqual(replyEvents[0].Id, replyEvents[1].Id);
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Equal(4, h.Sender.Accepted.Count);
+        Assert.DoesNotContain(h.Sender.Accepted, sent => sent.Device.Token == new string('a', 64));
+        Assert.All(h.Sender.Accepted, sent => Assert.Equal("reply", sent.Event.Kind));
+    }
+
+    [Fact]
+    public async Task DeletedReplyIsNotDelivered()
+    {
+        var h = await Setup();
+        await Register(h, h.Owner, h.Group, 'b', logs: false, wishlist: false, replies: true);
+        var log = await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        var replyId = Security.Id();
+        await h.F.Groups.Comment(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, replyId, "A reply.");
+        await h.F.Groups.DeleteComment(h.Owner.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, replyId);
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+
+        Assert.Empty(h.Sender.Accepted);
+        Assert.DoesNotContain(await h.F.Store.Query(h.Owner.IdentityId, "pn_", "pn`", 10),
+            row => row.As<PushEvent>().Kind == "reply");
+    }
+
+    [Fact]
+    public async Task ReplyOptInDoesNotDeliverEarlierReplies()
+    {
+        var h = await Setup();
+        var log = await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        await h.F.Groups.Comment(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, Security.Id(), "Earlier reply.");
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await Register(h, h.Owner, h.Group, 'b', logs: false, wishlist: false, replies: true);
+
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Empty(h.Sender.Accepted);
+
+        await h.F.Groups.Comment(h.Member.IdentityId, h.Group.Id, h.Owner.IdentityId, log.Id, Security.Id(), "New reply.");
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Single(h.Sender.Accepted);
+        Assert.Equal("reply", Assert.Single(h.Sender.Accepted).Event.Kind);
+    }
+
     [Theory]
     [InlineData("leave")]
     [InlineData("rejoin")]
@@ -214,6 +287,23 @@ public sealed class PushTests
     }
 
     [Fact]
+    public async Task FailedReplyTransactionCannotQueueNotifications()
+    {
+        var store = new MemoryStore();
+        var h = await Setup(store);
+        var log = await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        store.BeforeCommit = (partition, writes) => partition == h.Owner.IdentityId &&
+            writes.Any(write => write.Key.StartsWith("c_", StringComparison.Ordinal))
+                ? throw new IOException("Injected storage failure") : Task.CompletedTask;
+
+        await Assert.ThrowsAsync<IOException>(() => h.F.Groups.Comment(h.Member.IdentityId, h.Group.Id,
+            h.Owner.IdentityId, log.Id, Security.Id(), "A reply."));
+
+        Assert.DoesNotContain(await store.Query(h.Owner.IdentityId, "pn_", "pn`", 10),
+            row => row.As<PushEvent>().Kind == "reply");
+    }
+
+    [Fact]
     public async Task InvalidScopeAndTokensAreRejectedAndDeletedIdentityCleansDirectoryDevices()
     {
         var h = await Setup();
@@ -297,6 +387,16 @@ public sealed class PushTests
         using var fcm = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", notification, h.F.Clock.Now.AddHours(1)));
         Assert.Equal("82800s", fcm.RootElement.GetProperty("message").GetProperty("android").GetProperty("ttl").GetString());
         Assert.Equal("circle_activity", fcm.RootElement.GetProperty("message").GetProperty("android").GetProperty("notification").GetProperty("channel_id").GetString());
+
+        var reply = notification with { Kind = "reply", SourceId = Security.Id(), SourceVersion = Security.Id() };
+        var replyPayload = NotificationHubSender.Payload("apple", reply, h.F.Clock.Now);
+        using var appleReplyJson = JsonDocument.Parse(replyPayload);
+        Assert.Equal("reply", appleReplyJson.RootElement.GetProperty("kind").GetString());
+        Assert.Contains("Someone replied to a movie log in your circle.", replyPayload);
+        Assert.DoesNotContain(reply.SourceVersion!, replyPayload);
+        Assert.DoesNotContain(h.Owner.IdentityId, replyPayload);
+        using var fcmReplyJson = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", reply, h.F.Clock.Now));
+        Assert.Equal("reply", fcmReplyJson.RootElement.GetProperty("message").GetProperty("data").GetProperty("kind").GetString());
     }
 
     private static async Task<Harness> Setup(IStore? store = null)
@@ -311,10 +411,11 @@ public sealed class PushTests
         return new(f, owner, member, group, joined, sender, devices, new(f.Store, sender, devices, f.Clock));
     }
 
-    private static async Task Register(Harness h, IdentityResult identity, Group group, char token, bool logs, bool wishlist)
+    private static async Task Register(Harness h, IdentityResult identity, Group group, char token, bool logs, bool wishlist,
+        bool replies = false)
     {
         await h.Devices.Register(await h.F.Directory.Authenticate("Bearer " + identity.Credential),
-            new("apple", new string(token, 64), group.Id, group.MembershipId, logs, wishlist));
+            new("apple", new string(token, 64), group.Id, group.MembershipId, logs, wishlist, replies));
     }
 
     private sealed record Harness(Fixture F, IdentityResult Owner, IdentityResult Member, Group Group, Group Joined,

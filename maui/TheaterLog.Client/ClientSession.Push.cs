@@ -23,7 +23,8 @@ public sealed partial class ClientSession
                 throw new InvalidOperationException("Identity changed. Refresh notification settings.");
             if (preferences is not null && !preferences.Matches(identity, State.Group))
                 throw new InvalidOperationException("Circle membership changed. Refresh notification settings.");
-            if ((input.Logs || input.Wishlist) && (preferences is null || input != preferences.Request(input.Platform, input.Token)))
+            if ((input.Logs || input.Wishlist || input.Replies) &&
+                (preferences is null || input != preferences.Request(input.Platform, input.Token)))
                 throw new ArgumentException("Notification consent must match the current circle.");
             await api.PutAsync("notifications/device", input, ClientJson.Default.PutPushDevice,
                 ClientJson.Default.PushConfiguration, cancellation);

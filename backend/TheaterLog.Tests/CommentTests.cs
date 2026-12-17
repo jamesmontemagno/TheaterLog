@@ -146,6 +146,39 @@ public sealed class CommentTests
     }
 
     [Fact]
+    public async Task PruningManyRetiredRepliesKeepsCommentTransactionsWithinTheTableLimit()
+    {
+        var store = new MemoryStore();
+        var c = await Setup(store);
+        await Reply(c, c.Other, "An existing live reply", "ffffffff-ffff-ffff-ffff-ffffffffffff");
+        var retired = await c.F.Directory.GetGroup(c.Friend.IdentityId, c.Group.Id);
+        await c.F.Directory.Leave(c.Friend.IdentityId, c.Group.Id);
+        var staleRows = Enumerable.Range(0, 105).Select(i =>
+        {
+            var id = Guid.Parse($"00000000-0000-0000-0000-{i:x12}").ToString();
+            return Write.Put(DiaryService.CommentPrefix(c.Log.Id) + id,
+                new LogComment(id, c.Friend.IdentityId, retired.MembershipId, c.Group.Id,
+                    c.Group.MembershipId, "Retired reply", c.F.Clock.Now));
+        }).ToArray();
+        foreach (var batch in staleRows.Chunk(100)) await store.Commit(c.Owner.IdentityId, batch);
+        Assert.Equal("An existing live reply", Assert.Single(await FeedComments(c, c.Owner.IdentityId)).Text);
+
+        var transactionSizes = new List<int>();
+        store.BeforeCommit = (partition, writes) =>
+        {
+            if (partition == c.Owner.IdentityId) transactionSizes.Add(writes.Count);
+            return Task.CompletedTask;
+        };
+        c.F.Clock.Now = c.F.Clock.Now.AddSeconds(1);
+        var result = await Reply(c, c.Other, "A fresh reply");
+
+        Assert.Equal(["An existing live reply", "A fresh reply"], result.Comments.Select(reply => reply.Text));
+        Assert.Equal(2, (await StoredComments(c)).Count);
+        Assert.Contains(98, transactionSizes);
+        Assert.All(transactionSizes, size => Assert.InRange(size, 1, 100));
+    }
+
+    [Fact]
     public async Task RetiringAMembershipErasesItsReplyTextInTheBackground()
     {
         var c = await Setup();

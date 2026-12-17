@@ -88,9 +88,13 @@ public sealed class NotificationHubSender : IPushSender, IDisposable
 
     public static string Payload(string platform, PushEvent notification, DateTimeOffset now)
     {
-        var body = notification.Kind == "log"
-            ? "Someone logged a movie in your circle. Open TheaterLog to catch up."
-            : "Someone added a movie to your circle wishlist. Open TheaterLog to catch up.";
+        var body = notification.Kind switch
+        {
+            "log" => "Someone logged a movie in your circle. Open TheaterLog to catch up.",
+            "wishlist" => "Someone added a movie to your circle wishlist. Open TheaterLog to catch up.",
+            "reply" => "Someone replied to a movie log in your circle. Open TheaterLog to catch up.",
+            _ => throw new ArgumentOutOfRangeException(nameof(notification), "Unknown notification kind.")
+        };
         if (platform == "apple")
             return JsonSerializer.Serialize(new
             {

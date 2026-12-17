@@ -29,6 +29,40 @@ public sealed class PushTests
     }
 
     [Fact]
+    public async Task ReplyConsentIsIndependentAndOldSavedPreferencesDefaultItToOff()
+    {
+        await using var h = await Setup();
+        var vault = new PushVault();
+        var platform = new PushPlatform();
+        var coordinator = new PushCoordinator(h.Session, vault, platform, h.Clock);
+        await coordinator.InitializeAsync();
+        await coordinator.SetAsync(false, false, replies: true);
+
+        Assert.True(coordinator.State.Replies);
+        var request = Assert.Single(h.Server.Log, r => r.Path == "notifications/device");
+        using var json = JsonDocument.Parse(request.Body);
+        Assert.False(json.RootElement.GetProperty("logs").GetBoolean());
+        Assert.False(json.RootElement.GetProperty("wishlist").GetBoolean());
+        Assert.True(json.RootElement.GetProperty("replies").GetBoolean());
+        Assert.Equal(TestData.Circle.MembershipId, json.RootElement.GetProperty("membershipId").GetString());
+
+        var old = JsonSerializer.Deserialize<PushPreferences>(
+            """{"identityId":"id","groupId":"group","membershipId":"membership","credentialFingerprint":"fingerprint","logs":true,"wishlist":false}""",
+            ClientJson.Default.PushPreferences);
+        Assert.NotNull(old);
+        Assert.False(old.Replies);
+    }
+
+    [Fact]
+    public async Task ReplyRegistrationRequiresMatchingExplicitConsent()
+    {
+        await using var h = await Setup();
+        await Assert.ThrowsAsync<ArgumentException>(() => h.Session.RegisterPushAsync(
+            new("fcmV1", "token", TestData.Circle.Id, TestData.Circle.MembershipId, false, false, Replies: true), null));
+        Assert.DoesNotContain(h.Server.Log, request => request.Path == "notifications/device");
+    }
+
+    [Fact]
     public async Task DeniedPermissionNeverSavesConsentOrRegisters()
     {
         await using var h = await Setup();
@@ -144,12 +178,14 @@ public sealed class PushTests
         var platform = new PushPlatform();
         var coordinator = new PushCoordinator(h.Session, new PushVault(), platform);
         await coordinator.InitializeAsync();
-        await coordinator.SetAsync(true, true);
+        await coordinator.SetAsync(false, false, replies: true);
         platform.Granted = false;
         h.Server.Log.Clear();
         await coordinator.RefreshAsync();
         Assert.False(coordinator.State.Logs);
+        Assert.False(coordinator.State.Replies);
         Assert.Contains("\"logs\":false", Assert.Single(h.Server.Log, r => r.Path == "notifications/device").Body);
+        Assert.Contains("\"replies\":false", Assert.Single(h.Server.Log, r => r.Path == "notifications/device").Body);
         Assert.Equal(1, platform.PermissionRequests);
     }
 

@@ -121,21 +121,31 @@ struct SettingsView: View {
                 Section("Circle notifications") {
                     Toggle("New movie logs", isOn: Binding(
                         get: { model.currentPushPreferences?.logs ?? false },
-                        set: { value in Task { await model.setCircleNotifications(logs: value, wishlist: model.currentPushPreferences?.wishlist ?? false) } }))
+                        set: { value in Task { await model.setCircleNotifications(logs: value,
+                            wishlist: model.currentPushPreferences?.wishlist ?? false,
+                            replies: model.currentPushPreferences?.replies ?? false) } }))
                         .accessibilityIdentifier("circleLogNotifications")
                     Toggle("Wishlist additions", isOn: Binding(
                         get: { model.currentPushPreferences?.wishlist ?? false },
-                        set: { value in Task { await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false, wishlist: value) } }))
+                        set: { value in Task { await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
+                            wishlist: value, replies: model.currentPushPreferences?.replies ?? false) } }))
                         .accessibilityIdentifier("circleWishlistNotifications")
+                    Toggle("New replies", isOn: Binding(
+                        get: { model.currentPushPreferences?.replies ?? false },
+                        set: { value in Task { await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
+                            wishlist: model.currentPushPreferences?.wishlist ?? false, replies: value) } }))
+                        .accessibilityIdentifier("circleReplyNotifications")
                     Text(model.pushStatus).font(.footnote).foregroundStyle(.secondary)
-                    Text("Opt in for this device and circle only. Alerts exclude your own activity and never include movie titles or reviews.")
+                    Text("Opt in for this device and circle only. Alerts exclude your own activity and never include movie titles, reviews, or reply text.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Button("Retry notification setup") {
                         Task {
                             do { try model.loadPushSettings() } catch { model.pushError = error.localizedDescription; return }
-                            if model.currentPushPreferences?.logs == true || model.currentPushPreferences?.wishlist == true {
+                            if model.currentPushPreferences?.logs == true || model.currentPushPreferences?.wishlist == true ||
+                                model.currentPushPreferences?.replies == true {
                                 await model.setCircleNotifications(logs: model.currentPushPreferences?.logs ?? false,
-                                    wishlist: model.currentPushPreferences?.wishlist ?? false)
+                                    wishlist: model.currentPushPreferences?.wishlist ?? false,
+                                    replies: model.currentPushPreferences?.replies ?? false)
                             } else { await model.refreshPushRegistration() }
                         }
                     }

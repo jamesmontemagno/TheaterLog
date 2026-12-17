@@ -96,10 +96,16 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
         return sends;
     }
 
-    private async Task<bool> Eligible(string actorId, PushEvent pending, PushMember recipient, Stored row)
+    private async Task<bool> Eligible(string partitionIdentityId, PushEvent pending, PushMember recipient, Stored row)
     {
         var device = row.As<PushDevice>();
-        var since = pending.Kind == "log" ? device.LogsSince : device.WishlistSince;
+        var since = pending.Kind switch
+        {
+            "log" => device.LogsSince,
+            "wishlist" => device.WishlistSince,
+            "reply" => device.RepliesSince,
+            _ => null
+        };
         if (since is null || since > pending.CreatedAt || device.ExpiresAt <= clock.GetUtcNow() ||
             device.Input.GroupId != pending.GroupId || device.Input.MembershipId != recipient.MembershipId) return false;
         var identity = (await store.Get("directory", "i_" + recipient.IdentityId))?.As<IdentityState>();
@@ -108,26 +114,42 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
         // Re-read consent immediately before the send; stale query candidates never restore opt-out.
         if ((await store.Get("directory", row.Key))?.ETag != row.ETag) return false;
         var group = (await store.Get("directory", "g_" + pending.GroupId))?.As<GroupState>();
+        var eventActorId = pending.ActorIdentityId ?? partitionIdentityId;
         return group?.Members.Any(m => m.IdentityId == recipient.IdentityId && m.MembershipId == recipient.MembershipId) == true &&
-            group.Members.Any(m => m.IdentityId == actorId && m.MembershipId == pending.MembershipId) &&
-            await SourceLive(actorId, pending) && pending.CreatedAt.AddHours(24) > clock.GetUtcNow() &&
+            group.Members.Any(m => m.IdentityId == eventActorId && m.MembershipId == pending.MembershipId) &&
+            await SourceLive(partitionIdentityId, pending) && pending.CreatedAt.AddHours(24) > clock.GetUtcNow() &&
             device.ExpiresAt > clock.GetUtcNow();
     }
 
-    private async Task<bool> SourceLive(string identityId, PushEvent pending)
+    private async Task<bool> SourceLive(string partitionIdentityId, PushEvent pending)
     {
-        if ((await store.Get("directory", "i_" + identityId))?.As<IdentityState>().GroupId != pending.GroupId) return false;
+        var actorId = pending.ActorIdentityId ?? partitionIdentityId;
+        if ((await store.Get("directory", "i_" + actorId))?.As<IdentityState>().GroupId != pending.GroupId) return false;
         var group = (await store.Get("directory", "g_" + pending.GroupId))?.As<GroupState>();
-        if (group?.Members.Any(m => m.IdentityId == identityId && m.MembershipId == pending.MembershipId) != true) return false;
+        if (group?.Members.Any(m => m.IdentityId == actorId && m.MembershipId == pending.MembershipId) != true) return false;
         if (pending.Kind == "log")
         {
-            var viewing = (await store.Get(identityId, "v_" + pending.SourceId))?.As<Viewing>();
+            var viewing = (await store.Get(actorId, "v_" + pending.SourceId))?.As<Viewing>();
             return viewing is { Deleted: false } && viewing.GroupId == pending.GroupId && viewing.MembershipId == pending.MembershipId;
         }
-        var state = (await store.Get(identityId, WishlistService.Prefix(pending.GroupId, pending.MembershipId) +
-            "s_" + pending.SourceId))?.As<WishlistState>();
-        return state?.Shared == true && (await store.Get(identityId,
-            WishlistService.Prefix(pending.GroupId, pending.MembershipId) + "n_" + pending.SourceId))?.As<string>() == pending.SourceVersion;
+        if (pending.Kind == "wishlist")
+        {
+            var state = (await store.Get(actorId, WishlistService.Prefix(pending.GroupId, pending.MembershipId) +
+                "s_" + pending.SourceId))?.As<WishlistState>();
+            return state?.Shared == true && (await store.Get(actorId,
+                WishlistService.Prefix(pending.GroupId, pending.MembershipId) + "n_" + pending.SourceId))?.As<string>() == pending.SourceVersion;
+        }
+        if (pending.Kind != "reply" || pending.SourceVersion is null ||
+            pending.SourceOwnerId != partitionIdentityId) return false;
+        var owner = group.Members.FirstOrDefault(m => m.IdentityId == partitionIdentityId);
+        var ownerViewing = (await store.Get(partitionIdentityId, "v_" + pending.SourceId))?.As<Viewing>();
+        if (owner is null || ownerViewing is not { Deleted: false } || ownerViewing.GroupId != pending.GroupId ||
+            ownerViewing.MembershipId != owner.MembershipId) return false;
+        var comment = (await store.Get(partitionIdentityId,
+            DiaryService.CommentPrefix(pending.SourceId) + pending.SourceVersion))?.As<LogComment>();
+        return comment is not null && comment.AuthorIdentityId == actorId &&
+            comment.AuthorMembershipId == pending.MembershipId && comment.GroupId == pending.GroupId &&
+            comment.OwnerMembershipId == owner.MembershipId;
     }
 
     private async Task Remove(string identityId, Stored row)

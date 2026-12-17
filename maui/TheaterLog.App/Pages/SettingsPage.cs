@@ -63,21 +63,28 @@ public sealed class SettingsPage : AppPage
         var enabled = state.CanEdit && !state.IsDemo && state.Group is not null && !settings.Busy;
         var logs = new Switch { IsToggled = settings.Logs, IsEnabled = enabled, AutomationId = "circleLogNotifications" };
         SemanticProperties.SetDescription(logs, "Notifications for new circle movie logs");
-        logs.Toggled += async (_, args) => await Host.Notifications.SetAsync(args.Value, Host.Notifications.State.Wishlist);
+        logs.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            args.Value, Host.Notifications.State.Wishlist, Host.Notifications.State.Replies);
         var wishlist = new Switch { IsToggled = settings.Wishlist, IsEnabled = enabled, AutomationId = "circleWishlistNotifications" };
         SemanticProperties.SetDescription(wishlist, "Notifications for circle wishlist additions");
-        wishlist.Toggled += async (_, args) => await Host.Notifications.SetAsync(Host.Notifications.State.Logs, args.Value);
+        wishlist.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            Host.Notifications.State.Logs, args.Value, Host.Notifications.State.Replies);
+        var replies = new Switch { IsToggled = settings.Replies, IsEnabled = enabled, AutomationId = "circleReplyNotifications" };
+        SemanticProperties.SetDescription(replies, "Notifications for new circle replies");
+        replies.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            Host.Notifications.State.Logs, Host.Notifications.State.Wishlist, args.Value);
         return Ui.Section("Circle notifications",
         [
             Ui.ListItem("New movie logs", null, Icons.Ticket, logs),
             Ui.ListItem("Wishlist additions", null, Icons.Schedule, wishlist),
+            Ui.ListItem("New replies", null, Icons.Review, replies),
             Ui.Secondary(settings.Status, TextRole.BodyMedium),
             Enabled(Ui.ActionItem("Retry notification setup", null, Icons.Refresh, async (_, _) =>
             {
                 await Host.Notifications.InitializeAsync();
             }), !state.IsDemo && !settings.Busy),
             Ui.ActionItem("Open Android notification settings", null, Icons.CloudDone, (_, _) => AppInfo.Current.ShowSettingsUI())
-        ], "Opt in for this device and circle only. Alerts exclude your own activity and never include movie titles or reviews.");
+        ], "Opt in for this device and circle only. Alerts exclude your own activity and never include movie titles, reviews, or reply text.");
     }
 
     private View DemoSection() => Ui.Section("Demo mode",

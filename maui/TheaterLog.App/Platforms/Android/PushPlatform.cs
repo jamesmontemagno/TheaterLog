@@ -35,7 +35,7 @@ public sealed class PushPlatform : IPushPlatform
             throw new InvalidOperationException("Android notification services are unavailable.");
         manager.CreateNotificationChannel(new NotificationChannel("circle_activity", "Circle activity", NotificationImportance.Default)
         {
-            Description = "Movie logs and wishlist additions from your circle"
+            Description = "Movie logs, wishlist additions, and replies from your circle"
         });
         if (!await HasPermissionAsync())
             throw new InvalidOperationException("Enable TheaterLog's Circle activity channel in Android Settings.");

@@ -2,6 +2,17 @@ import Foundation
 
 public struct PushConfiguration: Decodable, Sendable {
     public let enabled: Bool
+
+    public func introMode(hasSeen: Bool, preferences: PushPreferences?) -> PushIntroMode? {
+        guard enabled, !hasSeen else { return nil }
+        return preferences?.hasEnabledAlerts == true ? .alertsSelected : .chooseAlerts
+    }
+}
+
+public enum PushIntroMode: Hashable, Identifiable, Sendable {
+    case chooseAlerts, alertsSelected
+
+    public var id: Self { self }
 }
 
 public struct PushPreferences: Codable, Equatable, Sendable {
@@ -12,6 +23,8 @@ public struct PushPreferences: Codable, Equatable, Sendable {
     public var logs: Bool
     public var wishlist: Bool
     public var replies: Bool
+
+    public var hasEnabledAlerts: Bool { logs || wishlist || replies }
 
     public init(identityId: String, groupId: String, membershipId: String, credentialFingerprint: String,
                 logs: Bool = false, wishlist: Bool = false, replies: Bool = false) {
@@ -52,7 +65,7 @@ public struct PutPushDevice: Encodable, Equatable, Sendable {
 
     public init(platform: String, token: String, preferences: PushPreferences?) {
         self.platform = platform; self.token = token
-        let enabled = preferences?.logs == true || preferences?.wishlist == true || preferences?.replies == true
+        let enabled = preferences?.hasEnabledAlerts == true
         groupId = enabled ? preferences?.groupId : nil
         membershipId = enabled ? preferences?.membershipId : nil
         logs = preferences?.logs ?? false; wishlist = preferences?.wishlist ?? false

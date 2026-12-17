@@ -11,6 +11,20 @@ struct PushTests {
                         credentialFingerprint: "generation", logs: true, wishlist: false, replies: true)
     }
 
+    @Test func introRequiresAvailablePushAndIsNotRepeatedAfterBeingSeen() throws {
+        let disabled = try Wire.decoder().decode(PushConfiguration.self, from: Data(#"{"enabled":false}"#.utf8))
+        let enabled = try Wire.decoder().decode(PushConfiguration.self, from: Data(#"{"enabled":true}"#.utf8))
+        #expect(disabled.introMode(hasSeen: false, preferences: preferences) == nil)
+        #expect(enabled.introMode(hasSeen: true, preferences: nil) == nil)
+        #expect(enabled.introMode(hasSeen: false, preferences: nil) == .chooseAlerts)
+
+        var saved = preferences
+        saved.logs = false
+        #expect(enabled.introMode(hasSeen: false, preferences: saved) == .alertsSelected)
+        saved.replies = false
+        #expect(enabled.introMode(hasSeen: false, preferences: saved) == .chooseAlerts)
+    }
+
     @Test func consentCannotCrossIdentityMembershipOrRecovery() {
         #expect(preferences.matches(identityId: "me", group: group, credentialFingerprint: "generation"))
         #expect(!preferences.matches(identityId: "other", group: group, credentialFingerprint: "generation"))

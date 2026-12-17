@@ -80,6 +80,11 @@ public sealed class GroupSetupPage : AppPage
         if (!await Run(() => joining ? Session.JoinGroupAsync(text, name) : Session.CreateGroupAsync(text, name), submit,
                 joining ? "Joining…" : "Creating…")) return;
         await Nav.Back();
-        if (Shell.Current?.CurrentPage is AppPage page) page.Toast(joining ? "Welcome to the circle" : "Your circle is ready");
+        if (Shell.Current?.CurrentPage is AppPage page)
+        {
+            page.Toast(joining ? "Welcome to the circle" : "Your circle is ready");
+            // Circle handles its own appearance check; Settings needs the same final setup step.
+            if (page is SettingsPage) await PushIntroPage.TryShowAsync(page, Host);
+        }
     }
 }

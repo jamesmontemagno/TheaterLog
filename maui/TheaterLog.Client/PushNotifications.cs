@@ -30,6 +30,7 @@ public interface IPushSettingsVault
 public interface IPushPlatform
 {
     string Platform { get; }
+    bool IsConfigured { get; }
     Task<bool> HasPermissionAsync();
     Task<string> TokenAsync(bool requestPermission);
     Task StopAsync();
@@ -47,6 +48,21 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
 
     public event Action<PushUiState>? Changed;
     public PushUiState State => Volatile.Read(ref state);
+
+    public async Task<PushUiState?> GetIntroAsync(bool hasSeen, CancellationToken cancellation = default)
+    {
+        if (hasSeen || session.IsDemo || !loaded || session.State.Status != AccountStatus.Active ||
+            !session.State.Sync.IsOnline || session.State.Group is not { } group ||
+            session.Identity is not { } identity || !platform.IsConfigured) return null;
+
+        var configuration = await session.PushConfigurationAsync(cancellation);
+        if (!configuration.Enabled || !loaded || session.State.Status != AccountStatus.Active ||
+            !session.State.Sync.IsOnline || !SameScope(identity, group)) return null;
+
+        var preferences = CurrentPreferences;
+        return State with { Logs = preferences?.Logs ?? false, Wishlist = preferences?.Wishlist ?? false,
+            Replies = preferences?.Replies ?? false };
+    }
 
     public async Task InitializeAsync()
     {
@@ -188,10 +204,14 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
 
     private void Publish(bool busy, string status)
     {
-        var preferences = local.Preferences?.Matches(session.Identity, session.State.Group) == true ? local.Preferences : null;
+        var preferences = CurrentPreferences;
         var next = new PushUiState(preferences?.Logs ?? false, preferences?.Wishlist ?? false,
             preferences?.Replies ?? false, busy, status);
         Volatile.Write(ref state, next);
         Changed?.Invoke(next);
     }
+
+    private PushPreferences? CurrentPreferences =>
+        local.Preferences is { } preferences && preferences.Matches(session.Identity, session.State.Group)
+            ? preferences : null;
 }

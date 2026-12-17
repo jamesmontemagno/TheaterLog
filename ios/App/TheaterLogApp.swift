@@ -183,7 +183,7 @@ struct RootView: View {
             if model.hasIdentity {
                 TabView(selection: $selectedTab) {
                     Tab("Circle", systemImage: "person.3.fill", value: 0) {
-                        FeedView(showSettings: $settings).theaterContentColors(theme: theme)
+                        FeedView(showSettings: $settings, isSelected: selectedTab == 0).theaterContentColors(theme: theme)
                     }
                     Tab("Discover", systemImage: "magnifyingglass", value: 1) {
                         SearchView().theaterContentColors(theme: theme)

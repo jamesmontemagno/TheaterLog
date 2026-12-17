@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -46,6 +47,34 @@ extension Notification.Name {
 }
 
 extension AppModel {
+    private static let pushIntroSeenKey = "circlePushIntroSeen"
+
+    var hasSeenPushIntro: Bool { UserDefaults.standard.bool(forKey: Self.pushIntroSeenKey) }
+
+    func markPushIntroSeen() {
+        UserDefaults.standard.set(true, forKey: Self.pushIntroSeenKey)
+    }
+
+    func pushIntroMode() async -> PushIntroMode? {
+        guard canUsePush, isAuthenticated, isOnline, !hasSeenPushIntro, let group else { return nil }
+        let identity = identityId
+        let fingerprint = pushCredentialFingerprint
+        do {
+            try loadPushSettings()
+            let configuration: PushConfiguration = try await api.get("notifications/configuration")
+            guard !Task.isCancelled, isAuthenticated, isOnline, identity == identityId,
+                  fingerprint == pushCredentialFingerprint, self.group?.id == group.id,
+                  self.group?.membershipId == group.membershipId else { return nil }
+            return configuration.introMode(hasSeen: hasSeenPushIntro, preferences: currentPushPreferences)
+        } catch {
+            if !Task.isCancelled {
+                Logger(subsystem: "com.refractored.theaterlog", category: "notifications")
+                    .warning("Could not check availability for the circle notification intro.")
+            }
+            return nil
+        }
+    }
+
     var currentPushPreferences: PushPreferences? {
         guard pushPreferences?.matches(identityId: identityId, group: group,
             credentialFingerprint: pushCredentialFingerprint) == true else { return nil }
@@ -57,8 +86,7 @@ extension AppModel {
         if isDemo { return "Notifications are unavailable in demo mode." }
         if isPushBusy { return "Updating this device..." }
         guard let token = pushTokens.current else {
-            return currentPushPreferences?.logs == true || currentPushPreferences?.wishlist == true ||
-                currentPushPreferences?.replies == true
+            return currentPushPreferences?.hasEnabledAlerts == true
                 ? "Waiting for a device token. Reopen Settings to retry." : "Off on this device."
         }
         let desired = PutPushDevice(platform: "apple", token: token, preferences: currentPushPreferences)
@@ -79,7 +107,7 @@ extension AppModel {
         pushPreferences = preferences
         pushTokens = tokens
         pushSettingsLoaded = true
-        if pushPreferences?.logs == true || pushPreferences?.wishlist == true || pushPreferences?.replies == true {
+        if pushPreferences?.hasEnabledAlerts == true {
             UIApplication.shared.registerForRemoteNotifications()
         }
     }

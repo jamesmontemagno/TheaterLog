@@ -4,6 +4,52 @@ namespace TheaterLog.Client.Tests;
 
 public sealed class PushTests
 {
+    [Theory]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, true, true, true)]
+    public async Task IntroRequiresUnseenAvailablePush(bool seen, bool configured, bool serverEnabled, bool checksServer)
+    {
+        await using var h = await Setup();
+        h.Server.Intercept = request => request.Path == "notifications/configuration"
+            ? TestData.Json(new PushConfiguration(serverEnabled), ClientJson.Default.PushConfiguration) : null;
+        var platform = new PushPlatform { IsConfigured = configured };
+        var coordinator = new PushCoordinator(h.Session, new PushVault(), platform);
+        await coordinator.InitializeAsync();
+        var platformCalls = platform.Calls;
+
+        var intro = await coordinator.GetIntroAsync(seen);
+
+        Assert.Equal(checksServer && serverEnabled, intro is not null);
+        Assert.Equal(checksServer, h.Server.Log.Any(r => r.Path == "notifications/configuration"));
+        Assert.DoesNotContain(h.Server.Log, r => r.Path == "notifications/device");
+        Assert.Equal(platformCalls, platform.Calls);
+        Assert.Equal(0, platform.PermissionRequests);
+        if (intro is not null) Assert.False(intro.Logs || intro.Wishlist || intro.Replies);
+    }
+
+    [Fact]
+    public async Task IntroReadsExistingConsentWithoutRePromptingOrRegistering()
+    {
+        await using var h = await Setup();
+        var platform = new PushPlatform();
+        var coordinator = new PushCoordinator(h.Session, new PushVault(), platform);
+        await coordinator.InitializeAsync();
+        await coordinator.SetAsync(false, true, replies: true);
+        h.Server.Log.Clear();
+        var platformCalls = platform.Calls;
+
+        var intro = await coordinator.GetIntroAsync(hasSeen: false);
+
+        Assert.NotNull(intro);
+        Assert.False(intro.Logs);
+        Assert.True(intro.Wishlist);
+        Assert.True(intro.Replies);
+        Assert.Equal(platformCalls, platform.Calls);
+        Assert.Equal("notifications/configuration", Assert.Single(h.Server.Log).Path);
+    }
+
     [Fact]
     public async Task PermissionIsOnlyRequestedForExplicitOptInAndWirePreservesBothSwitches()
     {
@@ -216,6 +262,7 @@ public sealed class PushTests
         await coordinator.InitializeAsync();
         await coordinator.SetAsync(true, true);
         await coordinator.RefreshAsync();
+        Assert.Null(await coordinator.GetIntroAsync(hasSeen: false));
         Assert.Equal(0, vault.Reads);
         Assert.Equal(0, platform.Calls);
         Assert.Null(vault.Saved);
@@ -248,6 +295,7 @@ public sealed class PushTests
     private sealed class PushPlatform : IPushPlatform
     {
         public string Platform => "fcmV1";
+        public bool IsConfigured { get; init; } = true;
         public bool Granted = true;
         public string Token = "original-token";
         public int PermissionRequests, Calls;

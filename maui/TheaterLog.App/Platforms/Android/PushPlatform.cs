@@ -11,6 +11,7 @@ namespace TheaterLog.App.Services;
 public sealed class PushPlatform : IPushPlatform
 {
     public string Platform => "fcmV1";
+    public bool IsConfigured => FirebaseOptions.FromResource(Android.App.Application.Context) is not null;
 
     public Task<bool> HasPermissionAsync()
     {

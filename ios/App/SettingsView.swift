@@ -7,6 +7,8 @@ struct SettingsView: View {
     @Environment(\.appTheme) private var theme
     @AppStorage(AppTheme.preferenceKey, store: AppTheme.preferences) private var themeName = AppTheme.automatic.rawValue
     @State private var recover = false
+    @State private var savedRecoveryCode: AppModel.RecoveryCode?
+    @State private var recoveryCodeError: String?
     @State private var deletingIdentity: String?
     var body: some View {
         List {
@@ -60,6 +62,18 @@ struct SettingsView: View {
                         Task { await model.sync() }
                     }.disabled(model.isSyncing || !model.isAuthenticated || model.isDemo)
                     ShareLink("Export local diary", item: model.diaryExport)
+                    if model.hasIdentity && !model.isDemo {
+                        Button("Show recovery code", systemImage: "key") {
+                            do {
+                                if let recovery = try model.savedRecoveryCode() {
+                                    savedRecoveryCode = recovery
+                                } else {
+                                    recoveryCodeError = "No current recovery code is saved on this device. Check the password manager or backup where you saved it."
+                                }
+                            } catch { recoveryCodeError = error.localizedDescription }
+                        }
+                        .accessibilityIdentifier("showRecoveryCode")
+                    }
                     Button("Recover or switch identity") { recover = true }.disabled(model.isDemo)
                     if !model.ownedGroups.isEmpty {
                         Text("Before deleting your identity, transfer ownership or delete: \(model.ownedGroups.map(model.directory.name).joined(separator: ", ")).")
@@ -72,7 +86,7 @@ struct SettingsView: View {
                     if model.isDemo {
                         Text("Demo mode uses fictional activity and an isolated in-memory diary. Your real diary and credentials are not read or changed. Search only covers the sample catalog; account and group administration are disabled.")
                     } else {
-                        Text("Your credential is stored only in this device’s Keychain. The app never stores your recovery code; save it in a password manager when it is shown.")
+                        Text("Your credential and any recovery code saved by this app are stored only in this device’s Keychain. Keep a separate copy of the code in a password manager so you can recover on another device.")
                         Text("Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.")
                         Text("Sync runs while the app is active and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.")
                         Text("Recovery replaces local diary data, including unsynced entries. Personal wishlists stay private and are kept separately for each identity on this device. A revoked credential does not erase your unsynced diary: export it before recovering.")
@@ -86,6 +100,20 @@ struct SettingsView: View {
             .task { await model.refreshPushRegistration() }
             .disabled(model.isBusy)
             .sheet(isPresented: $recover) { RecoverIdentityView() }
+            .sheet(isPresented: Binding(get: { savedRecoveryCode != nil }, set: { if !$0 { savedRecoveryCode = nil } })) {
+                if let savedRecoveryCode {
+                    RecoveryCodeView(recovery: savedRecoveryCode, requiresAcknowledgement: false)
+                        .theaterContentColors(theme: theme)
+                }
+            }
+            .onChange(of: model.identityId) { _, _ in savedRecoveryCode = nil }
+            .onChange(of: model.isAuthenticated) { _, authenticated in
+                if !authenticated { savedRecoveryCode = nil }
+            }
+            .alert("Recovery code unavailable", isPresented: Binding(get: { recoveryCodeError != nil },
+                set: { if !$0 { recoveryCodeError = nil } })) {
+                Button("OK") { recoveryCodeError = nil }
+            } message: { Text(recoveryCodeError ?? "") }
             .confirmationDialog("Delete my identity?", isPresented: Binding(get: { deletingIdentity != nil },
                 set: { if !$0 { deletingIdentity = nil } }), titleVisibility: .visible, presenting: deletingIdentity) { identity in
                 Button("Delete my identity", role: .destructive) {

@@ -279,6 +279,22 @@ import XCTest
         XCTAssertFalse(app.textFields["circleInviteCode"].exists)
     }
 
+    func testSettingsExplainsWhenNoRecoveryCodeWasSaved() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let showCode = app.buttons["showRecoveryCode"]
+        reveal(showCode, in: app)
+        showCode.tap()
+        let alert = app.alerts["Recovery code unavailable"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "password manager")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["revealRecoveryCode"].exists)
+    }
+
     func testSwitchingCirclesKeepsWishlistSectionAndDoesNotMoveShares() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
@@ -404,8 +420,8 @@ import XCTest
         XCTAssertTrue(location.waitForExistence(timeout: 5))
         XCTAssertEqual(location.value as? String, "Cinema")
         locationMode.buttons["At home"].tap()
-        XCTAssertFalse(location.isEnabled)
-        XCTAssertEqual(location.value as? String, "Home")
+        XCTAssertTrue(app.buttons["visitStreamingService"].waitForExistence(timeout: 3))
+        XCTAssertFalse(location.exists)
         locationMode.buttons["At cinema"].tap()
         XCTAssertTrue(location.isEnabled)
         XCTAssertEqual(location.value as? String, "Cinema")
@@ -413,6 +429,55 @@ import XCTest
         app.buttons["reaction-amazing"].tap()
         app.buttons["saveVisit"].tap()
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
+    }
+
+    func testAtHomeStreamingServiceCanBeSavedReopenedAndCleared() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+        let entry = app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"]
+        entry.tap()
+
+        let locationMode = app.segmentedControls["viewingLocationMode"]
+        let streamingService = app.buttons["visitStreamingService"]
+        let save = app.buttons["saveVisit"]
+        reveal(locationMode, in: app)
+        XCTAssertFalse(streamingService.exists)
+        let venue = app.textFields["visitLocation"]
+        venue.tap()
+        let done = app.buttons["dismissKeyboard"]
+        XCTAssertTrue(done.waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons.matching(identifier: "dismissKeyboard").count, 1)
+        done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+        locationMode.buttons["At home"].tap()
+        reveal(streamingService, in: app)
+        streamingService.tap()
+        for choice in ["Not specified", "Netflix", "Hulu", "Disney+", "Apple TV+"] {
+            XCTAssertTrue(app.buttons[choice].exists)
+        }
+        app.buttons["Apple TV+"].tap()
+        locationMode.buttons["At cinema"].tap()
+        XCTAssertEqual(app.textFields["visitLocation"].value as? String, "Test Cinema")
+        locationMode.buttons["At home"].tap()
+        XCTAssertEqual(streamingService.value as? String, "Apple TV+")
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+
+        entry.tap()
+        reveal(streamingService, in: app)
+        XCTAssertTrue(locationMode.buttons["At home"].isSelected)
+        XCTAssertEqual(streamingService.value as? String, "Apple TV+")
+        streamingService.tap()
+        app.buttons["Not specified"].tap()
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+
+        entry.tap()
+        reveal(streamingService, in: app)
+        XCTAssertTrue(locationMode.buttons["At home"].isSelected)
+        XCTAssertEqual(streamingService.value as? String, "Not specified")
     }
 
     func testVisitCharacterLimitsAreVisibleAndRecoverWhenShortened() {

@@ -12,6 +12,7 @@ namespace TheaterLog.App.Pages;
 /// </summary>
 public sealed class EditorPage : AppPage, IQueryAttributable
 {
+    private const string UnspecifiedStreamingService = "Not specified";
     private readonly Artwork poster = Artwork.Poster(null, 64, 10);
     private readonly Label movieTitle = Ui.Text(null, TextRole.TitleMedium).Lines(2);
     private readonly Label subtitle = Ui.Secondary(null, TextRole.BodyMedium);
@@ -25,6 +26,17 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     private readonly Field venueField;
     private readonly HorizontalStackLayout venues = new() { Spacing = 8 };
     private readonly ScrollView venueScroll;
+    private readonly Picker streamingService = new()
+    {
+        Title = "Streaming service",
+        ItemsSource = new[] { UnspecifiedStreamingService }.Concat(DiaryMath.StreamingServices).ToArray(),
+        TextColor = Palette.OnSurface,
+        BackgroundColor = Colors.Transparent,
+        FontSize = 16,
+        MinimumHeightRequest = 52,
+        AutomationId = "VisitStreamingService"
+    };
+    private readonly Field streamingServiceField;
     private readonly Editor review = new()
     {
         Placeholder = "A few words to remember it…",
@@ -72,6 +84,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
         clearRating = Ui.Button("Clear", ButtonKind.Text, clicked: (_, _) => SetRating(0));
         venueField = new Field("Cinema or venue", venue);
+        streamingServiceField = new Field("Streaming service", streamingService);
         reviewField = new Field("Review", review);
         venueScroll = new ScrollView { Orientation = ScrollOrientation.Horizontal, HorizontalScrollBarVisibility = ScrollBarVisibility.Never, Content = venues };
         delete = Ui.Button("Delete visit", ButtonKind.DestructiveText, Icons.Delete, async (_, _) => await Delete());
@@ -88,6 +101,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         place.SelectionChanged += (_, _) => { UpdatePlace(); Changed(); };
         date.DateSelected += (_, _) => Changed();
         venue.TextChanged += (_, _) => Changed();
+        streamingService.SelectedIndexChanged += (_, _) => Changed();
         review.TextChanged += (_, _) =>
         {
             var length = review.Text?.Length ?? 0;
@@ -130,7 +144,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
                         },
                         new Field("Seen on", date),
                         new VerticalStackLayout { Spacing = 8, Children = { Ui.Text("Watched at", TextRole.LabelLarge, Palette.OnSurfaceVariant), place } },
-                        new VerticalStackLayout { Spacing = 10, Children = { venueField, venueScroll } },
+                        new VerticalStackLayout { Spacing = 10, Children = { venueField, venueScroll, streamingServiceField } },
                         reviewField),
                     new VerticalStackLayout
                     {
@@ -243,7 +257,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             var atHome = DiaryMath.IsHome(value?.Location);
             var location = value?.Location?.Trim();
             Apply(value?.Reaction, value?.RatingHalfStars ?? 0, value?.SeenDate ?? DateTimeOffset.Now, atHome,
-                atHome || location == DiaryMath.CinemaLocation ? null : location, value?.Review,
+                atHome || location == DiaryMath.CinemaLocation ? null : location, DiaryMath.StreamingServiceFor(location), value?.Review,
                 State.DefaultAudiences(existing).Select(a => a.GroupId!));
             initial = Snapshot();
             var draft = await Session.EditorDraftAsync(draftKey);
@@ -252,8 +266,8 @@ public sealed class EditorPage : AppPage, IQueryAttributable
                 copyBaseVersions = draft.CopyBaseVersions ?? copyBaseVersions;
                 var picked = draft.Audiences ?? [];
                 reviewAudience = draft.Share && (draft.Audiences is null || picked.Any(a => !shown.Contains(a)));
-                Apply(draft.Reaction, draft.RatingHalfStars ?? 0, draft.SeenDate, draft.AtHome, draft.Venue, draft.Review,
-                    picked.Where(shown.Contains).Select(a => a.GroupId!));
+                Apply(draft.Reaction, draft.RatingHalfStars ?? 0, draft.SeenDate, draft.AtHome, draft.Venue, draft.StreamingService,
+                    draft.Review, picked.Where(shown.Contains).Select(a => a.GroupId!));
                 if (Snapshot() != initial) Toast("Restored your unsaved changes");
             }
         }
@@ -269,8 +283,8 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         }
     }
 
-    private void Apply(string? reactionValue, int ratingValue, DateTimeOffset seen, bool atHome, string? venueValue, string? reviewValue,
-        IEnumerable<string> circleIds)
+    private void Apply(string? reactionValue, int ratingValue, DateTimeOffset seen, bool atHome, string? venueValue,
+        string? streamingServiceValue, string? reviewValue, IEnumerable<string> circleIds)
     {
         reaction = reactionValue;
         RenderReactions();
@@ -278,6 +292,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         date.Date = seen.ToLocalTime().Date;
         place.SelectedIndex = atHome ? 0 : 1;
         venue.Text = venueValue ?? "";
+        streamingService.SelectedItem = streamingServiceValue ?? UnspecifiedStreamingService;
         review.Text = reviewValue ?? "";
         RenderCircles(State);
         circles.Select(circleIds);
@@ -285,7 +300,10 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     }
 
     private string Snapshot() => string.Join('\u001F', reaction, rating, PickedDate().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        place.SelectedIndex, venue.Text?.Trim(), review.Text?.Trim(), string.Join(',', circles.Selected.Order(StringComparer.Ordinal)));
+        place.SelectedIndex, venue.Text?.Trim(), SelectedStreamingService, review.Text?.Trim(),
+        string.Join(',', circles.Selected.Order(StringComparer.Ordinal)));
+
+    private string? SelectedStreamingService => streamingService.SelectedIndex > 0 ? streamingService.SelectedItem as string : null;
 
     private DateTime PickedDate() => date.Date is DateTime picked ? picked : DateTime.Today;
 
@@ -312,7 +330,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             if (Snapshot() == initial) await Session.DeleteEditorDraftAsync(draftKey);
             else await Session.SaveEditorDraftAsync(draftKey, new EditorDraft(existing?.Id, movie.Id, SeenDate(), rating == 0 ? null : rating,
                 reaction, Trimmed(review.Text), place.SelectedIndex == 0, Trimmed(venue.Text), circles.Selected.Count > 0, DateTimeOffset.Now,
-                Audiences: Picked(), CopyBaseVersions: copyBaseVersions));
+                Audiences: Picked(), CopyBaseVersions: copyBaseVersions, StreamingService: SelectedStreamingService));
         }
         catch (Exception)
         {
@@ -335,7 +353,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         }
         draftTimer?.Cancel();
         var input = new ViewingInput(existing?.Id, movie, SeenDate(), rating == 0 ? null : rating, reaction, Trimmed(review.Text),
-            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text), picked.Count > 0, Audiences: picked,
+            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text, SelectedStreamingService), picked.Count > 0, Audiences: picked,
             CopyBaseVersions: copyBaseVersions);
         var saved = await Run(() => Session.SaveViewingAsync(input, draftKey));
         if (!saved) return;
@@ -431,6 +449,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         var atHome = place.SelectedIndex == 0;
         venueField.IsVisible = !atHome;
         venueScroll.IsVisible = !atHome && venues.Count > 0;
+        streamingServiceField.IsVisible = atHome;
     }
 
     private void RenderVenues(SessionState state)

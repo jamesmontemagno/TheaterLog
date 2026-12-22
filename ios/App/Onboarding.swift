@@ -42,9 +42,11 @@ struct WelcomeView: View {
 }
 
 struct RecoveryCodeView: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
+    let recovery: AppModel.RecoveryCode
+    var requiresAcknowledgement = true
     @State private var acknowledged = false
     @State private var revealed = false
     @State private var copied = false
@@ -56,17 +58,17 @@ struct RecoveryCodeView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Image(systemName: "key.horizontal.fill").font(.largeTitle).foregroundStyle(theme.accent)
                     Text("Your one way back.").font(.largeTitle.bold())
-                    Text("Save this code in your password manager now. It is shown only once and is not stored in your diary, backups, or app settings. Recovery rotates your credentials and generates a new recovery code.")
+                    Text("Keep a copy of this code in your password manager so you can recover if you lose this device. Using the code replaces it with a new one.")
                         .foregroundStyle(.secondary)
                     if revealed {
                         HStack(spacing: 12) {
-                            Text(model.recoveryCode?.code ?? "").font(.system(.title3, design: .monospaced))
+                            Text(recovery.code).font(.system(.title3, design: .monospaced))
                                 .textSelection(.enabled).privacySensitive()
                                 .frame(maxWidth: .infinity)
                             Button {
-                                guard let code = model.recoveryCode?.code, !code.isEmpty else { return }
+                                guard !recovery.code.isEmpty else { return }
                                 UIPasteboard.general.setItems(
-                                    [[UIPasteboard.typeAutomatic: code]],
+                                    [[UIPasteboard.typeAutomatic: recovery.code]],
                                     options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
                                 copied = true
                             } label: {
@@ -79,7 +81,7 @@ struct RecoveryCodeView: View {
                         .padding().background(.quaternary, in: .rect(cornerRadius: theme.radius(16)))
                         if PasswordManagerSave.isAvailable {
                             Button {
-                                guard let recovery = model.recoveryCode, !saving else { return }
+                                guard !saving else { return }
                                 saving = true
                                 Task {
                                     let outcome = await PasswordManagerSave.saveRecoveryCode(recovery.code, identityId: recovery.identityId)
@@ -115,17 +117,26 @@ struct RecoveryCodeView: View {
                     }
                     Text("Keep it private. Anyone with this code can take over your identity. Avoid screenshots or shared clipboards.")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Toggle("I saved my code somewhere safe", isOn: $acknowledged)
-                    Button("Continue to TheaterLog") {
-                        model.recoveryCode = nil
-                        dismiss()
-                    }.theaterPrimaryButton(theme: theme).disabled(!acknowledged)
+                    if requiresAcknowledgement {
+                        Toggle("I saved my code somewhere safe", isOn: $acknowledged)
+                        Button("Continue to TheaterLog") { dismiss() }
+                            .theaterPrimaryButton(theme: theme).disabled(!acknowledged)
+                    }
                 }
                 .padding(24)
             }
             .theaterFormBackground(theme: theme)
-            .navigationTitle("Save your recovery code").navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled()
+            .navigationTitle(requiresAcknowledgement ? "Save your recovery code" : "Recovery code")
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(requiresAcknowledgement)
+            .toolbar {
+                if !requiresAcknowledgement {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { revealed = false }
+            }
         }
     }
 }
@@ -169,6 +180,7 @@ struct RecoverIdentityView: View {
             }
             .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
             .theaterFormBackground(theme: theme)
+            .keyboardDismissible()
             .navigationTitle("Recover identity")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { code = ""; dismiss() } } }
         }
@@ -238,6 +250,7 @@ struct GroupSetupView: View {
             }
             .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
             .theaterFormBackground(theme: theme)
+            .keyboardDismissible()
             .navigationTitle(joining ? "Join your people" : "Make a circle")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(joined ? "Done" : "Cancel") { dismiss() } } }
             .task(id: joined) {

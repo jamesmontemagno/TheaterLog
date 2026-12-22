@@ -78,14 +78,14 @@ struct DemoModeTests {
         await model.start()
         let movie = try #require(DemoCatalog.movies.first)
         var viewing = Viewing(movieId: movie.id, ratingHalfStars: 9, reaction: .amazing,
-                              review: "A demo visit", location: "Home",
+                              review: "A demo visit", location: ViewingLocation.StreamingService.netflix.location,
                               groupId: DemoCatalog.group.id, membershipId: DemoCatalog.group.membershipId)
         try model.save(viewing, movie: movie)
         #expect(model.feed.contains { $0.id == viewing.id && $0.review == viewing.review })
         let stats = try #require(try await model.stats(for: movie))
         #expect(stats.seen.contains { $0.identityId == DemoCatalog.identityId })
         #expect(model.pending.isEmpty)
-        #expect(!model.recentLocations.contains { $0.lowercased() == "home" })
+        #expect(!model.recentLocations.contains { ViewingLocation.isHome($0) })
 
         viewing.review = "Edited demo visit"
         try model.save(viewing, movie: movie)

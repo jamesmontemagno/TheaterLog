@@ -3,8 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TheaterLog — A private movie diary</title>
-  <meta name="description" content="TheaterLog is a personal movie diary with an optional private circle for friends. Log every viewing, keep your own diary, and share the visits you choose. No email or password.">
+  <title>TheaterLog — A movie diary for you and your friends</title>
+  <meta name="description" content="Keep a movie diary, compare ratings in a private circle of friends, and find films they loved. Join the TheaterLog beta on iPhone, iPad, or Android.">
+  <link rel="canonical" href="https://theaterlog.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://theaterlog.app/">
+  <meta property="og:title" content="TheaterLog — A movie diary for you and your friends">
+  <meta property="og:description" content="Keep a movie diary, compare ratings in a private circle of friends, and find films they loved.">
+  <meta property="og:image" content="https://theaterlog.app/images/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="TheaterLog: The good stuff, together. Three gold movie tickets in a spotlight.">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#fffbf4" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#090a0f" media="(prefers-color-scheme: dark)">
@@ -18,7 +28,7 @@
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="./">
-        <img src="favicon.png" alt="" width="36" height="36">
+        <img src="apple-touch-icon.png" alt="" width="40" height="40">
         TheaterLog
       </a>
       <nav class="site-nav" aria-label="Main">
@@ -33,67 +43,94 @@
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap">
-        <img class="hero-icon" src="icon.png" alt="TheaterLog app icon" width="256" height="256">
         <div>
-          <p class="eyebrow">A private movie diary</p>
-          <h1 id="hero-title">TheaterLog</h1>
-          <p class="tagline">Every movie night leaves a memory.</p>
-          <p class="lede">Turn movie nights into shared memories. Log every viewing in your personal diary, then share the reactions, ratings, and reviews you choose with your circle. Start without an email or password.</p>
+          <h1 id="hero-title">What did your <em>friends</em> think?</h1>
+          <p class="lede">Keep a diary of every movie night. Invite your friends to a private circle to compare ratings, swap reviews, and pick the next film together.</p>
           <div class="availability" id="beta">
             <p class="availability-label" id="availability-label">Join the open beta</p>
             <ul class="badges" aria-labelledby="availability-label">
-              <li><a class="badge" href="https://testflight.apple.com/join/EYSzaAXj"><small>TestFlight</small><strong>iPhone &amp; iPad</strong></a></li>
-              <li><a class="badge" href="https://play.google.com/store/apps/details?id=com.refractored.theaterlog"><small>Google Play</small><strong>Android</strong></a></li>
+              <li><a class="badge" href="https://testflight.apple.com/join/EYSzaAXj"><strong>iPhone &amp; iPad</strong><small>via TestFlight</small></a></li>
+              <li><a class="badge" href="https://play.google.com/store/apps/details?id=com.refractored.theaterlog"><strong>Android</strong><small>via Google Play</small></a></li>
             </ul>
+            <p class="meta">No email, password, or public profile.</p>
           </div>
         </div>
+        <figure class="spotlight">
+          <img class="phone" src="images/tideglass.webp" width="804" height="1515" fetchpriority="high"
+               alt="The fictional film Tideglass on iPhone. You've seen it twice. Three people in the sample Movie Night Crew circle have seen it, with an average rating of 4.8 out of 5.">
+          <figcaption class="ticket">
+            <div>
+              <p>“Glad the crew suggested this one.”</p>
+              <b>Sam on <cite>Tideglass</cite></b>
+              <span class="rating">
+                <svg aria-hidden="true" viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="m10 1 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4L.8 7.7l6.4-.9Z"/></svg>
+                4.5/5
+              </span>
+            </div>
+            <span class="stub">Sample review</span>
+          </figcaption>
+        </figure>
       </div>
     </section>
 
-    <section class="features" aria-labelledby="features-title">
-      <div class="wrap">
-        <h2 id="features-title" class="eyebrow">What you can do</h2>
-        <ul class="feature-grid">
-          <li class="card">
-            <h3>Log every viewing</h3>
-            <p>Record cinema or at-home visits, including repeat viewings. Add the date, venue, a reaction, an optional half-star rating, and a review.</p>
-          </li>
-          <li class="card">
-            <h3>Keep your own diary</h3>
-            <p>Browse visits by year and export your diary. Entries save on your device first, so you can keep logging offline. They can sync when connectivity returns.</p>
-          </li>
-          <li class="card">
-            <h3>Share with your circle</h3>
-            <p>Create a private group or join with an invite code. New visits default to sharing with your active circle; turn sharing off before saving to keep a visit private. See your circle's shared movies and reviews.</p>
-          </li>
-          <li class="card">
-            <h3>Search movies</h3>
-            <p>Find movie titles and explore their details and artwork.</p>
-          </li>
-          <li class="card">
-            <h3>Recover with a code</h3>
-            <p>There is no email or password reset. Save your recovery code somewhere secure, like a password manager; it is required to restore your server-synced diary if you lose access.</p>
-          </li>
-        </ul>
-      </div>
-    </section>
+    <div class="wrap">
+      <section class="story" aria-labelledby="features-title">
+        <div>
+          <h2 id="features-title">Keep talking after the credits.</h2>
+          <p>Start an invite-only circle for your family and another for your film club. See who’s watched, react with an emoji, or reply to a friend’s review.</p>
+          <h3>What should we watch next?</h3>
+          <p>Circle Matches shows you films your friends rated four stars or higher, skipping anything you’ve already logged. Search by title or browse upcoming US releases. Save a film to your private wishlist or share a pick with your circle.</p>
+        </div>
+        <figure class="reviews">
+          <img src="images/priya.webp" width="832" height="347" loading="lazy"
+               alt="Priya gave The Ninth Landing 5 stars: We had plenty to discuss afterward.">
+          <img src="images/sam.webp" width="832" height="347" loading="lazy"
+               alt="Sam gave Bramblewick 5 stars: A lovely repertory screening.">
+          <figcaption>Sample circle on iPad</figcaption>
+        </figure>
+      </section>
 
-    <section class="promise" aria-labelledby="promise-title">
-      <div class="wrap">
-        <h2 id="promise-title">Your diary, your circle</h2>
-        <ul>
-          <li>No email, password, or public profile. Your circle knows you by the display name you choose.</li>
-          <li>No followers, ads, or tracking. No GPS — a venue is just home or the cinema name you type.</li>
-          <li>With an active circle, new visits default to sharing. Turn sharing off before saving to keep a visit private; without an active circle, visits are private.</li>
-        </ul>
-        <p><a href="privacy/">Read the privacy policy</a></p>
-      </div>
-    </section>
+      <section class="story" aria-labelledby="diary-title">
+        <div>
+          <h2 id="diary-title">Same film. <br>Different night.</h2>
+          <p>Opening night at the cinema and a rewatch on the couch each get their own entry. Note the date and place, rate it down to the half star, and write a few words about what felt different this time.</p>
+          <h3>A diary worth looking back on</h3>
+          <p>Browse by year, sort by rating, or bring your private Favorites to the top. Your diary works just as well without a circle, and you can export a copy anytime.</p>
+        </div>
+        <figure class="diary">
+          <img src="images/diary.webp" width="900" height="885" loading="lazy"
+               alt="Three diary entries show the date, cinema, reaction, and rating: 5 stars for Tideglass, 4.5 for Bramblewick, and 4 for Last Stop, Saturn.">
+          <figcaption>Sample diary on Android</figcaption>
+        </figure>
+      </section>
+
+      <section class="story promise" aria-labelledby="promise-title">
+        <div>
+          <h2 id="promise-title">Start with the last film you saw.</h2>
+          <a class="action" href="#beta">Join the open beta</a>
+        </div>
+        <div class="faq">
+          <details open>
+            <summary>Who sees a new viewing?</summary>
+            <p>Without an active circle, only you. With one, new viewings are shared with that circle by default. Turn sharing off before saving to keep a viewing private.</p>
+            <p>No followers, ads, or tracking. You enter the cinema name yourself, without GPS. <a href="privacy/">Read the privacy policy</a>.</p>
+          </details>
+          <details>
+            <summary>Can I log movies offline?</summary>
+            <p>Yes, for movies you’ve already loaded. Entries save on your device and sync when you’re back online. Searching for new movies needs a connection.</p>
+          </details>
+          <details>
+            <summary>What if I change phones?</summary>
+            <p>Save your recovery code in a password manager. It’s the only way to restore your synced diary. Unsynced entries and device-only data won’t transfer. <a href="support/#faq">More about recovery</a>.</p>
+          </details>
+        </div>
+      </section>
+    </div>
   </main>
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>Movie information and artwork are provided by The Movie Database (TMDB). TheaterLog is not endorsed or certified by TMDB.</p>
+      <p>The films and reviews shown here are fictional. In the app, movie information and artwork are provided by The Movie Database (TMDB). TheaterLog is not endorsed or certified by TMDB.</p>
       <nav aria-label="Footer">
         <ul>
           <li><a href="privacy/">Privacy Policy</a></li>

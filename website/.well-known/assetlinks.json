@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.refractored.theaterlog",
+      "sha256_cert_fingerprints": [
+        "E9:98:10:DF:46:AC:80:D6:5E:7C:AB:9F:1C:8C:FE:BC:6A:EA:77:31:06:D0:54:86:F0:B4:AA:39:9A:79:21:87",
+        "22:F5:93:C7:2A:75:95:AE:5B:E3:5A:AB:9B:2B:2A:62:0E:95:48:E2:3E:57:C1:49:71:7A:6D:E7:20:86:82:2E"
+      ]
+    }
+  }
+]

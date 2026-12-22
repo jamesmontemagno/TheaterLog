@@ -35,7 +35,13 @@
   <ItemGroup Condition="'$(TheaterLogCompileCheck)' != 'true'">
     <Compile Remove="CompileCheck\**" />
     <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.1" GeneratePathProperty="true" />
-    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.8.9" />
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
+    <PackageReference Include="Xamarin.AndroidX.Credentials" Version="1.6.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.3" />
+    <!-- Credential Manager moves AndroidX Lifecycle to 2.11; align the packages Firebase/MAUI still pin to 2.9. -->
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Common.Java8" Version="2.11.0.1" />
     <GoogleServicesJson Include="$(TheaterLogGoogleServicesJson)" Condition="'$(TheaterLogDemoMode)' != 'true' and Exists('$(TheaterLogGoogleServicesJson)')" />
     <MauiAsset Include="$(PkgXamarin_Firebase_Messaging)/THIRD-PARTY-NOTICES.txt" LogicalName="Firebase-Messaging-NOTICES.txt" />
     <MauiAsset Include="$(PkgXamarin_Firebase_Messaging)/LICENSE.md" LogicalName="Firebase-Messaging-LICENSE.md" />

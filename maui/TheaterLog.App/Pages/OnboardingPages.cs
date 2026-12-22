@@ -182,6 +182,8 @@ public sealed class RecoverPage : AppPage
 /// </summary>
 public sealed class RecoveryCodePage : AppPage
 {
+    // Same account name as iOS so a rotated code replaces the existing password-manager entry.
+    private const string PasswordManagerAccount = "TheaterLog recovery code";
     private readonly AppNavigator navigator;
     private readonly bool acknowledge;
     private readonly string code;
@@ -215,7 +217,19 @@ public sealed class RecoveryCodePage : AppPage
         var codeRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 12 };
         codeRow.Add(codeText, 0);
         codeRow.Add(copy, 1);
-        codeCard = Ui.Card(codeRow, new Thickness(16, 20), Palette.SurfaceHigh, 16);
+        var codeContent = new VerticalStackLayout { Spacing = 16, Children = { codeRow } };
+        if (!host.IsDemo)
+        {
+            Button? save = null;
+            save = Ui.Button("Save to password manager", ButtonKind.Tonal, Icons.Key, async (_, _) => await Run(async () =>
+            {
+                if (await DeviceServices.SavePasswordAsync(PasswordManagerAccount, code))
+                    Toast("Recovery code saved to your password manager.");
+            }, save));
+            save.AutomationId = "SaveRecoveryCodeToPasswordManager";
+            codeContent.Add(save);
+        }
+        codeCard = Ui.Card(codeContent, new Thickness(16, 20), Palette.SurfaceHigh, 16);
         codeCard.IsVisible = false;
 
         var stack = new VerticalStackLayout

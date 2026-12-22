@@ -39,8 +39,8 @@ Movie information and artwork are provided by The Movie Database (TMDB). Theater
 
 ## Release Checklist
 
-- Add the live privacy policy and support URLs; neither is defined in the repository yet. Add a marketing URL only if one is available.
-- Supply the legal copyright holder. Do not infer a person or company name from the repository.
+- Privacy policy URL: `https://theaterlog.app/privacy/`. Support URL: `https://theaterlog.app/support/`. Marketing URL: `https://theaterlog.app/`. The site is published from `website/` (see the README's Website section); review the `REVIEW` notes in `website/privacy/index.html` before submission.
+- Copyright: `2026 Refractored LLC`.
 - Complete App Store Connect's age-rating and privacy questionnaires based on the release build and current data practices.
 - Write version-specific "What's New" notes when preparing each release.
 - Review the TMDB API attribution and promotional-use rights for the screenshots before submission. See `store-assets/README.md`.

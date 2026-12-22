@@ -225,10 +225,14 @@ import XCTest
         let reveal = app.buttons["revealRecoveryCode"]
         XCTAssertTrue(reveal.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["copyRecoveryCode"].exists)
+        XCTAssertFalse(app.buttons["saveRecoveryCodeToPasswords"].exists)
         reveal.tap()
         let copy = app.buttons["copyRecoveryCode"]
         XCTAssertTrue(copy.waitForExistence(timeout: 3))
         XCTAssertEqual(copy.label, "Copy recovery code")
+        if #available(iOS 26.2, *) {
+            XCTAssertTrue(app.buttons["saveRecoveryCodeToPasswords"].exists)
+        }
         copy.tap()
         XCTAssertTrue(app.staticTexts["recoveryCodeCopied"].waitForExistence(timeout: 3))
     }

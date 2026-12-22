@@ -48,6 +48,8 @@ struct RecoveryCodeView: View {
     @State private var acknowledged = false
     @State private var revealed = false
     @State private var copied = false
+    @State private var saving = false
+    @State private var saveOutcome: PasswordManagerSave.Outcome?
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -75,6 +77,31 @@ struct RecoveryCodeView: View {
                             .accessibilityIdentifier("copyRecoveryCode")
                         }
                         .padding().background(.quaternary, in: .rect(cornerRadius: theme.radius(16)))
+                        if PasswordManagerSave.isAvailable {
+                            Button {
+                                guard let code = model.recoveryCode, !saving else { return }
+                                saving = true
+                                Task {
+                                    let outcome = await PasswordManagerSave.saveRecoveryCode(code)
+                                    if outcome != .cancelled { saveOutcome = outcome }
+                                    saving = false
+                                }
+                            } label: {
+                                Label("Save to Passwords", systemImage: "key.viewfinder")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(saving)
+                            .accessibilityHint("Opens your password manager to save the recovery code")
+                            .accessibilityIdentifier("saveRecoveryCodeToPasswords")
+                            if let saveOutcome {
+                                Text(saveOutcome == .failed
+                                     ? "Your password manager couldn’t save the code. Copy it and save it manually."
+                                     : "If you saved it, find it in your password manager as “\(PasswordManagerSave.accountName)”.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("recoveryCodeSaveResult")
+                            }
+                        }
                         if copied {
                             Text("Recovery code copied. The clipboard copy expires in 2 minutes.")
                                 .font(.footnote).foregroundStyle(.secondary)

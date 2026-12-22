@@ -25,8 +25,9 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
     private async Task RouteNotificationAsync(MainShell shell)
     {
         if (routing || pendingMembership is not { } membershipId || window?.Page != shell) return;
-        pendingMembership = null;
+        // Keep the tap while a form is open; leaving the form (navigation or modal pop) retries.
         if (!shell.CanOpenAlert) return;
+        pendingMembership = null;
         routing = true;
         try
         {
@@ -50,7 +51,9 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
 
     public void Attach(Window target)
     {
+        if (window is not null) window.ModalPopped -= OnModalPopped;
         window = target;
+        window.ModalPopped += OnModalPopped;
         host.Changed -= OnChanged;
         host.Changed += OnChanged;
     }
@@ -209,7 +212,18 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
     }
 
     private async void OnNavigated(object? sender, ShellNavigatedEventArgs e) =>
-        await MainThread.InvokeOnMainThreadAsync(RefreshSystemThemeAsync);
+        await MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            await RefreshSystemThemeAsync();
+            RetryNotification();
+        });
+
+    private void OnModalPopped(object? sender, ModalPoppedEventArgs e) => MainThread.BeginInvokeOnMainThread(RetryNotification);
+
+    private void RetryNotification()
+    {
+        if (window?.Page is MainShell { IsLoaded: true } shell) _ = RouteNotificationAsync(shell);
+    }
 
     private async void OnPopped(object? sender, NavigationEventArgs e) =>
         await MainThread.InvokeOnMainThreadAsync(RefreshSystemThemeAsync);

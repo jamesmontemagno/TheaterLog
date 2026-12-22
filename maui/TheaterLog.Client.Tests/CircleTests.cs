@@ -270,6 +270,21 @@ public sealed class CircleTests
         Assert.Single(h.State.SharedWishlist.Pending);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.ServiceUnavailable, AccountStatus.Active)]
+    [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized, AccountStatus.Revoked)]
+    public async Task RejectedJoinKeepsOriginalErrorWhenRecoveryRefreshFails(
+        HttpStatusCode rejected, HttpStatusCode refresh, AccountStatus status)
+    {
+        await using var h = await Open();
+        h.Server.Intercept = r => r.Path == "me" ? TestData.Error(refresh, "refresh_failed")
+            : r.Path == "groups/join" ? TestData.Error(rejected, "invalid_invite") : null;
+        var error = await Assert.ThrowsAsync<ApiException>(() => h.Session.JoinGroupAsync("bad", "Me"));
+        Assert.Equal(rejected, error.Status);
+        Assert.Equal("invalid_invite", error.Code);
+        Assert.Equal(status, h.State.Status);
+    }
+
     [Fact]
     public async Task CreatingAndJoiningActivateOnlyReturnedCircleAndKeepPreviousWork()
     {

@@ -122,6 +122,114 @@ struct CirclePersistenceTests {
         model.pushCredentialFingerprint = "recovered"
         #expect(model.registration(token: "token").subscriptions == [])
     }
+
+    @Test func pulledVisitForMembershipAddedAfterDirectoryReadKeepsItsAudience() async throws {
+        let transport = DirectoryTransport(groups: [a], afterSync: [a, b],
+            visit: Viewing(movieId: movie.id, groupId: b.id, membershipId: b.membershipId, version: "server"))
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = DemoCatalog.identityId
+        try store.setDirectory(CircleDirectory(legacy: a))
+        try store.context.save()
+        let model = AppModel(store: store, apiClient: APIClient(baseURL: URL(string: "https://example.com/api/v1")!,
+                                                                transport: transport))
+        model.isAuthenticated = true
+        try model.reload()
+
+        await model.sync()
+
+        let visit = try #require(model.liveEntries.first)
+        #expect(visit.groupId == b.id && visit.membershipId == b.membershipId)
+        #expect(model.directory.audience(of: visit) == b)
+        #expect(model.group == a)
+        #expect(await transport.requests.filter { $0.hasSuffix("/me") }.count == 2)
+    }
+
+    @Test func retiredAudienceStaysStoredButIsPrivateAndCanOnlyJoinTheActiveCircle() async throws {
+        let model = try model(DirectoryTransport(groups: [a]))
+        let shared = Viewing(movieId: movie.id, groupId: b.id, membershipId: b.membershipId, version: "server")
+        model.store.context.insert(try LocalEntry(viewing: shared))
+        try model.store.context.save()
+        try model.reload()
+        try await model.refreshDirectory()
+
+        let stored = try #require(model.liveEntries.first)
+        #expect(stored.groupId == b.id && stored.membershipId == b.membershipId)
+        #expect(model.directory.audience(of: stored) == nil)
+        #expect(throws: APIError.self) { try model.save(stored, movie: movie) }
+        var reshared = stored
+        reshared.groupId = a.id; reshared.membershipId = a.membershipId
+        try model.save(reshared, movie: movie)
+        #expect(model.pending.first?.write.groupId == a.id)
+    }
+
+    @Test func notificationTargetSurvivesRosterRefreshButNotExplicitSelection() async throws {
+        var grown = a
+        grown.members.append(try Wire.decoder().decode(Member.self, from: Data(#"{"identityId":"riley","displayName":"Riley"}"#.utf8)))
+        let transport = DirectoryTransport(groups: [grown, b])
+        let model = try model(transport)
+        let epoch = model.circleEpoch
+        #expect(await model.verifiedPushTarget(b.membershipId) == b)
+        #expect(model.circleEpoch != epoch)
+        #expect(model.group == grown)
+
+        await transport.holdDirectoryReads()
+        let tap = Task { await model.verifiedPushTarget(b.membershipId) }
+        await transport.waitForHeldRequest()
+        #expect(model.selectCircle(b))
+        await transport.releaseRequest()
+        #expect(await tap.value == nil)
+    }
+}
+
+/// Serves `/me` and one sync page. `afterSync` replaces the directory once the sync page was read,
+/// as if another device joined a circle in between.
+private actor DirectoryTransport: HTTPTransport {
+    private(set) var requests: [String] = []
+    private var groups: [Group]
+    private let afterSync: [Group]?
+    private let visit: Viewing?
+    private var holding = false
+    private var gate: CheckedContinuation<Void, Never>?
+    private var observer: CheckedContinuation<Void, Never>?
+
+    init(groups: [Group], afterSync: [Group]? = nil, visit: Viewing? = nil) {
+        self.groups = groups; self.afterSync = afterSync; self.visit = visit
+    }
+    func holdDirectoryReads() { holding = true }
+    func waitForHeldRequest() async {
+        if gate != nil { return }
+        await withCheckedContinuation { observer = $0 }
+    }
+    func releaseRequest() { holding = false; gate?.resume(); gate = nil }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        requests.append(url.path)
+        var status = 200
+        let data: Data
+        if url.lastPathComponent == "me" {
+            if holding {
+                await withCheckedContinuation { continuation in
+                    gate = continuation
+                    observer?.resume(); observer = nil
+                }
+            }
+            let list = String(decoding: try Wire.encoder().encode(groups), as: UTF8.self)
+            data = Data("{\"identityId\":\"\(DemoCatalog.identityId)\",\"group\":null,\"groups\":\(list)}".utf8)
+        } else if url.lastPathComponent == "sync" {
+            let first = !(url.query ?? "").contains("cursor=")
+            let items = first ? visit.map { [$0] } ?? [] : []
+            let list = String(decoding: try Wire.encoder().encode(items), as: UTF8.self)
+            data = Data("{\"items\":\(list),\"nextCursor\":\"sync-1\",\"hasMore\":false}".utf8)
+            if first, let afterSync { groups = afterSync }
+        } else if url.lastPathComponent == "feed" || url.lastPathComponent == "wishlist" {
+            data = Data(#"{"items":[],"nextCursor":null}"#.utf8)
+        } else {
+            status = 404
+            data = Data(#"{"code":"not_found","message":"Not in this fixture."}"#.utf8)
+        }
+        return (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
 }
 
 private actor MultiCircleTransport: HTTPTransport {
@@ -548,7 +656,9 @@ struct PersistenceTests {
         await model.withdrawShares()
         #expect(model.group?.membershipId == "new-membership")
         #expect(model.pending.first?.status == .blocked)
-        #expect(model.liveEntries.first?.groupId == nil)
+        let withdrawn = try #require(model.liveEntries.first)
+        #expect(withdrawn.membershipId == original.membershipId)
+        #expect(model.directory.audience(of: withdrawn) == nil)
         #expect(await transport.paths() == ["/api/v1/groups/circle/shares", "/api/v1/me"])
     }
 

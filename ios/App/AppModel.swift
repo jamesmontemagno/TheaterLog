@@ -25,6 +25,8 @@ import CryptoKit
     var group: Group? { directory.active }
     var ownedGroups: [Group] { groups.filter { $0.ownerId == identityId } }
     private(set) var circleEpoch = UUID()
+    /// Changes only when the user (or a create/join) explicitly picks the active circle, never for roster refreshes.
+    @ObservationIgnored private(set) var selectionRevision = 0
     private(set) var isFeedLoading = false
     private(set) var feedError: String?
     private(set) var wishlistPendingCount = 0
@@ -279,6 +281,7 @@ import CryptoKit
             updated.select(target.key)
             try store.setDirectory(updated)
             try store.context.save()
+            selectionRevision += 1
             try reload()
             if !isolated { Task { await sync() } }
             return true
@@ -317,6 +320,7 @@ import CryptoKit
         var updated = directory
         updated.upsert(group, activate: activate)
         try applyDirectory(updated)
+        if activate { selectionRevision += 1 }
     }
 
     private func applyDirectory(_ updated: CircleDirectory) throws {
@@ -348,13 +352,6 @@ import CryptoKit
                 mutation.status = .blocked
                 mutation.error = "This share belongs to a previous membership. Keep it private using Resolve; it will not be shared with a new circle."
                 try row.set(mutation)
-            }
-        }
-        for row in try store.entries() {
-            var viewing = try row.value()
-            if viewing.groupId != nil && updated.audience(of: viewing) == nil {
-                viewing.groupId = nil; viewing.membershipId = nil
-                try row.set(viewing)
             }
         }
         try store.setDirectory(updated)
@@ -474,7 +471,8 @@ import CryptoKit
         guard !isBusy else { throw APIError(status: 0, code: "busy", message: "Please wait for the account change to finish.") }
         if viewing.groupId != nil {
             let original = try store.entry(viewing.id)?.value()
-            let destination = original?.groupId == nil ? group : original.flatMap(directory.audience)
+            // A shared visit stays in its live circle; private or retired-membership visits may join the active one.
+            let destination = original.flatMap(directory.audience) ?? group
             guard let destination, viewing.groupId == destination.id, viewing.membershipId == destination.membershipId else {
                 throw APIError(status: 409, code: "audience_changed", message: "The sharing audience changed. Review this visit before saving.")
             }
@@ -523,12 +521,17 @@ import CryptoKit
             guard epoch == generation else { return }
             await syncWishlist()
             guard epoch == generation else { return }
-            try await pull(epoch: epoch)
+            var unknownAudience = try await pull(epoch: epoch)
             guard epoch == generation else { return }
             try await drain(epoch: epoch)
             guard epoch == generation else { return }
-            try await pull(epoch: epoch)
+            if try await pull(epoch: epoch) { unknownAudience = true }
             guard epoch == generation else { return }
+            // A membership added on another device after /me can already have shared visits.
+            if unknownAudience {
+                try await refreshDirectory()
+                guard epoch == generation else { return }
+            }
             startMetadataHydration(epoch: epoch)
             try await refreshFeed()
             guard epoch == generation else { return }
@@ -545,17 +548,18 @@ import CryptoKit
         }
     }
 
-    private func pull(epoch: UUID) async throws {
+    @discardableResult
+    private func pull(epoch: UUID) async throws -> Bool {
         var more = true
+        var unknownAudience = false
         while more {
             var query = [URLQueryItem(name: "limit", value: "100")]
             if let cursor = store.state.cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
             let page: SyncPage = try await api.get("sync", query: query)
-            guard epoch == generation else { return }
-            for var remote in page.items {
-                if directory.audience(of: remote) == nil {
-                    remote.groupId = nil; remote.membershipId = nil
-                }
+            guard epoch == generation else { return false }
+            for remote in page.items {
+                // Keep the server's audience; presentation checks it against the live directory.
+                if remote.groupId != nil && directory.audience(of: remote) == nil { unknownAudience = true }
                 let row = try store.entry(remote.id)
                 let writes = try store.pending().filter { $0.entryId == remote.id }
                 if let row {
@@ -586,6 +590,7 @@ import CryptoKit
         }
         lastPullGeneration = epoch
         try reload()
+        return unknownAudience
     }
 
     private func drain(epoch: UUID) async throws {
@@ -696,8 +701,7 @@ import CryptoKit
                     try row.set(draft)
                 }
                 store.context.insert(try PendingWrite(mutation: Mutation(viewing: draft, isDelete: draft.deleted)))
-            } else if var remote {
-                if directory.audience(of: remote) == nil { remote.groupId = nil; remote.membershipId = nil }
+            } else if let remote {
                 try row.set(remote)
             } else {
                 store.context.delete(row)

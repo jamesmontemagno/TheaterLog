@@ -58,11 +58,12 @@ struct PushTokenState: Codable {
 extension AppModel {
     func verifiedPushTarget(_ membership: String) async -> Group? {
         guard !membership.isEmpty, isAuthenticated, !isBusy, isOnline, !isDemo, let identityId else { return nil }
-        let epoch = circleEpoch
+        // Roster changes found by this refresh keep the tap; only an explicit selection change cancels it.
+        let selection = selectionRevision
         do {
             try await refreshDirectory()
             guard !Task.isCancelled, self.identityId == identityId, isAuthenticated, isOnline,
-                  !isBusy, epoch == circleEpoch else { return nil }
+                  !isBusy, selection == selectionRevision else { return nil }
             return groups.first { $0.membershipId == membership }
         } catch {
             if let failure = error as? APIError, failure.status == 401 { await handle(failure) }

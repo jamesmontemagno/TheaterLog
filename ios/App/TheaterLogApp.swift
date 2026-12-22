@@ -256,15 +256,21 @@ struct RootView: View {
         }
         .task(id: readyToOpen) {
             guard let membership = readyToOpen else { return }
-            let target = await model.verifiedPushTarget(membership)
-            guard !Task.isCancelled, readyToOpen == membership else { return }
-            model.pendingPushMembership = nil
             // Never dismiss an existing draft, recovery sheet or confirmation to open a notification.
-            let presented = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
-                .contains { $0.rootViewController?.presentedViewController != nil }
-            guard !presented, let target else { return }
-            if target.key == model.group?.key { openCircle() }
-            else { proposedCircle = target }
+            // Keep the tap pending and continue once that presentation closes.
+            while true {
+                while isPresentingModal {
+                    do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                }
+                let target = await model.verifiedPushTarget(membership)
+                guard !Task.isCancelled, readyToOpen == membership else { return }
+                if isPresentingModal { continue }
+                model.pendingPushMembership = nil
+                guard let target else { return }
+                if target.key == model.group?.key { openCircle() }
+                else { proposedCircle = target }
+                return
+            }
         }
         .alert("Switch to \(proposedCircle.map(model.directory.name) ?? "")?",
                isPresented: Binding(get: { proposedCircle != nil }, set: { if !$0 { proposedCircle = nil } }),
@@ -288,6 +294,11 @@ struct RootView: View {
                     .accessibilityLabel("TheaterLog privacy screen")
             }
         }
+    }
+
+    private var isPresentingModal: Bool {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .contains { $0.rootViewController?.presentedViewController != nil }
     }
 
     private func openCircle() {

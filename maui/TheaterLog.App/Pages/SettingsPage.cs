@@ -162,7 +162,7 @@ public sealed partial class CircleDetailsPage(SessionHost host) : SettingsSurfac
     protected override void Render(SessionState state)
     {
         var group = state.Groups.FirstOrDefault(g => g.Id == target?.Id && g.MembershipId == target.MembershipId);
-        var key = string.Join('|', state.Status, state.IdentityId, group?.OwnerId, group?.JoinCode, DiaryMath.SharingSignature(group),
+        var key = string.Join('|', state.Status, state.IdentityId, state.CircleRevision, group?.OwnerId, group?.JoinCode, DiaryMath.SharingSignature(group),
             group is null ? null : state.CircleLabel(group), state.Group?.MembershipId, group is null ? null : Host.Notifications.For(group));
         if (shown == key) return;
         shown = key;

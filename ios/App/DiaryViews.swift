@@ -220,13 +220,12 @@ struct LogVisitView: View {
     @State private var audience: TheaterLogCore.Group?
     @State private var reviewedEpoch: UUID?
     @State private var draftIdentity: String?
-    private var intendedAudience: TheaterLogCore.Group? {
-        if let editing, editing.groupId != nil { return model.directory.audience(of: editing) }
-        return model.group
-    }
+    /// The circle this visit is shared with now; a visit from a retired membership is private.
+    private var liveAudience: TheaterLogCore.Group? { editing.flatMap(model.directory.audience) }
+    private var intendedAudience: TheaterLogCore.Group? { liveAudience ?? model.group }
     private var needsReview: Bool {
         audience?.key != intendedAudience?.key || audience?.name != intendedAudience?.name ||
-            (editing?.groupId == nil && reviewedEpoch != model.circleEpoch)
+            (liveAudience == nil && reviewedEpoch != model.circleEpoch)
     }
     @State private var savingError: String?
 
@@ -330,7 +329,7 @@ struct LogVisitView: View {
                         }
                     } else if let audience {
                         let name = model.directory.name(for: audience)
-                        Toggle(editing?.groupId != nil && sharing ? "Shared with \(name)" : "Share with \(name)", isOn: $sharing)
+                        Toggle(liveAudience != nil && sharing ? "Shared with \(name)" : "Share with \(name)", isOn: $sharing)
                             .accessibilityIdentifier("visitSharing")
                     } else {
                         Label("Private · only in your diary", systemImage: "lock.fill")
@@ -357,7 +356,7 @@ struct LogVisitView: View {
                     draftIdentity = model.identityId
                     audience = intendedAudience
                     reviewedEpoch = model.circleEpoch
-                    if audience == nil { sharing = false }
+                    if audience == nil || (editing != nil && liveAudience == nil) { sharing = false }
                 }
             }
             .onDisappear { model.editingVisit = false }

@@ -141,6 +141,8 @@ A reply is returned only while its author's membership incarnation is live and i
 
 The selected circle belongs to the device and identity, not the directory. The clients distinguish selection from the complete membership list. Switching can change which cached feed is visible but must not invalidate another active membership's shares or pending work. The diary and its sync cursor remain identity-wide. Feed pages, wishlist snapshots, pending share destinations and notification choices are scoped by circle and membership incarnation. A retired membership cannot be used by a later rejoin.
 
+Clients store each synced visit's server audience (group and membership incarnation) unchanged, even when the local directory doesn't list it yet. A visit is presented and edited as shared only while that membership is live; otherwise it appears private and may be shared with the active circle. On iOS, a visit pulled for an unknown membership triggers another directory read, so a circle joined on another device is recognized in the same sync.
+
 ### iOS local persistence
 
 `LocalStore` in `ios/App/Persistence.swift` uses SwiftData for viewing drafts, cached movie metadata, cached feed items, pending writes, and account state. The pending write is saved with the local draft, allowing changes to survive offline periods and app restarts. Prepared mutations retain the exact payload, `mutationId`, and expected version when retried.

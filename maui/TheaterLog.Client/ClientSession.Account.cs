@@ -200,7 +200,10 @@ public sealed partial class ClientSession
         }
         catch (ApiException error) when (error.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
-            await RefreshDirectoryAsync(identityId, Interlocked.Read(ref generation), lifetime.Token);
+            // Best-effort: a failed refresh must not replace the rejection the user needs to see.
+            try { await RefreshDirectoryAsync(identityId, Interlocked.Read(ref generation), lifetime.Token); }
+            catch (ApiException refresh) when (refresh.Status == HttpStatusCode.Unauthorized) { await RevokeAsync(); }
+            catch (Exception) { /* The next sync reconciles the directory. */ }
             throw;
         }
         catch (ApiException error) when (error.Status == HttpStatusCode.Unauthorized)

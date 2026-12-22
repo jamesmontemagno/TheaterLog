@@ -2,6 +2,10 @@
 
 The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `UseMaterial3=true`. It mirrors the iOS app's cinematic identity using Material 3 components, roles, and motion. **Settings → Appearance** offers Automatic, Light, Dark, and opt-in Retro (see [Themes](#themes)).
 
+## Circle selection
+
+Use the circle name on the Circle tab to choose the audience. Watched and Wishlist remain content sections within that circle. **Settings → Manage Circles** lists up to five circles, with an active marker, role and people count. Opening a management screen does not switch the active circle. Name the destination on the visit editor and in destructive confirmations. When the active circle disappears, show the choice again rather than silently selecting a different audience.
+
 ## Tokens
 
 `maui/TheaterLog.App/Design/Theme.cs` is the single source of colors, type roles, and global styles.

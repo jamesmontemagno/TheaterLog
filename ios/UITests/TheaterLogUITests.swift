@@ -66,7 +66,7 @@ import XCTest
         XCTAssertEqual(midnight.value as? String, "Not selected")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.staticTexts["THE GOOD STUFF, TOGETHER"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["circleSwitcher"].waitForExistence(timeout: 5))
         checkTabSelections(in: app, theme: "retroWeb")
         app.tabBars.buttons["Discover"].tap()
         XCTAssertTrue(app.staticTexts["SAMPLE FILMS"].waitForExistence(timeout: 5))
@@ -95,19 +95,20 @@ import XCTest
         let save = app.buttons["toggleWishlist"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
-        let share = app.buttons["Share with crew"]
+        let share = app.buttons.matching(identifier: "shareNewWishlistMovie").firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertEqual(share.label, "Share with Movie Night Crew")
         share.tap()
-        let state = app.descendants(matching: .any)["wishlistShareState"]
+        let state = app.staticTexts["wishlistShareState"]
         reveal(state, in: app)
         let shared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Shared with Movie Night Crew"),
                                                object: state)
         XCTAssertEqual(XCTWaiter.wait(for: [shared], timeout: 5), .completed)
         // Removing never prompts, and re-adding while still shared does not prompt again.
         save.tap()
-        XCTAssertFalse(app.buttons["Share with crew"].waitForExistence(timeout: 1))
+        XCTAssertFalse(share.waitForExistence(timeout: 1))
         save.tap()
-        XCTAssertFalse(app.buttons["Share with crew"].waitForExistence(timeout: 1))
+        XCTAssertFalse(share.waitForExistence(timeout: 1))
         XCTAssertEqual(save.label, "Remove from wishlist")
     }
 
@@ -123,7 +124,7 @@ import XCTest
         XCTAssertTrue(arrival.label.contains("Sam"))
         XCTAssertTrue(arrival.label.contains("Priya"))
         XCTAssertTrue(arrival.label.contains("Jordan"))
-        let seen = app.descendants(matching: .any)["crew-viewed-329865"]
+        let seen = app.staticTexts["crew-viewed-329865"]
         XCTAssertTrue(seen.waitForExistence(timeout: 5))
         XCTAssertTrue(seen.label.contains("Seen by 3 crew members"))
         XCTAssertTrue(seen.label.contains("You"))
@@ -133,9 +134,9 @@ import XCTest
         app.buttons["toggleWishlist"].tap()
         keepNewWishlistMoviePrivate(in: app)
         XCTAssertEqual(app.buttons["toggleWishlist"].label, "Remove from wishlist")
-        let state = app.descendants(matching: .any)["wishlistShareState"]
+        let state = app.staticTexts["wishlistShareState"]
         reveal(state, in: app)
-        XCTAssertTrue(state.label.contains("Private"))
+        XCTAssertTrue(state.label.contains("Not shared with Movie Night Crew"))
         let share = app.buttons["toggleCircleWishlist"]
         reveal(share, in: app)
         XCTAssertTrue(share.label.contains("Movie Night Crew"))
@@ -144,7 +145,7 @@ import XCTest
                                                object: state)
         XCTAssertEqual(XCTWaiter.wait(for: [shared], timeout: 5), .completed)
         share.tap()
-        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Private"), object: state)
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Not shared with Movie Night Crew"), object: state)
         XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 5), .completed)
         XCTAssertEqual(app.buttons["toggleWishlist"].label, "Remove from wishlist")
     }
@@ -232,6 +233,33 @@ import XCTest
         XCTAssertTrue(app.staticTexts["recoveryCodeCopied"].waitForExistence(timeout: 3))
     }
 
+    func testSwitchingCirclesKeepsWishlistSectionAndDoesNotMoveShares() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        let switcher = app.buttons["circleSwitcher"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 10))
+        app.segmentedControls["circleSection"].buttons["Wishlist"].tap()
+        let arrival = app.buttons["circle-wishlist-movie-329865"]
+        XCTAssertTrue(arrival.waitForExistence(timeout: 5))
+        switcher.tap()
+        app.buttons["Family"].tap()
+        XCTAssertTrue(app.buttons["circle-wishlist-movie-105"].waitForExistence(timeout: 5))
+        XCTAssertFalse(arrival.exists)
+        switcher.tap()
+        app.buttons["Movie Night Crew"].tap()
+        XCTAssertTrue(arrival.waitForExistence(timeout: 5))
+    }
+
+    private func openInviteDetails(in app: XCUIApplication) {
+        let manage = app.buttons["manageCircles"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        manage.tap()
+        let details = app.buttons["circleDetails-demo-movie-night-crew"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        details.tap()
+    }
+
     func testOwnerCanCopyInviteCodeAtLargeTextSize() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-invite", "-UIPreferredContentSizeCategoryName",
@@ -240,6 +268,7 @@ import XCTest
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        openInviteDetails(in: app)
         let copy = app.buttons["copyInviteCode"]
         reveal(copy, in: app)
         XCTAssertTrue(copy.isHittable)
@@ -262,6 +291,7 @@ import XCTest
             XCTAssertTrue(settings.waitForExistence(timeout: 10))
             settings.tap()
             XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+            openInviteDetails(in: app)
             XCTAssertFalse(app.buttons["copyInviteCode"].exists)
             app.terminate()
         }

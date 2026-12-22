@@ -26,7 +26,15 @@ public sealed class ApiException(int status, string code, string message) : Exce
 public record Membership(string IdentityId, string DisplayName, string MembershipId);
 public record GroupState(string Id, string Name, string OwnerId, string? JoinCodeHash, string? JoinCode, List<Membership> Members);
 public record InviteLookup(string GroupId);
-public record IdentityState(string Id, string CredentialHash, string RecoveryHash, string? GroupId);
+public record MembershipRef(string GroupId, string MembershipId);
+public record IdentityState(string Id, string CredentialHash, string RecoveryHash, string? GroupId,
+    IReadOnlyList<MembershipRef>? Memberships = null)
+{
+    // Legacy rows have only GroupId. Callers must also verify the live roster incarnation.
+    public bool HasMembership(string groupId, string membershipId) => Memberships is null
+        ? GroupId == groupId
+        : Memberships.Any(m => m.GroupId == groupId && m.MembershipId == membershipId);
+}
 public record Head(long Sequence, bool Disabled = false);
 public record Mutation(string Fingerprint, Viewing Result);
 public record Counter(long Window, int Count);

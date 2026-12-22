@@ -14,6 +14,24 @@ public enum DemoCatalog {
         ]
     )
 
+    public static let family = Group(
+        id: "demo-family", name: "Family", ownerId: "demo-jo",
+        joinCode: nil, membershipId: "demo-family-alex",
+        members: [Member(identityId: "demo-jo", displayName: "Jo"),
+                  Member(identityId: identityId, displayName: "Lex")]
+    )
+
+    public static var directory: CircleDirectory {
+        var directory = CircleDirectory(legacy: group)
+        directory.reconcile(MeResponse(identityId: identityId, group: group, groups: [group, family]))
+        return directory
+    }
+
+    public static var familyVisit: FeedItem {
+        FeedItem(id: "demo-jo-inception", identityId: "demo-jo", displayName: "Jo", movie: movies[7],
+                 seenDate: .now, ratingHalfStars: 9, review: "Still thinking about that ending.", updatedAt: .now)
+    }
+
     public static let movies: [Movie] = [
         Movie(id: 329865, title: "Arrival",
               overview: "A linguist searches for understanding when mysterious visitors arrive on Earth.",
@@ -143,7 +161,7 @@ public enum DemoCatalog {
         return SearchPage(items: matches, page: page, hasMore: false)
     }
 
-    public static func stats(movieId: Int, feed: [FeedItem]) -> MovieStats {
+    public static func stats(movieId: Int, feed: [FeedItem], group: Group = DemoCatalog.group) -> MovieStats {
         let memberIDs = Set(group.members.map(\.identityId))
         let entries = feed.filter { $0.movie.id == movieId && memberIDs.contains($0.identityId) }.sorted {
             if $0.seenDate != $1.seenDate { return $0.seenDate > $1.seenDate }

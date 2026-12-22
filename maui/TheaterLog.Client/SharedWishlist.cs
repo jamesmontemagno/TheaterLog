@@ -6,7 +6,7 @@ public sealed record WishlistIntent(int MovieId, bool Shared, string MutationId,
 /// <summary>One identity/circle/incarnation's durable cache and independent, ordered mutation log.</summary>
 public sealed record SharedWishlistData
 {
-    public const string EmptyText = "Nothing shared yet. Your wishlist stays private until you share a movie.";
+    public const string EmptyText = "Nobody has shared a movie with this circle yet.";
     public string? GroupId { get; init; }
     public string? MembershipId { get; init; }
     public List<WishlistItem> Items { get; init; } = [];
@@ -27,6 +27,6 @@ public sealed record SharedWishlistData
         if (pending is not null)
             return (pending.Shared ? "Waiting to share" : "Waiting to remove") +
                 (Pending.Any(p => p.MovieId == movieId && p.Error is not null) ? " · Failed — retry" : "");
-        return Own.GetValueOrDefault(movieId)?.Shared == true ? "Shared with your circle" : "Private wishlist";
+        return Own.GetValueOrDefault(movieId)?.Shared == true ? "Shared with this circle" : "Not shared with this circle";
     }
 }

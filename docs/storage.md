@@ -43,8 +43,8 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 
 | Partition key | Row-key family | Stored data |
 | --- | --- | --- |
-| `directory` | `i_<identityId>` | Identity ID, credential hash, recovery-code hash, and current group ID. Raw credentials and recovery codes are not stored. |
-| `directory` | `pd_<identityId>_<platformTokenHash>` | Push device token/platform, current circle/incarnation consent, per-type opt-in times, credential hash and 30-day expiry. Maximum five registrations per identity. |
+| `directory` | `i_<identityId>` | Identity ID, credential hash, recovery-code hash and ordered `memberships` array of `{ groupId, membershipId }` pairs. Raw credentials and recovery codes are not stored. |
+| `directory` | `pd_<identityId>_<platformTokenHash>` | Push device token/platform, `consents` with per-kind opt-in times for each subscribed circle/incarnation, credential hash and 30-day expiry. Maximum five device registrations per identity, not per circle. |
 | `directory` | `pc_<platformTokenHash>` | Current token owner's device-row key, atomically committed with registration; old identities cannot deliver to a reassigned token. |
 | `directory` | `pr_<identityId>` | Device-registration cleanup marker, committed with identity deletion. |
 | `directory` | `g_<groupId>` | Group state and roster, including each member's membership incarnation. The group record also contains the active invite code and its hash. |
@@ -88,7 +88,9 @@ For a viewing mutation, the service checks the client's `expectedVersion`, reads
 
 Transactions cannot span partitions. Group membership and invite data are kept together in `directory`; diary data and its indexes are kept together in each identity partition. Operations that need to touch both areas use staged work rather than pretending to be one atomic transaction. Viewing deletion records a job in `directory`, writes a redacted tombstone in the owner's partition, removes live projections and sharing indexes, and cleans historical copies. Identity deletion revokes access first, then purges that identity's partition in bounded cleanup batches.
 
-Membership incarnations are part of share-index keys. Leaving and rejoining creates a new incarnation, so old shared rows are not returned as part of the new membership. Group queries read member partitions and recheck the live roster before returning results.
+An identity can have five circles total. The identity reference and group roster must agree on identity, group and membership incarnation. Legacy identity rows with no `memberships` use the original `groupId` and the live roster's incarnation. Membership changes write the array and clear the legacy field. An empty array is authoritative. Create/join retries re-read the identity and roster after ETag conflicts; adding or retiring a membership updates both projections atomically. Withdrawing shares replaces only that incarnation, preserving membership order.
+
+Deleting a circle removes its invite, updates each identity and queues two cleanup jobs per member (at most 62 writes). Identity deletion checks ownership in **every** circle before committing anything; it removes the identity, queues its purge and push cleanup, updates each roster and queues the two retirement jobs per circle (at most 18 writes). Both fit a single directory transaction. Membership incarnations are part of share-index keys. Leaving and rejoining creates a new incarnation, so old shared rows are not returned as part of the new membership. Group queries read member partitions and recheck the live roster before returning results.
 
 Log and wishlist push events use the source transaction and stable mutation ID, not a best-effort post-save enqueue. Reply events commit atomically with the reply in the visit owner's partition and use a deterministic ID derived from visit and reply IDs. Delivery claims an event with an ETag-conditional three-minute lease, then rechecks the live source, actor and recipient memberships, device consent, credential generation and token ownership before each send. Alert names and titles are resolved at delivery and aren't copied into outbox rows. Success checkpoints prevent ordinary retry duplicates; a crash after provider acceptance can resend. Device registration uses an atomic directory transaction that guards the unchanged identity and group rows, so recovery/deletion/membership changes cannot race a stale registration into eligibility. Expired/retired registrations are removed by the cursor worker; identity deletion queues cleanup independently of the private partition purge. See [push policy and provisioning](push-notifications.md).
 
@@ -135,17 +137,23 @@ Replies (`c_` rows) follow the reaction model: any current member, including the
 
 A reply is returned only while its author's membership incarnation is live and its recorded owner incarnation and group match the viewing's current share, oldest first, with display names from the live roster. Each log keeps at most 30 `c_` rows: posting prunes replies that can no longer be shown (departed authors or an earlier share) in the same transaction, and a full thread rejects new replies with `409 comment_limit`. The bound lets a viewing mutation that deletes the log or changes its share target remove every `c_` row in the same transaction as its reactions; viewing-deletion jobs sweep any remainder. Every membership retirement (leaving, removal, unshare-all, group deletion, or identity deletion) also queues a `cc_` job in the same directory transaction; the maintenance timer then erases, in bounded pages that resume across runs, the replies that incarnation wrote on the roster's visits and the replies on the member's own visits shared under it, so reply text does not outlive the membership.
 
-## iOS local persistence
+## Circle selection and local persistence
+
+The selected circle belongs to the device and identity, not the directory. The clients distinguish selection from the complete membership list. Switching can change which cached feed is visible but must not invalidate another active membership's shares or pending work. The diary and its sync cursor remain identity-wide. Feed pages, wishlist snapshots, pending share destinations and notification choices are scoped by circle and membership incarnation. A retired membership cannot be used by a later rejoin.
+
+Clients store each synced visit's server audience (group and membership incarnation) unchanged, even when the local directory doesn't list it yet. A visit is presented and edited as shared only while that membership is live; otherwise it appears private and may be shared with the active circle. On iOS, a visit pulled for an unknown membership triggers another directory read, so a circle joined on another device is recognized in the same sync.
+
+### iOS local persistence
 
 `LocalStore` in `ios/App/Persistence.swift` uses SwiftData for viewing drafts, cached movie metadata, cached feed items, pending writes, and account state. The pending write is saved with the local draft, allowing changes to survive offline periods and app restarts. Prepared mutations retain the exact payload, `mutationId`, and expected version when retried.
 
 The device credential is kept separately in Keychain. The wishlist, Favorites, and recent search IDs are stored in identity-scoped `UserDefaults` entries. Favorites are private and device-local, matching the wishlist's current persistence model; they are independent of viewings and are not uploaded or shared. Resetting private identity data clears local diary, pending writes, movie/feed caches, wishlist, Favorites, recent searches, group state, and sync cursor. Demo mode uses an in-memory store and does not use real credentials or the network.
 
-Circle wishlist data is separate from the viewing outbox. `LocalStore` atomically persists a protected JSON snapshot containing the identity/circle/membership scope, paged movie/member cache, caller states and pending share intents. An unprepared offline intent obtains the current server version before preparing its mutation; prepared requests retain the exact payload and mutation ID until confirmed. Conflicts require an explicit retry. Membership changes and withdrawal invalidate shared snapshots and intents without removing the private wishlist. Identity and membership guards prevent stale requests from adopting another scope's results; demo snapshots remain in memory.
+`AccountState.groupData` encodes the circle directory, selection and per-membership feed cursors; an older encoded `Group` becomes a one-entry directory. Circle wishlist data is separate from the viewing outbox. `LocalStore` atomically persists a protected JSON array of snapshots containing the identity/circle/membership scope, paged movie/member cache, caller states and pending share intents. It can also read a single existing snapshot. An unprepared offline intent obtains the current server version before preparing its mutation; prepared requests retain the exact payload and mutation ID until confirmed. Conflicts require an explicit retry. Membership changes and withdrawal invalidate only the affected snapshots and intents without removing the private wishlist. Identity and membership guards prevent stale requests from adopting another scope's results; demo snapshots remain in memory.
 
 Extended details live in a separate SwiftData `CachedExtendedDetails` model keyed by identity ID and movie ID, with a schema version, encoded `CachedMovieDetails` value and last-access timestamp. The local JSON preserves the full precision of `fetchedAt` and the optional unavailable-until timestamp so cache writes do not shift expiry deadlines. Existing ISO-8601 cache entries remain readable, and the API still uses ISO-8601. AppModel shares an in-flight request per identity, account generation and movie; it checks identity/generation again before saving. Private-data reset, identity replacement and deletion clear these rows with the existing caches. Demo mode seeds sample details only in its in-memory container.
 
-## Android local persistence
+### Android local persistence
 
 `LocalStore` in `maui/TheaterLog.Client/LocalStore.cs` is a versioned sqlite-net database at `theaterlog.db3` in app-private storage; Android backup is disabled. Every public mutation runs in one SQLite transaction, and every row except `meta` and `account` is keyed by identity, so data from another identity is never adopted or erased implicitly.
 
@@ -153,18 +161,21 @@ Extended details live in a separate SwiftData `CachedExtendedDetails` model keye
 | --- | --- |
 | `meta` | Schema version. A newer version than the app understands is refused rather than overwritten. |
 | `account` | Active identity, an in-progress adoption marker, and the revoked flag. |
-| `identity_scope` | Current circle, diary sync cursor, and feed cursor. |
+| `identity_scope` | Circle memberships, device selection and diary sync state. |
 | `viewings` | Local value and last server value of each visit (including tombstones), indexed by seen date and movie. |
 | `outbox` | Ordered pending saves/deletes with their exact payload, `mutationId`, expected version, attempts, backoff time, and last error. |
 | `movies` | TMDB metadata cache (one-day lifetime, 200-entry limit, unavailable markers). |
 | `movie_details` | Identity/movie-keyed version-1 extended JSON, server fetch time, freshness/unavailable expiry and last-access timestamp. Separate from basic metadata and hydration. |
-| `feed` | Cached circle feed pages for the current sharing signature. |
+| `feed` | Cached circle feed pages scoped by sharing signature. |
+| `circle_wishlist` | A shared wishlist cache, outbox and pending count per identity, circle and membership incarnation. |
 | `wishlist`, `favorites`, `recent_results` | Private wishlist, movie Favorites, and recently opened search results. Favorites are local-only and do not enter the viewing outbox or circle feed. |
 | `drafts` | Unsaved editor drafts, restored after the app is killed. |
 
 Schema 2 also persists the circle wishlist in its own scoped state, page cache and outbox, independent of viewing mutations. Explicit share/remove intents commit locally before networking. Prepared payloads and mutation IDs survive relaunch and lost responses; pending state is not confirmation. Membership-incarnation changes invalidate the shared cache and outbox, preserve private saves and guard delayed responses. Native Circle pages consume grouped movie/member results instead of interpreting them as watched activity.
 
 Schema 3 adds `movie_details` without changing diary or outbox payloads. ClientSession shares extended requests per identity/account generation/movie and serializes result commits with identity administration so delayed results cannot recreate deleted or replaced caches. Switching to another identity clears extended-detail caches, while preserving quarantined private diaries; explicit identity deletion removes its details rows. Demo mode serves sample extended details through the in-process backend without real HTTP.
+
+Schema 4 upgrades the selected circle and its feed cursor to `identity_scope.DirectoryJson`, rekeys cached feed rows by sharing signature, owner and visit, and moves the matching `shared_wishlist` snapshot into `circle_wishlist` in the same SQLite transaction. The diary sync cursor and prepared mutations are not rewritten.
 
 ### Extended-detail freshness and retention on both clients
 

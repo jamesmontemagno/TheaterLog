@@ -3,6 +3,7 @@ namespace TheaterLog;
 public sealed class DirectoryService(IStore store, Throttle throttle, InviteCodes invites)
 {
     public const int MemberLimit = 20;
+    public const int CircleLimit = 5;
     private const string Partition = "directory";
 
     public async Task<IdentityResult> CreateIdentity()
@@ -11,7 +12,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         var id = Security.Id();
         var result = Credentials(id);
         await store.Commit(Partition, [Write.Put("i_" + id,
-            new IdentityState(id, Security.Hash(result.Credential), Security.Hash(result.RecoveryCode), null))]);
+            new IdentityState(id, Security.Hash(result.Credential), Security.Hash(result.RecoveryCode), null, []))]);
         return result;
     }
 
@@ -39,8 +40,18 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
 
     public async Task<Me> Me(string id)
     {
-        var state = (await IdentityRow(id)).As<IdentityState>();
-        return new Me(id, state.GroupId is null ? null : await GetGroup(id, state.GroupId));
+        var identity = await IdentityRow(id);
+        var state = identity.As<IdentityState>();
+        var groups = new List<Group>();
+        foreach (var groupId in GroupIds(state))
+        {
+            var group = (await store.Get(Partition, "g_" + groupId))?.As<GroupState>();
+            if (group is null || group.Id != groupId || !IsMember(state, group)) throw ApiException.Conflict();
+            groups.Add(View(group, id));
+        }
+        // Never return a partial list that a client could interpret as revocations.
+        if ((await IdentityRow(id)).ETag != identity.ETag) throw ApiException.Conflict();
+        return new Me(id, groups.FirstOrDefault(), groups);
     }
 
     public async Task<Group> CreateGroup(string id, string name, string displayName)
@@ -51,17 +62,16 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         for (var attempt = 0; attempt < 12; attempt++)
         {
             var identity = await IdentityRow(id);
-            var user = identity.As<IdentityState>();
-            if (user.GroupId is not null) throw ApiException.Conflict("Leave your existing group first.");
             var groupId = Security.Id();
             var code = invites.Create();
-            var group = new GroupState(groupId, name, id, Security.Hash(code), code,
-                [new Membership(id, displayName, Security.Id())]);
+            var member = new Membership(id, displayName, Security.Id());
+            var update = await AddMembership(identity, groupId, member.MembershipId);
+            var group = new GroupState(groupId, name, id, Security.Hash(code), code, [member]);
             try
             {
                 await store.Commit(Partition, [Write.Put("g_" + groupId, group),
                     Write.Put("j_" + group.JoinCodeHash, new InviteLookup(groupId)),
-                    Write.Put(identity.Key, user with { GroupId = groupId }, identity.ETag)]);
+                    update]);
                 return View(group, id);
             }
             catch (ApiException e) when (e.Status == 409) { }
@@ -78,29 +88,31 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         var groupId = invite?.As<InviteLookup>().GroupId;
         if (groupId is null) throw new ApiException(404, "invalid_invite", "The invite is invalid or disabled.");
         displayName = Security.Text(displayName, 60, true);
-        var identity = await IdentityRow(id);
-        var user = identity.As<IdentityState>();
-        if (user.GroupId is not null) throw ApiException.Conflict("Leave your existing group first.");
-        var row = await store.Get(Partition, "g_" + groupId);
-        var group = row?.As<GroupState>();
-        if (group?.JoinCodeHash is null || !Security.Verify(joinCode, group.JoinCodeHash))
-            throw new ApiException(404, "invalid_invite", "The invite is invalid or disabled.");
-        if (group.Members.Count >= MemberLimit) throw ApiException.Conflict("The group is full.");
-        group.Members.Add(new Membership(id, displayName, Security.Id()));
-        await store.Commit(Partition, [Write.Put(row!.Key, group, row.ETag),
-            Write.Put(identity.Key, user with { GroupId = groupId }, identity.ETag)]);
-        return View(group, id);
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            var identity = await IdentityRow(id);
+            var row = await store.Get(Partition, "g_" + groupId);
+            var group = row?.As<GroupState>();
+            if (group?.JoinCodeHash is null || !Security.Verify(joinCode, group.JoinCodeHash))
+                throw new ApiException(404, "invalid_invite", "The invite is invalid or disabled.");
+            if (group.Members.Any(m => m.IdentityId == id))
+                throw ApiException.Conflict("You already belong to this circle.");
+            if (group.Members.Count >= MemberLimit) throw ApiException.Conflict("The group is full.");
+            var member = new Membership(id, displayName, Security.Id());
+            var update = await AddMembership(identity, groupId, member.MembershipId);
+            group.Members.Add(member);
+            try
+            {
+                await store.Commit(Partition, [Write.Put(row!.Key, group, row.ETag), update]);
+                return View(group, id);
+            }
+            catch (ApiException e) when (e.Status == 409) { }
+        }
+        throw ApiException.Conflict();
     }
 
-    public async Task<GroupState> AuthorizeGroup(string id, string groupId)
-    {
-        Security.Uuid(groupId);
-        var identity = (await IdentityRow(id)).As<IdentityState>();
-        if (identity.GroupId != groupId) throw ApiException.Forbidden();
-        var group = (await store.Get(Partition, "g_" + groupId))?.As<GroupState>();
-        if (group is null || !group.Members.Any(m => m.IdentityId == id)) throw ApiException.Forbidden();
-        return group;
-    }
+    public async Task<GroupState> AuthorizeGroup(string id, string groupId) =>
+        (await GroupRow(id, groupId)).As<GroupState>();
     public async Task<Group> GetGroup(string id, string groupId) => View(await AuthorizeGroup(id, groupId), id);
 
     public async Task Leave(string id, string groupId, string? memberId = null)
@@ -116,7 +128,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         group.Members.RemoveAll(m => m.IdentityId == target);
         await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag),
             WishlistService.Retire(retired, groupId), GroupQueries.RetireComments(retired, group.Members),
-            Write.Put(identity.Key, identity.As<IdentityState>() with { GroupId = null }, identity.ETag)]);
+            RetireMembership(identity, groupId, retired)]);
     }
 
     public async Task<Group> Transfer(string id, string groupId, string nextOwner)
@@ -176,9 +188,11 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
         var group = row.As<GroupState>();
         var index = group.Members.FindIndex(m => m.IdentityId == id);
         var retired = group.Members[index];
+        var identity = await IdentityRow(id);
         group.Members[index] = group.Members[index] with { MembershipId = Security.Id() };
         await store.Commit(Partition, [Write.Put(row.Key, group, row.ETag), WishlistService.Retire(retired, groupId),
-            GroupQueries.RetireComments(retired, group.Members)]);
+            GroupQueries.RetireComments(retired, group.Members),
+            RetireMembership(identity, groupId, retired, group.Members[index].MembershipId)]);
     }
 
     public async Task DeleteGroup(string id, string groupId)
@@ -197,7 +211,7 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
             writes.Add(WishlistService.Retire(member, groupId));
             writes.Add(GroupQueries.RetireComments(member, group.Members));
             var identity = await IdentityRow(member.IdentityId);
-            writes.Add(Write.Put(identity.Key, identity.As<IdentityState>() with { GroupId = null }, identity.ETag));
+            writes.Add(RetireMembership(identity, groupId, member));
         }
         await store.Commit(Partition, writes);
     }
@@ -205,13 +219,13 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
     public async Task DeleteIdentity(string id)
     {
         var identity = await IdentityRow(id);
-        var groupId = identity.As<IdentityState>().GroupId;
+        var user = identity.As<IdentityState>();
         var writes = new List<Write> { Write.Delete(identity), Write.Put("z_" + id, new Head(0)), PushService.RetireIdentity(id) };
-        if (groupId is not null)
+        foreach (var groupId in GroupIds(user))
         {
-            var row = await GroupRow(id, groupId);
+            var row = await GroupRow(user, groupId);
             var group = row.As<GroupState>();
-            if (group.OwnerId == id) throw ApiException.Conflict("Transfer ownership or delete the group first.");
+            if (group.OwnerId == id) throw ApiException.Conflict("Transfer ownership or delete every circle you own first.");
             var retired = group.Members.Single(m => m.IdentityId == id);
             writes.Add(WishlistService.Retire(retired, groupId));
             writes.Add(GroupQueries.RetireComments(retired, group.Members));
@@ -259,11 +273,49 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
 
     private async Task<Stored> IdentityRow(string id) =>
         await store.Get(Partition, "i_" + id) ?? throw ApiException.Unauthorized();
-    private async Task<Stored> GroupRow(string id, string groupId)
+
+    private static IEnumerable<string> GroupIds(IdentityState user) =>
+        user.Memberships?.Select(m => m.GroupId) ?? (user.GroupId is { } id ? [id] : []);
+
+    private async Task<Write> AddMembership(Stored identity, string groupId, string membershipId)
     {
-        await AuthorizeGroup(id, groupId);
+        var user = identity.As<IdentityState>();
+        List<MembershipRef> memberships = user.Memberships?.ToList() ?? [];
+        if (user.Memberships is null && user.GroupId is { } legacyId)
+        {
+            var legacy = (await GroupRow(user, legacyId)).As<GroupState>();
+            memberships.Add(new(legacyId, legacy.Members.Single(m => m.IdentityId == user.Id).MembershipId));
+        }
+        if (memberships.Any(m => m.GroupId == groupId)) throw ApiException.Conflict("You already belong to this circle.");
+        if (memberships.Count >= CircleLimit) throw ApiException.Conflict("You can belong to up to five circles.");
+        memberships.Add(new(groupId, membershipId));
+        return Write.Put(identity.Key, user with { GroupId = null, Memberships = memberships }, identity.ETag);
+    }
+
+    private static Write RetireMembership(Stored identity, string groupId, Membership retired, string? replacement = null)
+    {
+        var user = identity.As<IdentityState>();
+        if (!user.HasMembership(groupId, retired.MembershipId)) throw ApiException.Conflict();
+        var memberships = user.Memberships?.ToList() ?? [new MembershipRef(groupId, retired.MembershipId)];
+        var index = memberships.FindIndex(m => m.GroupId == groupId);
+        if (replacement is null) memberships.RemoveAt(index);
+        else memberships[index] = new(groupId, replacement);
+        return Write.Put(identity.Key, user with { GroupId = null, Memberships = memberships }, identity.ETag);
+    }
+
+    private static bool IsMember(IdentityState user, GroupState group) =>
+        group.Members.Any(m => m.IdentityId == user.Id && user.HasMembership(group.Id, m.MembershipId));
+
+    private async Task<Stored> GroupRow(string id, string groupId) =>
+        await GroupRow((await IdentityRow(id)).As<IdentityState>(), groupId);
+
+    private async Task<Stored> GroupRow(IdentityState user, string groupId)
+    {
+        Security.Uuid(groupId);
+        if (!GroupIds(user).Contains(groupId)) throw ApiException.Forbidden();
         var row = await store.Get(Partition, "g_" + groupId) ?? throw ApiException.Forbidden();
-        if (!row.As<GroupState>().Members.Any(m => m.IdentityId == id)) throw ApiException.Forbidden();
+        var group = row.As<GroupState>();
+        if (group.Id != groupId || !IsMember(user, group)) throw ApiException.Forbidden();
         return row;
     }
     private Group View(GroupState group, string id) => new(group.Id, group.Name, group.OwnerId,

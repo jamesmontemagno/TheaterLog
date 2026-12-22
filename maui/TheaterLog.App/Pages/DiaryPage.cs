@@ -22,7 +22,7 @@ public sealed class DiaryPage : DestinationPage
     private IReadOnlyList<DiaryEntry>? shownDiary;
     private IReadOnlyDictionary<int, Movie>? shownMovies;
     private IReadOnlyList<int>? shownFavorites;
-    private Group? shownGroup;
+    private string? shownGroups;
     private readonly ImageButton sortButton;
     private DiarySort sort = DiarySort.NewestSeen;
     private string? sortIdentity;
@@ -105,12 +105,15 @@ public sealed class DiaryPage : DestinationPage
         attention.IsVisible = state.AttentionCount > 0;
         attentionText.Text = state.AttentionCount == 1 ? "1 change needs your decision" : $"{state.AttentionCount} changes need your decision";
         if (attention is Border { Content: PressableView pressable }) pressable.Description = attentionText.Text;
-        if (ReferenceEquals(shownDiary, state.Diary) && ReferenceEquals(shownMovies, state.Movies) &&
-            shownGroup == state.Group && shownSort == sort && shownFavorites?.SequenceEqual(state.Favorites) == true) return;
+        var groups = string.Join('|', state.Groups.Select(g => $"{g.MembershipId}:{state.CircleLabel(g)}"));
+        if (shownDiary?.SequenceEqual(state.Diary) == true && shownMovies is not null &&
+            state.Diary.All(e => shownMovies.GetValueOrDefault(e.Value.MovieId)?.Title == state.Movies.GetValueOrDefault(e.Value.MovieId)?.Title &&
+                shownMovies.GetValueOrDefault(e.Value.MovieId)?.PosterPath == state.Movies.GetValueOrDefault(e.Value.MovieId)?.PosterPath) &&
+            shownGroups == groups && shownSort == sort && shownFavorites?.SequenceEqual(state.Favorites) == true) return;
         shownDiary = state.Diary;
         shownMovies = state.Movies;
         shownFavorites = state.Favorites.ToList();
-        shownGroup = state.Group;
+        shownGroups = groups;
         shownSort = sort;
         if (sort is DiarySort.NewestSeen or DiarySort.OldestSeen or DiarySort.Favorites)
         {
@@ -145,6 +148,8 @@ public sealed class DiaryPage : DestinationPage
     private async Task Menu(DiaryEntry entry)
     {
         var movie = State.MovieOrPlaceholder(entry.Value.MovieId);
+        var destination = State.Destination(entry.Value);
+        var removal = destination is null ? "your diary" : $"your diary and {State.CircleLabel(destination)}";
         const string edit = "Edit visit", open = "Open movie", remove = "Delete visit";
         var choice = await DisplayActionSheetAsync(movie.Title, "Cancel", State.CanEdit ? remove : null,
             State.CanEdit ? [edit, open] : [open]);
@@ -157,7 +162,7 @@ public sealed class DiaryPage : DestinationPage
                 await Nav.OpenMovie(movie);
                 break;
             case remove when await Confirm("Delete this cinema visit?",
-                "It will be removed from your diary and your circle after syncing. Deletion cannot be undone.", "Delete visit"):
+                $"It will be removed from {removal} after syncing. Deletion cannot be undone.", "Delete visit"):
                 if (await Run(async () =>
                     {
                         await Session.DeleteViewingAsync(entry.Id);

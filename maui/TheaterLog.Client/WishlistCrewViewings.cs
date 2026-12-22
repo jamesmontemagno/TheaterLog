@@ -118,7 +118,7 @@ public sealed class WishlistCrewViewings(ClientSession session, bool includeSelf
     }
 
     private static string Scope(SessionState state) => state.CanEdit && state.Group is not null
-        ? $"{state.IdentityId}|{state.IsDemo}|{DiaryMath.SharingSignature(state.Group)}" : "";
+        ? $"{state.IdentityId}|{state.IsDemo}|{state.CircleRevision}|{DiaryMath.SharingSignature(state.Group)}" : "";
 
     private bool Contains(SessionState state, int movieId) => sharedWishlist
         ? state.SharedWishlist.Items.Any(item => item.Movie.Id == movieId)

@@ -116,6 +116,10 @@ struct RecoverIdentityView: View {
                         .accessibilityIdentifier("recoveryCodeInput")
                 }
                 Section {
+                    if model.pendingCount > 0 {
+                        Label("\(model.pendingCount) pending changes across your diary and circles will be lost.",
+                              systemImage: "exclamationmark.triangle")
+                    }
                     Text("Recovery replaces every local diary entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost. Personal wishlists stay private and are kept separately for each identity on this device.")
                     Text("Importing this recovery code deactivates the previous device credential for this identity. Other devices using it will no longer be able to sync until recovered again. The code you import will stop working immediately and will be replaced by a new recovery code. Save the new code before continuing.")
                         .accessibilityIdentifier("recoveryCredentialWarning")
@@ -152,6 +156,7 @@ struct GroupSetupView: View {
     @State private var displayName = ""
     @State private var finishing = false
     @State private var joined = false
+    @State private var setupError: String?
     @State private var pushIntro: PushIntroMode?
 
     var body: some View {
@@ -175,21 +180,26 @@ struct GroupSetupView: View {
                         TextField("Invite code", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
                     } else { TextField("Circle name", text: $name) }
                 } footer: {
-                    Text("You can belong to one circle at a time. Existing private visits stay private; only visits you choose to share are visible.")
+                    Text("Your display name is for this circle only. This becomes your active circle for new shares. Existing visits won’t move.")
                 }
                 Button(joining ? "Join circle" : "Create circle") {
                     Task {
                         guard !finishing else { return }
                         finishing = true
+                        setupError = nil
                         defer { finishing = false }
-                        if joining { await model.joinGroup(code: code.trimmed, displayName: displayName.trimmed) }
-                        else { await model.createGroup(name: name.trimmed, displayName: displayName.trimmed) }
-                        joined = model.group != nil
+                        if joining { joined = await model.joinGroup(code: code.trimmed, displayName: displayName.trimmed) }
+                        else { joined = await model.createGroup(name: name.trimmed, displayName: displayName.trimmed) }
+                        if !joined, model.isAuthenticated {
+                            setupError = model.errorMessage ?? "Couldn’t add another circle. Check your circles and try again."
+                            model.errorMessage = nil
+                        }
                     }
                 }
                 .disabled(displayName.trimmed.isEmpty || (joining ? code.trimmed.isEmpty : name.trimmed.isEmpty) ||
-                    finishing || joined || model.isBusy || !model.isAuthenticated)
+                    finishing || joined || model.isBusy || !model.isAuthenticated || !model.directory.canAdd)
                 if joined { ProgressView("Checking circle notifications...") }
+                if let setupError { Text(setupError).foregroundStyle(.red) }
             }
             .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
             .theaterFormBackground(theme: theme)

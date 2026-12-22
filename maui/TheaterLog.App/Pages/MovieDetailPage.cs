@@ -45,6 +45,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private readonly VerticalStackLayout wishlistSharing = new() { Spacing = 8 };
     private string? wishlistKey;
     private string? wishlistStateError;
+    private string? renderedSharing;
+    private long statsRequest;
 
     public MovieDetailPage(SessionHost host) : base(host, "Movie", showStatus: false)
     {
@@ -207,8 +209,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         RenderCircle(state);
     }
 
-    private string StatsKey(SessionState state) => string.Join('|', movie.Id, DiaryMath.SharingSignature(state.Group),
-        state.Sync.LastSyncedAt, state.Status, state.IsDemo ? RuntimeHelpers.GetHashCode(state.Feed) + RuntimeHelpers.GetHashCode(state.Diary) : 0);
+    private string StatsKey(SessionState state) => string.Join('|', movie.Id, CircleMatchPresentation.Scope(state),
+        state.Sync.LastSyncedAt, state.Status, state.IsDemo ? RuntimeHelpers.GetHashCode(state.Feed) : 0);
 
     private void ShowMovie()
     {
@@ -348,7 +350,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     /// </summary>
     private async Task LoadStats(SessionState state, string key)
     {
-        var scope = $"{movie.Id}|{DiaryMath.SharingSignature(state.Group)}";
+        var request = ++statsRequest;
+        var scope = $"{movie.Id}|{CircleMatchPresentation.Scope(state)}";
         if (scope != statsScope)
         {
             statsScope = scope;
@@ -367,7 +370,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         try
         {
             var result = await Session.StatsAsync(movie.Id);
-            if (key != statsKey) return;
+            if (key != statsKey || request != statsRequest || key != StatsKey(State)) return;
             var content = result is null ? null : System.Text.Json.JsonSerializer.Serialize(result, ClientJson.Default.MovieStats);
             if (content is null || content != statsContent)
             {
@@ -378,7 +381,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         }
         catch (Exception error)
         {
-            if (key != statsKey) return;
+            if (key != statsKey || request != statsRequest || key != StatsKey(State)) return;
             // A failed background refresh keeps the reviews already shown.
             if (stats is null)
                 statsMessage = State.Sync.IsOnline ? ClientSession.Describe(error) : "Connect to see current circle statistics.";
@@ -389,14 +392,14 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private void RenderCircle(SessionState state)
     {
         // Every published state change calls Render; rebuilding identical review cards each time makes them flicker.
-        var inputs = new CircleInputs(stats, statsMessage, DiaryMath.SharingSignature(state.Group), state.Group?.Name,
+        var inputs = new CircleInputs(stats, statsMessage, CircleMatchPresentation.Scope(state), state.Group is { } selected ? state.CircleLabel(selected) : null,
             state.IdentityId, stats is null && state.Sync.IsOnline);
         if (renderedCircle == inputs) return;
         renderedCircle = inputs;
         circle.Clear();
         circle.IsVisible = state.Group is not null;
         if (state.Group is not { } group) return;
-        circle.Add(Ui.Heading($"In {group.Name}", TextRole.HeadlineSmall, SemanticHeadingLevel.Level2));
+        circle.Add(Ui.Heading($"In {state.CircleLabel(group)}", TextRole.HeadlineSmall, SemanticHeadingLevel.Level2));
         if (stats is null)
         {
             circle.Add(Ui.Secondary(statsMessage ?? (state.Sync.IsOnline ? "Loading circle reactions…" : "Connect to see current circle statistics."), TextRole.BodyMedium));
@@ -432,7 +435,8 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         circle.Add(Members("Not seen yet", Icons.VisibilityOff, stats.NotSeen));
         foreach (var review in stats.Reviews)
         {
-            var card = new FeedCard(expandable: true, () => State.IdentityId, ReactToReview, ReplyToReview, DeleteReviewReply, drafts);
+            var card = new FeedCard(expandable: true, () => State.IdentityId, ReactToReview, ReplyToReview, DeleteReviewReply, drafts,
+                () => CircleMatchPresentation.Scope(State));
             card.Show(review);
             circle.Add(card);
         }
@@ -441,7 +445,9 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     /// <summary>Reactions on circle reviews update in place, then settle to the server's list or revert on failure.</summary>
     private async Task ReactToReview(FeedItem review, string kind)
     {
-        if (stats is null || State.IdentityId is not { } me) return;
+        var scope = CircleMatchPresentation.Scope(State);
+        if (stats is null || State.IdentityId is not { } me || statsScope != $"{movie.Id}|{scope}" ||
+            !stats.Reviews.Any(item => ReferenceEquals(item, review))) return;
         var name = State.Group?.Members.FirstOrDefault(m => m.IdentityId == me)?.DisplayName ?? "You";
         var original = stats;
         var optimistic = WithReactions(original, review.Id,
@@ -450,7 +456,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         RenderCircle(State);
         IReadOnlyList<FeedReaction>? settled = null;
         await Run(async () => settled = await Session.ReactAsync(review, kind));
-        if (!ReferenceEquals(stats, optimistic)) return;
+        if (!ReferenceEquals(stats, optimistic) || scope != CircleMatchPresentation.Scope(State)) return;
         stats = settled is null ? original : WithReactions(optimistic, review.Id, settled);
         RenderCircle(State);
     }
@@ -472,14 +478,16 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
 
     private async Task<bool> UpdateReplies(FeedItem review, IReadOnlyList<FeedComment> shown, Func<Task<IReadOnlyList<FeedComment>>> send)
     {
-        if (stats is null || State.IdentityId is null) return false;
+        var scope = CircleMatchPresentation.Scope(State);
+        if (stats is null || State.IdentityId is null || statsScope != $"{movie.Id}|{scope}" ||
+            !stats.Reviews.Any(item => ReferenceEquals(item, review))) return false;
         var original = stats;
         var optimistic = WithComments(original, review.Id, shown);
         stats = optimistic;
         RenderCircle(State);
         IReadOnlyList<FeedComment>? settled = null;
         var stored = await Run(async () => settled = await send());
-        if (ReferenceEquals(stats, optimistic))
+        if (ReferenceEquals(stats, optimistic) && scope == CircleMatchPresentation.Scope(State))
         {
             stats = settled is null ? original : WithComments(optimistic, review.Id, settled);
             RenderCircle(State);
@@ -508,33 +516,40 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
             !State.CanEdit || !State.SharedWishlist.ShouldOfferShare(movie.Id)) return;
         var target = movie;
         // Saving stays private unless the user explicitly accepts sharing with the crew.
-        if (!await DisplayAlertAsync($"Share with {group.Name}?",
+        var revision = State.CircleRevision;
+        if (!await DisplayAlertAsync($"Share with {State.CircleLabel(group)}?",
                 "This movie is saved to your private wishlist. Share it so your crew can see it too?",
-                "Share with crew", "Keep private")) return;
+                "Share", "Not now")) return;
         if (target.Id != movie.Id || !State.Wishlist.Contains(target.Id) || State.IdentityId != identityId ||
             State.Group is not { } current || current.Id != group.Id || current.MembershipId != group.MembershipId) return;
-        await Run(() => Session.ShareWishlistAsync(target, true));
+        await Run(() => Session.ShareWishlistAsync(target, true, revision));
     }
 
     private void RenderWishlistSharing(SessionState state)
     {
-        wishlistSharing.Clear();
-        var known = state.SharedWishlist.Own.ContainsKey(movie.Id) || state.SharedWishlist.Pending.Any(p => p.MovieId == movie.Id);
-        wishlistSharing.Add(Ui.Secondary(state.Group is not null && !known
-            ? wishlistStateError ?? (state.Sync.IsOnline ? "Checking circle sharing…" : "Private on this device · Connect to check circle sharing")
-            : state.SharedWishlist.Status(movie.Id), TextRole.BodyMedium));
-        if (state.Group is not { } group || !state.CanEdit) return;
-        var key = $"{state.IdentityId}|{group.Id}|{group.MembershipId}|{movie.Id}";
+        var key = $"{CircleMatchPresentation.Scope(state)}|{movie.Id}";
         if (wishlistKey != key)
         {
             wishlistKey = key;
             wishlistStateError = null;
-            _ = LoadWishlistSharing(key, movie.Id);
+            if (state.Group is not null && state.CanEdit) _ = LoadWishlistSharing(key, movie.Id);
         }
+        var known = state.SharedWishlist.Own.ContainsKey(movie.Id) || state.SharedWishlist.Pending.Any(p => p.MovieId == movie.Id);
+        var status = state.Group is null ? "Personal wishlist · Choose a circle to share" : !known
+            ? wishlistStateError ?? (state.Sync.IsOnline ? "Checking circle sharing…" : "Connect to check circle sharing")
+            : state.SharedWishlist.Status(movie.Id);
+        var label = state.Group is null ? "" : state.CircleLabel(state.Group);
+        var signature = string.Join('|', key, status, label, state.SharedWishlist.Pending.FirstOrDefault(p => p.MovieId == movie.Id && p.Error is not null)?.Error);
+        if (signature == renderedSharing) return;
+        renderedSharing = signature;
+        wishlistSharing.Clear();
+        wishlistSharing.Add(Ui.Secondary(status, TextRole.BodyMedium));
+        if (state.Group is not { } group || !state.CanEdit) return;
         var shared = state.SharedWishlist.Desired(movie.Id);
-        var share = Ui.Button(shared ? $"Remove from {group.Name}'s wishlist" : $"Share wishlist movie with {group.Name}",
+        var target = movie;
+        var share = Ui.Button(shared ? $"Remove from {label}'s wishlist" : $"Share wishlist movie with {label}",
             ButtonKind.Tonal, shared ? Icons.LinkOff : Icons.Share,
-            async (_, _) => await Run(() => Session.ShareWishlistAsync(movie, !shared)));
+            async (_, _) => await Run(() => Session.ShareWishlistAsync(target, !shared, state.CircleRevision)));
         share.AutomationId = "ToggleCircleWishlist";
         share.LineBreakMode = LineBreakMode.WordWrap;
         wishlistSharing.Add(share);

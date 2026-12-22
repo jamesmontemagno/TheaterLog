@@ -10,6 +10,24 @@ public sealed class WishlistTests
         new(group.MembershipId, shared, version, Security.Id());
 
     [Fact]
+    public async Task SameMovieHasIndependentSharesAndRetirementInEachCircle()
+    {
+        var f = new Fixture();
+        var user = (await f.Directory.CreateIdentity()).IdentityId;
+        var first = await f.Directory.CreateGroup(user, "Friday", "Sam");
+        var second = await f.Directory.CreateGroup(user, "Family", "Sam");
+        var service = Service(f);
+        var share = await service.Put(user, first.Id, 42, Input(first));
+        var other = await service.Put(user, second.Id, 42, Input(second));
+        await service.Put(user, first.Id, 42, Input(first, false, share.Version));
+        Assert.Empty((await service.Page(user, first.Id, first.MembershipId, null, 10)).Items);
+        await f.Directory.UnshareAll(user, first.Id);
+        await service.Cleanup();
+        Assert.Equal(other, await service.Get(user, second.Id, 42, second.MembershipId));
+        Assert.Equal(42, Assert.Single((await service.Page(user, second.Id, second.MembershipId, null, 10)).Items).Movie.Id);
+    }
+
+    [Fact]
     public async Task Private_diary_is_untouched_and_replays_cannot_resurrect_a_removed_share()
     {
         var f = new Fixture();

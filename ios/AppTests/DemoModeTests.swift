@@ -5,6 +5,30 @@ import TheaterLogCore
 
 @Suite("Isolated demo mode") @MainActor
 struct DemoModeTests {
+    @Test func switchingDoesNotMoveExistingVisitsOrWishlistShares() async throws {
+        let model = try AppModel.demo()
+        await model.start()
+        let a = DemoCatalog.group, b = DemoCatalog.family
+        let movie = DemoCatalog.movies[0]
+        var existing = try #require(model.liveEntries.first { $0.movieId == movie.id && $0.groupId == a.id })
+        await model.setWishlistShare(movie, shared: true)
+        #expect(model.selectCircle(b))
+        #expect(model.feed.map(\.identityId) == ["demo-jo"])
+        #expect(model.sharedWishlist?.desiredShared(for: movie.id) == false)
+        await model.setWishlistShare(movie, shared: true)
+        existing.review = "Still for the crew"
+        try model.save(existing, movie: movie)
+        #expect(!model.feed.contains { $0.id == existing.id })
+        var redirected = existing
+        redirected.groupId = b.id; redirected.membershipId = b.membershipId
+        #expect(throws: APIError.self) { try model.save(redirected, movie: movie) }
+        await model.setWishlistShare(movie, shared: false)
+        #expect(model.selectCircle(a))
+        #expect(model.feed.first(where: { $0.id == existing.id })?.review == existing.review)
+        #expect(model.sharedWishlist?.desiredShared(for: movie.id) == true)
+        #expect(model.pendingCount == 0)
+    }
+
     @Test func pushRemainsIsolatedFromSecureStorageAndTheNotificationService() async throws {
         let model = try AppModel.demo()
         await model.start()
@@ -12,7 +36,7 @@ struct DemoModeTests {
         await model.receivePushToken(String(repeating: "a", count: 64))
         await model.refreshPushRegistration()
         #expect(!model.canUsePush)
-        #expect(model.pushPreferences == nil)
+        #expect(model.pushPreferences.isEmpty)
         #expect(model.pushTokens.current == nil)
         #expect(!model.isPushBusy)
     }

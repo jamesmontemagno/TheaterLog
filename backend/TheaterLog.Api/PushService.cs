@@ -1,8 +1,15 @@
 namespace TheaterLog;
 
-public record PushDevice(PutPushDevice Input, string CredentialHash, DateTimeOffset? LogsSince,
-    DateTimeOffset? WishlistSince, DateTimeOffset ExpiresAt, DateTimeOffset? RepliesSince = null,
-    DateTimeOffset? ReactionsSince = null);
+public record PushConsent(string GroupId, string MembershipId, DateTimeOffset? LogsSince, DateTimeOffset? WishlistSince,
+    DateTimeOffset? RepliesSince, DateTimeOffset? ReactionsSince);
+public record PushDevice(PutPushDevice Input, string CredentialHash, DateTimeOffset ExpiresAt,
+    IReadOnlyList<PushConsent>? Consents = null, DateTimeOffset? LogsSince = null, DateTimeOffset? WishlistSince = null,
+    DateTimeOffset? RepliesSince = null, DateTimeOffset? ReactionsSince = null)
+{
+    public IReadOnlyList<PushConsent> ActiveConsents() => Consents ??
+        (Input.GroupId is { } group && Input.MembershipId is { } member
+            ? [new PushConsent(group, member, LogsSince, WishlistSince, RepliesSince, ReactionsSince)] : []);
+}
 public record PushMember(string IdentityId, string MembershipId);
 public record PushEvent(string Id, string GroupId, string MembershipId, string Kind, string SourceId,
     string? SourceVersion, DateTimeOffset CreatedAt, IReadOnlyList<PushMember> Recipients,
@@ -46,22 +53,23 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
 
     public async Task<PushConfiguration> Register(IdentityState user, PutPushDevice input)
     {
-        Validate(input);
+        var subscriptions = Validate(input);
         if (input.Platform == "apple") input = input with { Token = input.Token.ToLowerInvariant() };
-        var enabled = input.HasEnabledAlerts();
+        var enabled = subscriptions.Count > 0;
         if (enabled && !sender.Enabled)
             throw new ApiException(503, "push_unavailable", "Circle notifications are not configured on this server.");
         await CleanupDevices(user.Id);
         for (var attempt = 0; attempt < 12; attempt++)
         {
             var identity = await store.Get("directory", "i_" + user.Id) ?? throw ApiException.Unauthorized();
-            if (identity.As<IdentityState>().CredentialHash != user.CredentialHash) throw ApiException.Unauthorized();
-            var writes = new List<Write> { Write.Put(identity.Key, identity.As<IdentityState>(), identity.ETag) };
-            if (enabled)
+            var current = identity.As<IdentityState>();
+            if (current.CredentialHash != user.CredentialHash) throw ApiException.Unauthorized();
+            var writes = new List<Write> { Write.Put(identity.Key, current, identity.ETag) };
+            foreach (var subscription in subscriptions)
             {
-                var group = await store.Get("directory", "g_" + input.GroupId) ?? throw ApiException.Forbidden();
-                if (identity.As<IdentityState>().GroupId != input.GroupId ||
-                    !group.As<GroupState>().Members.Any(m => m.IdentityId == user.Id && m.MembershipId == input.MembershipId))
+                var group = await store.Get("directory", "g_" + subscription.GroupId) ?? throw ApiException.Forbidden();
+                if (!current.HasMembership(subscription.GroupId, subscription.MembershipId) ||
+                    !group.As<GroupState>().Members.Any(m => m.IdentityId == user.Id && m.MembershipId == subscription.MembershipId))
                     throw ApiException.Forbidden();
                 writes.Add(Write.Put(group.Key, group.As<GroupState>(), group.ETag));
             }
@@ -73,14 +81,18 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
                 if (row is null && (await store.Query("directory", DevicePrefix(user.Id), DevicePrefix(user.Id) + "~", 5)).Count >= 5)
                     throw ApiException.Conflict("Five devices are already registered. Disable notifications on an earlier device first.");
                 var old = row?.As<PushDevice>();
-                var sameScope = old?.CredentialHash == user.CredentialHash && old.Input.GroupId == input.GroupId &&
-                    old.Input.MembershipId == input.MembershipId && old.ExpiresAt > clock.GetUtcNow() && claim?.As<string>() == key;
                 var now = clock.GetUtcNow();
-                var device = new PushDevice(input, user.CredentialHash,
-                    input.Logs ? sameScope ? old?.LogsSince ?? now : now : null,
-                    input.Wishlist ? sameScope ? old?.WishlistSince ?? now : now : null, now.AddDays(30),
-                    input.Replies ? sameScope ? old?.RepliesSince ?? now : now : null,
-                    input.Reactions ? sameScope ? old?.ReactionsSince ?? now : now : null);
+                var previous = old?.CredentialHash == user.CredentialHash && old.ExpiresAt > now && claim?.As<string>() == key
+                    ? old.ActiveConsents() : [];
+                var consents = subscriptions.Select(s =>
+                {
+                    var prior = previous.FirstOrDefault(c => c.GroupId == s.GroupId && c.MembershipId == s.MembershipId);
+                    return new PushConsent(s.GroupId, s.MembershipId, s.Logs ? prior?.LogsSince ?? now : null,
+                        s.Wishlist ? prior?.WishlistSince ?? now : null, s.Replies ? prior?.RepliesSince ?? now : null,
+                        s.Reactions ? prior?.ReactionsSince ?? now : null);
+                }).ToArray();
+                var device = new PushDevice(new(input.Platform, input.Token, null, null, false, false),
+                    user.CredentialHash, now.AddDays(30), consents);
                 writes.Add(Write.Put(key, device, row?.ETag));
                 writes.Add(Write.Put(ClaimKey(input), key, claim?.ETag));
             }
@@ -97,18 +109,35 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
 
     public async Task CleanupDevices(string identityId)
     {
+        var rows = await store.Query("directory", DevicePrefix(identityId), DevicePrefix(identityId) + "~", 5);
+        if (rows.Count == 0) return;
         var identity = (await store.Get("directory", "i_" + identityId))?.As<IdentityState>();
-        var group = identity?.GroupId is { } id ? (await store.Get("directory", "g_" + id))?.As<GroupState>() : null;
-        var membership = group?.Members.SingleOrDefault(m => m.IdentityId == identityId)?.MembershipId;
-        foreach (var row in await store.Query("directory", DevicePrefix(identityId), DevicePrefix(identityId) + "~", 5))
+        var memberships = new Dictionary<string, string?>();
+        foreach (var row in rows)
         {
             var device = row.As<PushDevice>();
             var claim = await store.Get("directory", ClaimKey(device.Input));
+            var saved = device.ActiveConsents();
+            var kept = new List<PushConsent>();
             if (device.ExpiresAt > clock.GetUtcNow() && device.CredentialHash == identity?.CredentialHash &&
-                device.Input.GroupId == identity?.GroupId && device.Input.MembershipId == membership &&
-                claim?.As<string>() == row.Key) continue;
-            var writes = new List<Write> { Write.Delete(row) };
-            if (claim?.As<string>() == row.Key) writes.Add(Write.Delete(claim));
+                claim?.As<string>() == row.Key)
+            {
+                foreach (var consent in saved)
+                {
+                    if (!identity.HasMembership(consent.GroupId, consent.MembershipId)) continue;
+                    if (!memberships.TryGetValue(consent.GroupId, out var membership))
+                    {
+                        var group = (await store.Get("directory", "g_" + consent.GroupId))?.As<GroupState>();
+                        membership = group?.Members.SingleOrDefault(m => m.IdentityId == identityId)?.MembershipId;
+                        memberships[consent.GroupId] = membership;
+                    }
+                    if (membership == consent.MembershipId) kept.Add(consent);
+                }
+            }
+            if (kept.Count > 0 && kept.Count == saved.Count) continue;
+            var writes = new List<Write> { kept.Count == 0 ? Write.Delete(row) :
+                Write.Put(row.Key, device with { Consents = kept }, row.ETag) };
+            if (kept.Count == 0 && claim?.As<string>() == row.Key) writes.Add(Write.Delete(claim));
             try { await store.Commit("directory", writes); }
             catch (ApiException e) when (e.Status == 409) { }
         }
@@ -125,7 +154,7 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
         }
     }
 
-    private static void Validate(PutPushDevice input)
+    private static IReadOnlyList<PushSubscription> Validate(PutPushDevice input)
     {
         if (input.Platform is not ("apple" or "fcmV1")) throw ApiException.Bad("Unsupported push platform.");
         if (string.IsNullOrEmpty(input.Token) || input.Token.Length > 4096 ||
@@ -133,12 +162,25 @@ public sealed class PushService(IStore store, IPushSender sender, TimeProvider c
             throw ApiException.Bad("Invalid push token.");
         if (input.Platform == "apple" && (input.Token.Length != 64 || input.Token.Any(c => !Uri.IsHexDigit(c))))
             throw ApiException.Bad("Invalid APNs token.");
-        if (input.HasEnabledAlerts())
+        if (input.Subscriptions is { } subscriptions)
         {
-            Security.Uuid(input.GroupId ?? "");
-            Security.Uuid(input.MembershipId ?? "");
+            if (input.GroupId is not null || input.MembershipId is not null || input.Logs || input.Wishlist ||
+                input.Replies || input.Reactions || subscriptions.Count > DirectoryService.CircleLimit)
+                throw ApiException.Bad("Provide only the desired circle subscriptions.");
+            var groups = new HashSet<string>();
+            foreach (var s in subscriptions)
+            {
+                if (s is null || !(s.Logs || s.Wishlist || s.Replies || s.Reactions) || !groups.Add(Security.Uuid(s.GroupId)))
+                    throw ApiException.Bad("Provide one enabled subscription per circle.");
+                Security.Uuid(s.MembershipId);
+            }
+            return subscriptions;
         }
-        else if (input.GroupId is not null || input.MembershipId is not null)
+        if (input.HasEnabledAlerts())
+            return [new(Security.Uuid(input.GroupId ?? ""), Security.Uuid(input.MembershipId ?? ""),
+                input.Logs, input.Wishlist, input.Replies, input.Reactions)];
+        if (input.GroupId is not null || input.MembershipId is not null)
             throw ApiException.Bad("Disabled notifications must omit circle membership.");
+        return [];
     }
 }

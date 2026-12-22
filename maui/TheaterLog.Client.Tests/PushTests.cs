@@ -4,6 +4,60 @@ namespace TheaterLog.Client.Tests;
 
 public sealed class PushTests
 {
+    [Fact]
+    public async Task LegacyConsentMigratesToExactPairAndMultiRegistrationReplacesWholeList()
+    {
+        await using var h = await Setup();
+        var vault = new PushVault();
+        var platform = new PushPlatform();
+        var coordinator = new PushCoordinator(h.Session, vault, platform);
+        await coordinator.InitializeAsync();
+        await coordinator.SetAsync(true, false, reactions: true);
+        var first = TestData.Circle;
+        var other = first with { Id = "other", MembershipId = "family", Name = "Family" };
+        h.Server.Groups = [other, first];
+        await h.Session.SyncAsync();
+        h.Server.Log.Clear();
+        await coordinator.RefreshAsync();
+        Assert.True(coordinator.For(first).Logs);
+        Assert.True(coordinator.For(first).Reactions);
+        Assert.False(coordinator.For(other).Logs);
+        Assert.Equal(first.MembershipId, Assert.Single(LastRegistration()).MembershipId);
+        await coordinator.SetAsync(false, true, replies: true, target: other);
+        Assert.Equal(first.Id, h.State.Group?.Id);
+        Assert.Equal([new PushSubscription(first.Id, first.MembershipId, true, false, false, true),
+            new PushSubscription(other.Id, other.MembershipId, false, true, true, false)], LastRegistration());
+        h.Server.Log.Clear();
+        await h.Session.SelectGroupAsync(other);
+        await coordinator.RefreshAsync();
+        Assert.Empty(h.Server.Requests(HttpMethod.Put, "notifications/device"));
+        Assert.True(coordinator.State.Replies);
+        h.Server.Groups = [other, first with { MembershipId = "rotated" }];
+        await h.Session.SyncAsync();
+        await coordinator.RefreshAsync();
+        Assert.Equal(other.MembershipId, Assert.Single(LastRegistration()).MembershipId);
+        h.Server.Offline = true;
+        await coordinator.SetAsync(false, false, target: other);
+        Assert.Contains("not confirmed", coordinator.State.Status);
+        h.Server.Offline = false;
+        var serialized = JsonSerializer.Serialize(vault.Saved, ClientJson.Default.PushLocalState);
+        vault.Saved = JsonSerializer.Deserialize(serialized, ClientJson.Default.PushLocalState);
+        var restarted = new PushCoordinator(h.Session, vault, platform);
+        await restarted.InitializeAsync();
+        Assert.Empty(LastRegistration());
+
+        IReadOnlyList<PushSubscription> LastRegistration()
+        {
+            var body = h.Server.Requests(HttpMethod.Put, "notifications/device").Last().Body;
+            var registration = JsonSerializer.Deserialize(body, ClientJson.Default.PutPushDevice)!;
+            Assert.Null(registration.GroupId);
+            Assert.Null(registration.MembershipId);
+            Assert.False(registration.Logs || registration.Wishlist || registration.Replies || registration.Reactions);
+            Assert.NotNull(registration.Subscriptions);
+            return registration.Subscriptions;
+        }
+    }
+
     [Theory]
     [InlineData(true, true, true, false)]
     [InlineData(false, false, true, false)]

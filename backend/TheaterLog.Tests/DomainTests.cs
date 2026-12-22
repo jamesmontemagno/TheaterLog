@@ -57,8 +57,11 @@ public sealed class DomainTests
         Assert.Equal("Friday Crew", (await f.Directory.GetGroup(user.IdentityId, group.Id)).Name);
     }
 
-    [Fact]
-    public async Task ConcurrentJoinsCannotCreateTwoActiveMemberships()
+    [Theory]
+    [InlineData(0, false, 2)]
+    [InlineData(4, false, 1)]
+    [InlineData(0, true, 1)]
+    public async Task ConcurrentJoinsPreserveEachSuccessAndEnforceLimits(int existing, bool duplicate, int successes)
     {
         var store = new MemoryStore();
         var f = new Fixture(store);
@@ -66,7 +69,8 @@ public sealed class DomainTests
         var b = await f.Directory.CreateIdentity();
         var user = await f.Directory.CreateIdentity();
         var first = await f.Directory.CreateGroup(a.IdentityId, "A", "A");
-        var second = await f.Directory.CreateGroup(b.IdentityId, "B", "B");
+        var second = duplicate ? first : await f.Directory.CreateGroup(b.IdentityId, "B", "B");
+        for (var i = 0; i < existing; i++) await f.Directory.CreateGroup(user.IdentityId, $"Owned {i}", "Owner");
         var arrived = 0;
         var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         store.BeforeCommit = async (partition, writes) =>
@@ -78,14 +82,88 @@ public sealed class DomainTests
             }
         };
         var results = await Task.WhenAll(Attempt(first), Attempt(second));
-        Assert.Single(results, r => r);
+        Assert.Equal(successes, results.Count(r => r));
         var state = await f.Directory.Me(user.IdentityId);
-        Assert.NotNull(state.Group);
+        Assert.Equal(existing + successes, state.Groups!.Count);
+        foreach (var group in new[] { first, second })
+        {
+            var roster = (await f.Directory.GetGroup(group.OwnerId, group.Id)).Members;
+            Assert.Equal(state.Groups.Count(g => g.Id == group.Id), roster.Count(m => m.IdentityId == user.IdentityId));
+        }
+        if (existing == 4)
+            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() =>
+                f.Directory.CreateGroup(user.IdentityId, "Sixth", "Owner"))).Status);
         async Task<bool> Attempt(Group group)
         {
             try { await f.Directory.JoinGroup(user.IdentityId, group.JoinCode!, "User"); return true; }
             catch (ApiException e) when (e.Status == 409) { return false; }
         }
+    }
+
+    [Fact]
+    public async Task FullCircleCannotBeJoinedAndAFreeSlotDoesNotAllowDuplicateMembership()
+    {
+        var f = new Fixture();
+        var owner = (await f.Directory.CreateIdentity()).IdentityId;
+        var group = await f.Directory.CreateGroup(owner, "Full house", "Owner");
+        var first = (await f.Directory.CreateIdentity()).IdentityId;
+        await f.Directory.JoinGroup(first, group.JoinCode!, "First");
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() =>
+            f.Directory.JoinGroup(first, group.JoinCode!, "Duplicate"))).Status);
+        for (var i = 2; i < 20; i++)
+            await f.Directory.JoinGroup((await f.Directory.CreateIdentity()).IdentityId, group.JoinCode!, "Member");
+        var last = (await f.Directory.CreateIdentity()).IdentityId;
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() =>
+            f.Directory.JoinGroup(last, group.JoinCode!, "Last"))).Status);
+        Assert.Empty((await f.Directory.Me(last)).Groups!);
+        Assert.Equal(20, (await f.Directory.GetGroup(owner, group.Id)).Members.Count);
+    }
+
+    [Fact]
+    public async Task LegacyIdentityRetainsItsIncarnationAndDiaryAcrossAddingAndRemovingOtherCircles()
+    {
+        var f = new Fixture();
+        var me = (await f.Directory.CreateIdentity()).IdentityId;
+        var other = (await f.Directory.CreateIdentity()).IdentityId;
+        var original = await f.Directory.CreateGroup(me, "Original", "Me");
+        var row = (await f.Store.Get("directory", "i_" + me))!;
+        var user = row.As<IdentityState>();
+        await f.Store.Commit("directory", [Write.Put(row.Key,
+            new { user.Id, user.CredentialHash, user.RecoveryHash, GroupId = original.Id }, row.ETag)]);
+        Assert.Equal(original.MembershipId, Assert.Single((await f.Directory.Me(me)).Groups!).MembershipId);
+        var privateVisit = await f.Diary.Put(me, Security.Id(), f.Input());
+        var first = await f.Diary.Put(me, Security.Id(), f.Input(original));
+        var second = await f.Directory.CreateGroup(other, "Other", "Owner");
+        var joined = await f.Directory.JoinGroup(me, second.JoinCode!, "Guest");
+        await f.Diary.Put(me, Security.Id(), f.Input(joined));
+        await f.Directory.UnshareAll(me, second.Id);
+        Assert.Empty((await f.Groups.Feed(other, second.Id, null, 10)).Items);
+        Assert.NotEqual(joined.MembershipId, (await f.Directory.GetGroup(me, second.Id)).MembershipId);
+        await f.Directory.Leave(other, second.Id, me);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.GetGroup(me, second.Id))).Status);
+        await f.Directory.JoinGroup(me, second.JoinCode!, "Me again");
+        Assert.Empty((await f.Groups.Feed(other, second.Id, null, 10)).Items);
+        await f.Directory.DeleteGroup(other, second.Id);
+        Assert.Null(await f.Store.Get("directory", "j_" + Security.Hash(second.JoinCode!)));
+        Assert.Equal(original.MembershipId, Assert.Single((await f.Directory.Me(me)).Groups!).MembershipId);
+        Assert.Equal(first.Id, Assert.Single((await f.Groups.Feed(me, original.Id, null, 10)).Items).Id);
+        var diary = (await f.Diary.Diary(me, null, 10)).Items;
+        Assert.Equal(3, diary.Count);
+        Assert.Contains(privateVisit, diary);
+    }
+
+    [Fact]
+    public async Task MismatchedIdentityAndRosterIncarnationsCannotReadOrAdministerCircle()
+    {
+        var f = new Fixture();
+        var me = (await f.Directory.CreateIdentity()).IdentityId;
+        var group = await f.Directory.CreateGroup(me, "Crew", "Owner");
+        var row = (await f.Store.Get("directory", "i_" + me))!;
+        var user = row.As<IdentityState>() with { GroupId = group.Id, Memberships = [new(group.Id, Security.Id())] };
+        await f.Store.Commit("directory", [Write.Put(row.Key, user, row.ETag)]);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.GetGroup(me, group.Id))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.DeleteGroup(me, group.Id))).Status);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.Me(me))).Status);
     }
 
     [Fact]

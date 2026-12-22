@@ -41,19 +41,20 @@ struct MovieDetailsTests {
             MetadataCacheRecord(movieId: $0, expiresAt: now.addingTimeInterval(Double($0)))
         }
 
-        @Test func hardRetentionRemovesOldMetadataEvenWhenUnavailable() {
-            let details = MovieDetails(movieId: 42, fetchedAt: now)
-            let entry = CachedMovieDetails(details: details)
-            #expect(entry.retained(at: now.addingTimeInterval(MovieDetailsCachePolicy.retention - 1)) == entry)
-            #expect(entry.retained(at: now.addingTimeInterval(MovieDetailsCachePolicy.retention)) == nil)
-            let negative = CachedMovieDetails(details: details,
-                unavailableUntil: now.addingTimeInterval(MovieDetailsCachePolicy.retention + 10))
-            let retained = negative.retained(at: now.addingTimeInterval(MovieDetailsCachePolicy.retention))
-            #expect(retained?.details == nil)
-            #expect(retained?.unavailable == true)
-        }
         let evicted = MovieDetailsCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1, 2])
         #expect(evicted == [3, 4, 5])
         #expect(MovieDetailsCachePolicy.evictionIDs(records: records, protectedMovieIDs: [1, 2], limit: 0).count == 203)
+    }
+
+    @Test func hardRetentionRemovesOldMetadataEvenWhenUnavailable() {
+        let details = MovieDetails(movieId: 42, fetchedAt: now)
+        let entry = CachedMovieDetails(details: details)
+        #expect(entry.retained(at: now.addingTimeInterval(MovieDetailsCachePolicy.retention - 1)) == entry)
+        #expect(entry.retained(at: now.addingTimeInterval(MovieDetailsCachePolicy.retention)) == nil)
+        let negative = CachedMovieDetails(details: details,
+            unavailableUntil: now.addingTimeInterval(MovieDetailsCachePolicy.retention + 10))
+        let retained = negative.retained(at: now.addingTimeInterval(MovieDetailsCachePolicy.retention))
+        #expect(retained?.details == nil)
+        #expect(retained?.unavailable == true)
     }
 }

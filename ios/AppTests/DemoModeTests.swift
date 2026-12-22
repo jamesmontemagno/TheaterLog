@@ -5,6 +5,13 @@ import TheaterLogCore
 
 @Suite("Isolated demo mode") @MainActor
 struct DemoModeTests {
+    @Test func recoveryCodeAccountIsScopedToIdentity() {
+        let first = PasswordManagerSave.accountName(for: "00000000-0000-0000-0000-000000000001")
+        let second = PasswordManagerSave.accountName(for: "00000000-0000-0000-0000-000000000002")
+        #expect(first == "TheaterLog recovery code · 00000000-0000-0000-0000-000000000001")
+        #expect(first != second)
+    }
+
     @Test func switchingDoesNotMoveExistingVisitsOrWishlistShares() async throws {
         let model = try AppModel.demo()
         await model.start()

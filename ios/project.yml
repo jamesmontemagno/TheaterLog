@@ -39,6 +39,7 @@ targets:
         aps-environment: "$(APS_ENVIRONMENT)"
         com.apple.developer.associated-domains:
           - webcredentials:theaterlog.app
+          - applinks:theaterlog.app
     settings:
       configs:
         Debug:

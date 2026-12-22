@@ -4,6 +4,38 @@ import Testing
 import TheaterLogCore
 @testable import TheaterLog
 
+@Suite("Recovery code identity") @MainActor
+struct RecoveryCodeIdentityTests {
+    @Test(arguments: [1, 2])
+    func recoveryCodeStaysPairedWithResponseWhenCredentialWriteFails(_ failingWrite: Int) async throws {
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "previous-identity"
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: RecoveryTransport())
+        var writes = 0
+        let model = AppModel(store: store, isolated: true, apiClient: api, credentialWriter: { _ in
+            writes += 1
+            if writes == failingWrite { throw CocoaError(.fileWriteUnknown) }
+        })
+        model.isOnline = false
+
+        await model.authenticate(recovery: "old-code")
+
+        #expect(writes == failingWrite)
+        #expect(model.recoveryCode?.identityId == "recovered-identity")
+        #expect(model.recoveryCode?.code == "new-recovery-code")
+        #expect(model.errorMessage != nil)
+        if failingWrite == 1 { #expect(model.identityId == "previous-identity") }
+    }
+}
+
+private struct RecoveryTransport: HTTPTransport {
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let body = #"{"identityId":"recovered-identity","credential":"test-credential","recoveryCode":"new-recovery-code"}"#
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 @Suite("Multiple circles on one device") @MainActor
 struct CirclePersistenceTests {
     let a = DemoCatalog.group

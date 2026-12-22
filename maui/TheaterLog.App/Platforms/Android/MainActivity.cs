@@ -14,9 +14,12 @@ namespace TheaterLog.App;
     LaunchMode = LaunchMode.SingleTop,
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode |
         ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
+    DataScheme = "https", DataHost = "theaterlog.app", DataPath = "/join/", AutoVerify = true)]
 public class MainActivity : MauiAppCompatActivity
 {
     private FrameLayout? privacyCover;
+    private string? pendingLaunchInvite;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -26,6 +29,8 @@ public class MainActivity : MauiAppCompatActivity
 #endif
         base.OnCreate(savedInstanceState);
         if (savedInstanceState is null) OpenCircleFromNotification(Intent);
+        if (savedInstanceState is null && (Intent?.Flags & ActivityFlags.LaunchedFromHistory) == 0)
+            CaptureCircleInvite(Intent);
         // Diary entries, reviews and codes stay out of the recents thumbnail, matching the iOS privacy screen.
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) SetRecentsScreenshotEnabled(false);
     }
@@ -45,6 +50,26 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnNewIntent(intent);
         OpenCircleFromNotification(intent);
+        CaptureCircleInvite(intent);
+    }
+
+    private void CaptureCircleInvite(Intent? intent)
+    {
+        if (intent?.Action != Intent.ActionView || intent.DataString is not { } link) return;
+        pendingLaunchInvite = link;
+        intent.SetAction(null);
+        intent.SetData(null);
+        DeliverCircleInvite();
+    }
+
+    private void DeliverCircleInvite()
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (pendingLaunchInvite is not { } link || IPlatformApplication.Current is not { } platform) return;
+            pendingLaunchInvite = null;
+            platform.Services.GetRequiredService<AppNavigator>().InviteTapped(link);
+        });
     }
 
     private static void OpenCircleFromNotification(Intent? intent)
@@ -63,6 +88,7 @@ public class MainActivity : MauiAppCompatActivity
     protected override void OnResume()
     {
         base.OnResume();
+        DeliverCircleInvite();
         if (privacyCover?.Parent is ViewGroup parent) parent.RemoveView(privacyCover);
     }
 

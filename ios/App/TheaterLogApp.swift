@@ -43,14 +43,21 @@ struct TheaterLogApp: App {
                     try UITestFixture.seedCircle(store, disabled: arguments.contains("-ui-testing-invite-disabled"),
                                                  member: arguments.contains("-ui-testing-invite-member"))
                 }
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-circle-limit") {
+                    try UITestFixture.seedCircleLimit(store)
+                }
                 #endif
                 let appModel = AppModel(store: store, isolated: isolated)
                 #if DEBUG
                 if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-recovery-code") {
-                    appModel.recoveryCode = "ui-test-recovery-code-not-a-credential"
+                    appModel.recoveryCode = .init(identityId: "ui-test-identity", code: "ui-test-recovery-code-not-a-credential")
                 }
                 if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-revoked") {
                     appModel.errorMessage = AppModel.revokedCredentialMessage
+                }
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-pending-circle-invite") {
+                    appModel.isAuthenticated = true
+                    appModel.pendingCircleInvite = "ABCDEFGH"
                 }
                 #endif
                 _model = State(initialValue: appModel)
@@ -182,6 +189,17 @@ struct RootView: View {
     @State private var settings = false
     @State private var selectedTab = 0
     @State private var proposedCircle: TheaterLogCore.Group?
+    @State private var inviteToPresent: PendingInvite?
+    private struct PendingInvite: Identifiable {
+        let id = UUID()
+        let code: String
+    }
+    private var readyInvite: String? {
+        guard model.startupComplete, model.isAuthenticated, !model.isDemo, scenePhase == .active,
+              !model.editingVisit, !model.isBusy, model.recoveryCode == nil, model.errorMessage == nil,
+              proposedCircle == nil, inviteToPresent == nil else { return nil }
+        return model.pendingCircleInvite
+    }
     private var readyToOpen: String? {
         guard model.startupComplete, scenePhase == .active, !model.editingVisit, !model.isSyncing, !model.isBusy,
               model.recoveryCode == nil, model.errorMessage == nil, proposedCircle == nil else { return nil }
@@ -250,6 +268,32 @@ struct RootView: View {
         } message: { Text(model.errorMessage ?? "") }
         .sheet(isPresented: Binding(get: { model.recoveryCode != nil }, set: { if !$0 { model.recoveryCode = nil } })) {
             RecoveryCodeView().theaterContentColors(theme: theme)
+        }
+        .sheet(item: $inviteToPresent) { invite in
+            GroupSetupView(inviteCode: invite.code).theaterContentColors(theme: theme)
+        }
+        .onOpenURL { url in
+            guard !model.isDemo else { return }
+            if let code = CircleInviteLink.code(from: url) {
+                model.pendingCircleInvite = code
+            } else {
+                model.errorMessage = "This invite link is invalid. Ask the circle owner for a new link."
+            }
+        }
+        .task(id: readyInvite) {
+            guard let code = readyInvite else { return }
+            while isPresentingModal {
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            }
+            guard !Task.isCancelled, readyInvite == code else { return }
+            model.pendingCircleInvite = nil
+            if model.directory.canAdd {
+                inviteToPresent = PendingInvite(code: code)
+            } else {
+                model.errorMessage = model.groups.count >= CircleDirectory.limit
+                    ? "You can own or join up to five circles in total. Leave or delete a circle to add another."
+                    : "This server supports one circle. Update the server to add another."
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.sync() } }

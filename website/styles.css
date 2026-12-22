@@ -352,6 +352,10 @@ code,
   padding-left: 1.2rem;
 }
 
+.prose .badges {
+  padding-left: 0;
+}
+
 .prose li {
   margin-bottom: 0.4rem;
 }
@@ -370,6 +374,32 @@ code,
 
 .callout p:last-child {
   margin-bottom: 0;
+}
+
+.invite-code {
+  display: block;
+  width: 100%;
+  margin-block: 0.4rem 1rem;
+  padding: 0.75rem;
+  color: var(--text);
+  background: var(--canvas);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  font: 600 1.25rem var(--font-mono);
+}
+
+.invite-copy {
+  padding: 0.7rem 1rem;
+  color: var(--text);
+  background: var(--canvas);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font: 600 1rem var(--font-body);
+  cursor: pointer;
+}
+
+.invite-copy:hover {
+  color: var(--accent);
 }
 
 .faq details {

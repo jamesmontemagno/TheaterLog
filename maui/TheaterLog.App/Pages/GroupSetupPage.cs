@@ -16,7 +16,9 @@ public sealed class GroupSetupPage : AppPage
     private readonly Label explanation = Ui.Secondary(null, TextRole.BodyMedium);
     private readonly string? identity;
 
-    public GroupSetupPage(SessionHost host) : base(host, "Your circle")
+    public GroupSetupPage(SessionHost host) : this(host, null) { }
+
+    public GroupSetupPage(SessionHost host, string? inviteCode) : base(host, "Your circle")
     {
         identity = State.IdentityId;
         Shell.SetTabBarIsVisible(this, false);
@@ -52,7 +54,12 @@ public sealed class GroupSetupPage : AppPage
                 }
             }
         };
-        UpdateMode();
+        if (inviteCode is not null)
+        {
+            mode.SelectedIndex = 1;
+            value.Text = inviteCode;
+        }
+        else UpdateMode();
     }
 
     protected override void Render(SessionState state) => Update();

@@ -243,12 +243,20 @@ public sealed partial class CircleDetailsPage(SessionHost host) : SettingsSurfac
             {
                 var codeLabel = Ui.Text(code, TextRole.TitleMedium, Palette.Gold);
                 codeLabel.FontFamily = Fonts.Mono;
-                rows.Add(Ui.ListItem("Invite code", null, Icons.Key,
-                    Enabled(Ui.IconButton(Icons.Share, "Share invite code", async (_, _) =>
+                var inviteActions = new HorizontalStackLayout { Spacing = 4 };
+                inviteActions.Add(Enabled(Ui.IconButton(Icons.Copy, "Copy invite code", (_, _) =>
+                {
+                    if (State.Groups.Any(g => g.MembershipId == group.MembershipId && g.OwnerId == State.IdentityId && g.JoinCode == code))
                     {
-                        if (State.Groups.Any(g => g.MembershipId == group.MembershipId && g.OwnerId == State.IdentityId && g.JoinCode == code))
-                            await ShareInvite(group.Name, code);
-                    }), admin)));
+                        if (!DeviceServices.CopySensitive("TheaterLog invite code", code)) Toast("Invite code copied.");
+                    }
+                }), admin));
+                inviteActions.Add(Enabled(Ui.IconButton(Icons.Share, "Share invite link", async (_, _) =>
+                {
+                    if (State.Groups.Any(g => g.MembershipId == group.MembershipId && g.OwnerId == State.IdentityId && g.JoinCode == code))
+                        await ShareInvite(group.Name, code);
+                }), admin));
+                rows.Add(Ui.ListItem("Invite code", null, Icons.Key, inviteActions));
                 rows[^1] = WithSupportingView((Grid)rows[^1], codeLabel);
             }
             else
@@ -441,8 +449,8 @@ public sealed partial class CircleDetailsPage
     private static async Task ShareInvite(string group, string code) =>
         await Share.Default.RequestAsync(new ShareTextRequest
         {
-            Title = "Share invite code",
-            Text = $"Join “{group}” on TheaterLog with the invite code {code}"
+            Title = "Share invite link",
+            Text = $"Join “{group}” on TheaterLog: {CircleInviteLink.Create(code)}"
         });
 
     /// <summary>Puts <paramref name="supporting"/> under the title of a <see cref="Ui.ListItem"/>.</summary>

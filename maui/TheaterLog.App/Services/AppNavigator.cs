@@ -13,7 +13,58 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
     private Window? window;
     private bool changingTheme;
     private string? pendingMembership;
+    private string? pendingInvite;
+    private bool pendingInvalidInvite;
     private bool routing;
+
+    public void InviteTapped(string link)
+    {
+        if (host.IsDemo) return;
+        if (!CircleInviteLink.TryParse(link, out var code))
+        {
+            pendingInvalidInvite = true;
+            RetryInvite();
+            return;
+        }
+        pendingInvite = code;
+        RetryInvite();
+    }
+
+    private async Task RouteInviteAsync(MainShell shell)
+    {
+        if (routing || window?.Page != shell || !shell.CanOpenInvite || !host.State.CanEdit) return;
+        if (pendingInvalidInvite)
+        {
+            pendingInvalidInvite = false;
+            routing = true;
+            try
+            {
+                await shell.DisplayAlertAsync("TheaterLog", "This invite link is invalid. Ask the circle owner for a new link.", "OK");
+            }
+            finally
+            {
+                routing = false;
+                RetryInvite();
+            }
+            return;
+        }
+        if (pendingInvite is not { } code) return;
+        pendingInvite = null;
+        routing = true;
+        try
+        {
+            await shell.Navigation.PushAsync(new GroupSetupPage(host, code));
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+        {
+            pendingInvite ??= code;
+            await shell.DisplayAlertAsync("TheaterLog", "Couldn’t open the invite. Close the current screen and try again.", "OK");
+        }
+        finally
+        {
+            routing = false;
+        }
+    }
 
     public void NotificationTapped(string membershipId)
     {
@@ -45,6 +96,7 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
         finally
         {
             routing = false;
+            RetryInvite();
             if (pendingMembership is not null) _ = RouteNotificationAsync(shell);
         }
     }
@@ -94,6 +146,7 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
         void OnLoaded(object? sender, EventArgs e)
         {
             shell.Loaded -= OnLoaded;
+            RetryInvite();
             _ = RouteNotificationAsync(shell);
         }
     }
@@ -192,6 +245,7 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
     {
         // Deleting the identity returns to onboarding from anywhere inside the app.
         if (state.Status == AccountStatus.Onboarding && window?.Page is MainShell) ShowWelcome();
+        else RetryInvite();
     }
 
     private static NavigationPage Onboarding(Page root)
@@ -215,10 +269,20 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
         await MainThread.InvokeOnMainThreadAsync(async () =>
         {
             await RefreshSystemThemeAsync();
+            RetryInvite();
             RetryNotification();
         });
 
-    private void OnModalPopped(object? sender, ModalPoppedEventArgs e) => MainThread.BeginInvokeOnMainThread(RetryNotification);
+    private void OnModalPopped(object? sender, ModalPoppedEventArgs e) => MainThread.BeginInvokeOnMainThread(() =>
+    {
+        RetryInvite();
+        RetryNotification();
+    });
+
+    private void RetryInvite()
+    {
+        if (window?.Page is MainShell { IsLoaded: true } shell) _ = RouteInviteAsync(shell);
+    }
 
     private void RetryNotification()
     {

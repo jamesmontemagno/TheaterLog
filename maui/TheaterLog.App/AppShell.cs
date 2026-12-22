@@ -45,7 +45,9 @@ public sealed class MainShell : Shell
 
     internal bool CanOpenAlert => Navigation.ModalStack.Count == 0 &&
         CurrentPage is not (EditorPage or GroupSetupPage or RecoverPage or RecoveryCodePage) &&
-        !tabs[0].Tab.Stack.Any(p => p is EditorPage or GroupSetupPage or RecoverPage);
+        !tabs.Any(entry => entry.Tab.Stack.Any(p => p is EditorPage or GroupSetupPage or RecoverPage));
+
+    internal bool CanOpenInvite => CanOpenAlert && CurrentPage is DestinationPage;
 
     protected override async void OnNavigating(ShellNavigatingEventArgs args)
     {

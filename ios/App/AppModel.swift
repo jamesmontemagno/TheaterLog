@@ -43,6 +43,7 @@ import CryptoKit
     var isBusy = false
     var pushPreferences: [PushPreferences] = []
     var pendingPushMembership: String?
+    var pendingCircleInvite: String?
     private(set) var startupComplete = false
     var openCircleRequest = UUID()
     var editingVisit = false
@@ -56,7 +57,11 @@ import CryptoKit
     var canUsePush: Bool { !isolated && !isDemo }
     var errorMessage: String?
     private(set) var syncError: String?
-    var recoveryCode: String?
+    struct RecoveryCode {
+        let identityId: String
+        let code: String
+    }
+    var recoveryCode: RecoveryCode?
     var feedCursor: String?
     var revision = 0
     var identityId: String? { store.state.identityId }
@@ -87,6 +92,7 @@ import CryptoKit
     }
     @ObservationIgnored private var hydrationTask: Task<Void, Never>?
     @ObservationIgnored private let isolated: Bool
+    @ObservationIgnored private let credentialWriter: (String) throws -> Void
 
     struct Credential: Codable {
         var identityId: String
@@ -94,8 +100,10 @@ import CryptoKit
         var requiresReset: Bool = false
     }
 
-    init(store: LocalStore, isolated: Bool = false, apiClient: APIClient? = nil) {
+    init(store: LocalStore, isolated: Bool = false, apiClient: APIClient? = nil,
+         credentialWriter: @escaping (String) throws -> Void = { try KeychainVault.write($0, account: "credential") }) {
         self.store = store; self.isolated = isolated
+        self.credentialWriter = credentialWriter
         let configured = isolated ? nil : Bundle.main.object(forInfoDictionaryKey: "THEATERLOG_API_URL") as? String
         api = apiClient ?? APIClient(baseURL: URL(string: configured ?? "") ?? URL(string: "https://localhost.invalid/api/v1")!,
                                      transport: SentryTransport())
@@ -228,7 +236,7 @@ import CryptoKit
             } else {
                 result = try await api.send("POST", "identity", body: EmptyBody())
             }
-            recoveryCode = result.recoveryCode
+            recoveryCode = RecoveryCode(identityId: result.identityId, code: result.recoveryCode)
             pendingPushMembership = nil
             var record = Credential(identityId: result.identityId, token: result.credential, requiresReset: true)
             try saveCredential(record)
@@ -249,7 +257,7 @@ import CryptoKit
 
     private func saveCredential(_ credential: Credential) throws {
         let saved = String(decoding: try JSONEncoder().encode(credential), as: UTF8.self)
-        try KeychainVault.write(saved, account: "credential")
+        try credentialWriter(saved)
         pushCredentialFingerprint = SHA256.hash(data: Data(credential.token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 

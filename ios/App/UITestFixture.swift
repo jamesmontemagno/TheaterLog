@@ -21,9 +21,22 @@ import TheaterLogCore
     static func seedCircle(_ store: LocalStore, disabled: Bool, member: Bool) throws {
         store.state.identityId = DemoCatalog.identityId
         var group = DemoCatalog.group
-        if disabled { group.joinCode = nil }
+        group.joinCode = disabled ? nil : "ABCDEFGH"
         if member { group.ownerId = "demo-sam" }
         try store.setGroup(group)
+        try store.context.save()
+    }
+
+    static func seedCircleLimit(_ store: LocalStore) throws {
+        store.state.identityId = DemoCatalog.identityId
+        var directory = DemoCatalog.directory
+        for index in 2..<CircleDirectory.limit {
+            var group = DemoCatalog.group
+            group.id = "ui-test-circle-\(index)"
+            group.membershipId = "ui-test-membership-\(index)"
+            directory.upsert(group)
+        }
+        try store.setDirectory(directory)
         try store.context.save()
     }
 }

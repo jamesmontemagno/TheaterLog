@@ -36,10 +36,10 @@
       <h1>Privacy Policy</h1>
       <p class="meta">Effective December 22, 2026</p>
 
-      <p>TheaterLog is a private movie diary for iOS and Android, published by Refractored LLC (“we”, “us”). This policy explains what the TheaterLog apps and service store, why, and the choices you have. TheaterLog is designed to collect as little as possible: there is no email, password, or account profile, and your diary entries are private unless you choose to share them with your circle.</p>
+      <p>TheaterLog is a movie diary for iOS and Android, published by Refractored LLC (“we”, “us”). This policy explains what the TheaterLog apps and service store, why, and the choices you have. TheaterLog is designed to collect as little as possible: there is no email, password, or account profile. New visits default to sharing with your active circle; turn sharing off before saving to keep a visit private.</p>
 
       <div class="callout">
-        <p><strong>In short:</strong> no email or password, no ads, no tracking, no selling of data, and no GPS. Your visits are synced so you can recover them, and only the visits you explicitly share are visible to your private circle.</p>
+        <p><strong>In short:</strong> no email or password, no ads, no tracking, no selling of data, and no GPS. Your visits are synced so you can recover them. New visits are shared with your active circle by default; you can turn sharing off before saving.</p>
       </div>
 
       <h2 id="identity">Your anonymous identity</h2>
@@ -77,7 +77,7 @@
       <!-- REVIEW: Specify the Azure region(s) where data is hosted and any international data transfer language required for your users' jurisdictions. -->
 
       <h2 id="circle">Sharing with your circle</h2>
-      <p>You can create one private circle or join one with an invite code. Visits are private unless you choose to share them. Members of your current circle can see:</p>
+      <p>You can create or join private circles with invite codes. New visits default to sharing with the active circle; turn sharing off before saving to keep a visit private. Without an active circle, new visits are private. Members of your current circle can see:</p>
       <ul>
         <li>your display name,</li>
         <li>visits you share, including the movie, date, reaction, rating, review, and venue details you entered,</li>
@@ -120,14 +120,14 @@
       <h2 id="retention">Retention and deletion</h2>
       <p>We keep your synced diary and circle data for as long as your identity exists, so you can recover it. You are in control:</p>
       <ul>
-        <li><strong>Delete a visit:</strong> deleting a visit removes it from your diary and circle. A minimal record that the visit was deleted (without its contents) is kept so your other devices can sync the deletion.</li>
-        <li><strong>Withdraw shares:</strong> <em>Settings → Withdraw all my shares</em> removes your shared visits and wishlist items from the circle while keeping your private diary.</li>
-        <li><strong>Leave a circle:</strong> <em>Settings → Leave circle</em> removes your circle shares; your diary and personal wishlist stay private. Replies you wrote in that circle are erased.</li>
+        <li><strong>Delete a visit:</strong> deleting a visit removes it from your diary and circle. A deletion record retains the movie and viewing date so your other devices can sync the deletion; the review, venue, rating, and reaction are removed.</li>
+        <li><strong>Withdraw shares:</strong> <em>Settings → Withdraw all my shares</em> removes your shared visits and wishlist items from the circle while keeping your private diary. Replies you wrote throughout the circle and replies others left on your shared visits are erased.</li>
+        <li><strong>Leave a circle:</strong> <em>Settings → Leave circle</em> removes your circle shares; your diary and personal wishlist stay private. Replies you wrote in that circle and replies others left on your shared visits are erased.</li>
         <li><strong>Delete a circle (owners):</strong> <em>Settings → Delete circle</em> permanently deletes the circle, its feed, and its shared wishlist for everyone. Members keep their private diaries.</li>
-        <li><strong>Delete everything:</strong> <em>Settings → Delete identity and diary</em> permanently deletes your server identity and diary and erases this identity's data from the device. Access is revoked immediately and remaining server data is purged in the background. If you own a circle, transfer ownership or delete the circle first.</li>
+        <li><strong>Delete everything:</strong> <em>Settings → Delete identity and diary</em> permanently deletes your server identity and diary and erases this identity's data from the device. Access is revoked immediately and your identity's server data is purged in the background. Reactions you left on other members' visits are hidden but may remain in their server records. If you own a circle, transfer ownership or delete the circle first.</li>
       </ul>
+      <p>When you withdraw shares or leave a circle, reactions you left on other members' visits are also hidden, but may remain in their server records.</p>
       <p>Deleting the app removes the data stored on that device. Removal can't erase copies on other devices until they reconnect, and it can't retract screenshots or exports. Cached movie data is refreshed or removed automatically, and extended movie details are kept on your device no longer than 180 days.</p>
-      <!-- REVIEW: Confirm whether emoji reactions a deleted/departed member left on other members' visits are physically removed or only hidden (they are filtered by live membership; replies are explicitly swept by cleanup jobs). -->
       <!-- REVIEW: There is no automatic deletion of inactive identities in the code reviewed; confirm whether an inactivity retention limit should be stated. Also confirm how long Azure Table Storage point-in-time/soft-delete backups (if enabled) retain deleted data. -->
       <p>Because we don't collect your email or other identifying details, we can't find or delete your data on request unless you can still access it in the app. If you need help, contact us.</p>
 

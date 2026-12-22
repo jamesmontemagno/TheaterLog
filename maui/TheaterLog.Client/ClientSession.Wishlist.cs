@@ -36,64 +36,70 @@ public sealed partial class ClientSession
         foreach (var group in current.Groups)
         {
             var data = await store.SharedWishlistAsync(id, group);
-            choices.Add(new(group, current.CircleLabel(group), data.Desired(movieId), data.Status(movieId),
-                data.Pending.Any(p => p.MovieId == movieId && p.Conflict)));
+            var failed = data.Pending.FirstOrDefault(p => p.MovieId == movieId && p.Error is not null);
+            choices.Add(new(group, current.CircleLabel(group), data.Desired(movieId),
+                data.KnownDesired(movieId) is null ? "Sharing not checked" : data.Status(movieId),
+                data.Pending.Any(p => p.MovieId == movieId && p.Conflict), failed?.Error));
         }
         return choices;
     }
 
     /// <summary>
     /// Shares <paramref name="movie"/> with exactly the <paramref name="circles"/> picked (as displayed) and removes it from
-    /// the user's other circles. Only circles whose desired state changes get a queued intent; all are committed together.
+    /// the user's other circles. Unknown circles also get explicit intents; all are committed together.
     /// </summary>
-    public async Task ShareWishlistAsync(Movie movie, IReadOnlyCollection<Group> circles)
+    public async Task ShareWishlistAsync(Movie movie, IReadOnlyCollection<Group> circles, IReadOnlyList<Group>? displayedCircles = null)
     {
         var id = RequireActive();
         if (movie.Id <= 0) throw new ArgumentException("Choose a valid movie.");
         var current = State;
-        if (circles.Any(c => !current.Groups.Any(g => g.Id == c.Id && g.MembershipId == c.MembershipId)))
+        var displayed = displayedCircles ?? current.Groups;
+        if (circles.Any(c => !displayed.Any(g => DiaryMath.SharingSignature(g) == DiaryMath.SharingSignature(c))))
             throw new InvalidOperationException("Your circles changed. Choose again.");
-        var changed = new List<Group>();
-        foreach (var group in current.Groups)
-        {
-            var chosen = circles.FirstOrDefault(c => c.Id == group.Id);
-            var data = await store.SharedWishlistAsync(id, group);
-            if (data.Desired(movie.Id) == chosen is not null) continue;
-            if (data.Pending.Any(p => p.MovieId == movie.Id && p.Conflict))
-                throw new InvalidOperationException($"Sharing with {current.CircleLabel(group)} changed elsewhere. Retry the failed action first.");
-            changed.Add(chosen ?? group);
-        }
-        if (changed.Count == 0) return;
-        await store.CacheMoviesAsync(id, [movie]);
-        await store.ChangeSharedWishlistsAsync(id, changed, (group, data) =>
-        {
-            data.Pending.Add(new WishlistIntent(movie.Id, !data.Desired(movie.Id), Guid.NewGuid().ToString()));
-            return data;
-        });
+        if (!await store.SetSharedWishlistSelectionAsync(id, movie, displayed, circles.Select(c => c.Id).ToHashSet(StringComparer.Ordinal),
+            current.CircleLabel)) return;
         await PublishAsync();
         RequestSync();
     }
 
-    public async Task RetryWishlistAsync(int movieId)
+    public Task RetryWishlistAsync(int movieId) => RetryWishlistAsync(movieId, null);
+
+    /// <summary>Retries this movie's failed wishlist action in the specified circle, or the active circle if omitted.</summary>
+    public async Task RetryWishlistAsync(int movieId, Group? circle)
     {
         var selection = State;
+        var id = RequireActive();
+        var group = circle ?? selection.Group ?? throw new InvalidOperationException("Choose a circle first.");
         await operation.WaitAsync();
         try
         {
-            GuardSelection(selection);
-            var id = RequireActive();
-            var group = RequireGroup();
+            var retry = false;
+            var epoch = Interlocked.Read(ref generation);
             await store.ChangeSharedWishlistAsync(id, group, data =>
             {
                 // A definitive version conflict requires an explicit new intent. Lost responses keep the exact payload.
-                data.Pending.ReplaceAll(p => p.MovieId != movieId ? p : p.Conflict
-                    ? p with { MutationId = Guid.NewGuid().ToString(), Prepared = null, Conflict = false, Error = null }
-                    : p with { Error = null });
+                data.Pending.ReplaceAll(p =>
+                {
+                    if (p.MovieId != movieId || p.Error is null) return p;
+                    retry = true;
+                    return p.Conflict
+                        ? p with { MutationId = Guid.NewGuid().ToString(), Prepared = null, Conflict = false, Error = null }
+                        : p with { Error = null };
+                });
                 return data;
-            }, revision: selection.CircleRevision);
+            }, requireCurrentRoster: true, revision: circle is null ? selection.CircleRevision : null);
+            if (!retry) return;
+            await DrainWishlistAsync(id, group, epoch, CancellationToken.None, movieId);
+            var current = State;
+            if (current.Group is { } active && active.Id == group.Id && active.MembershipId == group.MembershipId)
+                await RefreshWishlistCoreAsync(id, active, epoch, current.CircleRevision, false, CancellationToken.None);
         }
-        finally { operation.Release(); }
-        await SyncAsync();
+        catch (ApiException error) when (error.Status == HttpStatusCode.Unauthorized)
+        {
+            await RevokeAsync();
+            throw;
+        }
+        finally { operation.Release(); await PublishSafelyAsync(); }
     }
 
     public async Task RefreshWishlistAsync(bool more = false, CancellationToken cancellation = default)
@@ -159,11 +165,12 @@ public sealed partial class ClientSession
         finally { operation.Release(); await PublishSafelyAsync(); }
     }
 
-    private async Task DrainWishlistAsync(string id, Group group, long epoch, CancellationToken cancellation)
+    private async Task DrainWishlistAsync(string id, Group group, long epoch, CancellationToken cancellation, int? onlyMovieId = null)
     {
         var blocked = new HashSet<int>();
         foreach (var intent in (await store.SharedWishlistAsync(id, group)).Pending)
         {
+            if (onlyMovieId is not null && intent.MovieId != onlyMovieId) continue;
             if (blocked.Contains(intent.MovieId)) continue;
             if (intent.Conflict) { blocked.Add(intent.MovieId); continue; }
             var current = intent;

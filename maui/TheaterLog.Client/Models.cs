@@ -134,9 +134,10 @@ public sealed record DiaryEntry(Viewing Value, Viewing? Server, EntryStatus Stat
 /// <param name="BaseVersion">The synced version the editor started from; null for new visits or pending drafts.</param>
 /// <param name="Audiences">The circles the user picked, as displayed (see <see cref="SessionState.AudienceFor(Group, DiaryEntry?)"/>).
 /// Empty keeps the visit private; each circle gets its own linked copy.</param>
+/// <param name="CopyBaseVersions">The editor's starting version for each existing copy, including the original.</param>
 public sealed record ViewingInput(string? ViewingId, Movie Movie, DateTimeOffset SeenDate, int? RatingHalfStars,
     string? Reaction, string? Review, string? Location, bool Share, string? BaseVersion = null, VisitAudience? Audience = null,
-    IReadOnlyList<VisitAudience>? Audiences = null);
+    IReadOnlyList<VisitAudience>? Audiences = null, IReadOnlyDictionary<string, string?>? CopyBaseVersions = null);
 
 /// <param name="Revision">The circle revision a new share was reviewed at; -1 when the visit is already shared there.</param>
 /// <param name="Roster">The circle's roster signature a new share was reviewed with; null when not checked.</param>
@@ -146,7 +147,7 @@ public sealed record VisitAudience(string IdentityId, string? GroupId, string? M
 /// <summary>Unsubmitted editor state, persisted so process death does not lose it.</summary>
 public sealed record EditorDraft(string? ViewingId, int MovieId, DateTimeOffset SeenDate, int? RatingHalfStars,
     string? Reaction, string? Review, bool AtHome, string? Venue, bool Share, DateTimeOffset UpdatedAt, VisitAudience? Audience = null,
-    IReadOnlyList<VisitAudience>? Audiences = null);
+    IReadOnlyList<VisitAudience>? Audiences = null, IReadOnlyDictionary<string, string?>? CopyBaseVersions = null);
 
 public sealed record SyncStatus(bool IsSyncing, bool IsOnline, DateTimeOffset? LastSyncedAt, string? LastError,
     string? FeedError)

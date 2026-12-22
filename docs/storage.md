@@ -145,6 +145,8 @@ Clients store each synced visit's server audience (group and membership incarnat
 
 A visit shared with several circles is stored as one viewing per circle, each a normal single-audience row. The copies carry the same optional `shareSetId` (a UUID). Clients collapse them into one diary entry and plan edits to reuse the copy already shared with each chosen circle. Added circles get new viewing IDs, and copies for removed circles are deleted. Feeds, reactions, replies, and pushes stay per copy. On iOS, a visit pulled for an unknown membership triggers another directory read, so a circle joined on another device is recognized in the same sync.
 
+The editor captures each linked copy's version when it opens, so a background sync cannot silently change the version the user is editing. Keeping a conflicting edit privately clears both its audience and `shareSetId`, so the recovered visit is independent of the remaining shared copies.
+
 ### iOS local persistence
 
 `LocalStore` in `ios/App/Persistence.swift` uses SwiftData for viewing drafts, cached movie metadata, cached feed items, pending writes, and account state. The pending write is saved with the local draft, allowing changes to survive offline periods and app restarts. Prepared mutations retain the exact payload, `mutationId`, and expected version when retried.

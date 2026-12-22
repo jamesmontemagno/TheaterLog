@@ -256,23 +256,28 @@ struct WishlistPendingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
     let movieId: Int
+    var share: AppModel.CircleWishlistShare?
     var body: some View {
-        if let intent = model.sharedWishlist?.intent(for: movieId) {
+        let intent = share == nil ? model.sharedWishlist?.intent(for: movieId) : share?.pending
+        let next = share == nil ? model.sharedWishlist?.outbox.last { $0.movieId == movieId } : share?.next
+        let scope = share?.scope ?? model.wishlistScope
+        let identifier = share.map { "\($0.group.id)-\(movieId)" } ?? String(movieId)
+        if let intent, let scope {
             VStack(alignment: .leading, spacing: 8) {
                 Label(intent.label, systemImage: intent.status == .queued ? "clock" : "exclamationmark.triangle")
                     .foregroundStyle(theme.accent)
-                    .accessibilityIdentifier("wishlistStatus-\(movieId)")
-                if let last = model.sharedWishlist?.outbox.last(where: { $0.movieId == movieId }), last.id != intent.id {
-                    Text("\(last.label) next").font(.footnote)
+                    .accessibilityIdentifier("wishlistStatus-\(identifier)")
+                if let next, next.id != intent.id {
+                    Text("\(next.label) next").font(.footnote)
                 }
                 if let error = intent.error { Text(error).font(.footnote).foregroundStyle(.secondary) }
                 if intent.status != .queued {
-                    let epoch = model.circleEpoch
                     Button(intent.status == .conflict ? "Retry my choice" : "Retry") {
-                        Task { if epoch == model.circleEpoch { await model.retryWishlistShare(movieId) } }
+                        Task { await model.retryWishlistShare(movieId, scope: scope, intentId: intent.id) }
                     }
                     .frame(minHeight: 44).disabled(model.isWishlistSyncing || model.isBusy)
-                    .accessibilityIdentifier("retryWishlist-\(movieId)")
+                    .accessibilityHint(share.map { Text("Retry sharing changes for \(model.directory.name(for: $0.group))") } ?? Text(""))
+                    .accessibilityIdentifier("retryWishlist-\(identifier)")
                 }
             }
         }
@@ -297,19 +302,19 @@ struct WishlistSharingView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Toggle(name, isOn: Binding(
                             get: { share.desired },
-                            set: { wanted in
-                                let circles = shares.filter { $0.id == share.id ? wanted : $0.desired }.map(\.group)
-                                Task { await model.setWishlistShare(movie, circles: circles) }
-                            }
+                            set: { wanted in Task { await model.setWishlistShare(movie, shared: wanted, in: share) } }
                         ))
                         .frame(minHeight: 44)
                         .disabled(model.isBusy || !model.isAuthenticated)
                         .accessibilityIdentifier("toggleCircleWishlist-\(share.group.id)")
-                        Text(status(share, name: name)).font(.caption).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("wishlistShareState-\(share.group.id)")
+                        if share.pending == nil {
+                            Text(status(share, name: name)).font(.caption).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("wishlistShareState-\(share.group.id)")
+                        } else {
+                            WishlistPendingView(movieId: movie.id, share: share)
+                        }
                     }
                 }
-                WishlistPendingView(movieId: movie.id)
                 Text("Removal takes effect after confirmation. Other devices may keep downloaded copies until they reconnect.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -318,9 +323,6 @@ struct WishlistSharingView: View {
     }
 
     private func status(_ share: AppModel.CircleWishlistShare, name: String) -> String {
-        if let pending = share.pending {
-            return (pending.shared ? "Waiting to share" : "Waiting to remove") + (pending.error == nil ? "" : " · Failed")
-        }
         guard let state = share.state else {
             return model.isOnline ? "Share status not checked yet" : "Share status unavailable offline"
         }
@@ -328,23 +330,30 @@ struct WishlistSharingView: View {
     }
 }
 
+private struct WishlistShareOffer: Identifiable {
+    let id = UUID()
+    let movie: Movie
+    let audience: AppModel.WishlistAudience
+}
+
 /// Offered after saving a movie to the wishlist: pick which circles can see it.
 struct WishlistCirclesSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let movie: Movie
-    let circles: [TheaterLogCore.Group]
+    let audience: AppModel.WishlistAudience
+    private var circles: [TheaterLogCore.Group] { audience.circles }
     @State private var selected: Set<String>
-    init(movie: Movie, circles: [TheaterLogCore.Group], preselected: TheaterLogCore.Group?) {
-        self.movie = movie; self.circles = circles
-        _selected = State(initialValue: Set([preselected?.id].compactMap { $0 }))
+    init(movie: Movie, audience: AppModel.WishlistAudience) {
+        self.movie = movie; self.audience = audience
+        _selected = State(initialValue: Set([audience.preselected?.id].compactMap { $0 }))
     }
     private var stale: Bool {
-        circles.map(GroupAccessSignature.init) != model.groups.map(GroupAccessSignature.init)
+        !model.isCurrentWishlistAudience(audience)
     }
     private var shareTitle: String {
         let chosen = circles.filter { selected.contains($0.id) }
-        if chosen.count == 1, let only = chosen.first { return "Share with \(model.directory.name(for: only))" }
+        if chosen.count == 1, let only = chosen.first { return "Share with \(audience.directory.name(for: only))" }
         return chosen.count == circles.count ? "Share with all circles" : "Share with \(chosen.count) circles"
     }
     var body: some View {
@@ -352,7 +361,7 @@ struct WishlistCirclesSheet: View {
             Form {
                 Section {
                     ForEach(circles) { circle in
-                        Toggle(model.directory.name(for: circle), isOn: Binding(
+                        Toggle(audience.directory.name(for: circle), isOn: Binding(
                             get: { selected.contains(circle.id) },
                             set: { if $0 { selected.insert(circle.id) } else { selected.remove(circle.id) } }
                         ))
@@ -364,8 +373,8 @@ struct WishlistCirclesSheet: View {
                 }
                 Section {
                     Button(shareTitle) {
-                        let chosen = circles.filter { selected.contains($0.id) }
-                        Task { await model.setWishlistShare(movie, circles: chosen) }
+                        let choices = selected
+                        Task { await model.setWishlistShare(movie, selected: choices, audience: audience) }
                         dismiss()
                     }
                     .disabled(selected.isEmpty || stale)
@@ -730,7 +739,7 @@ struct MovieDetailView: View {
     @State private var statsSignature: UUID?
     @State private var statsError: String?
     @State private var log = false
-    @State private var offerShare = false
+    @State private var offerShare: WishlistShareOffer?
     private static let releaseDateParsingStyle = Date.ISO8601FormatStyle().year().month().day()
     // Release dates are calendar dates; UTC prevents local time zones from shifting the day.
     private static let releaseDateDisplayStyle = Date.FormatStyle(
@@ -850,8 +859,9 @@ struct MovieDetailView: View {
                 Button {
                     let adding = !isWishlisted
                     model.toggleWishlist(displayed)
-                    if adding && model.wishlist.contains(where: { $0.id == movie.id }) && canOfferShare {
-                        offerShare = true
+                    if adding && model.wishlist.contains(where: { $0.id == movie.id }) && canOfferShare,
+                       let audience = model.wishlistAudience {
+                        offerShare = WishlistShareOffer(movie: displayed, audience: audience)
                     }
                 } label: {
                     Label(isWishlisted ? "On wishlist" : "Wishlist", systemImage: isWishlisted ? "gift.fill" : "gift")
@@ -861,8 +871,8 @@ struct MovieDetailView: View {
                 .accessibilityIdentifier("toggleWishlist")
             }
         }
-        .sheet(isPresented: $offerShare) {
-            WishlistCirclesSheet(movie: displayed, circles: model.groups, preselected: model.group)
+        .sheet(item: $offerShare) { offer in
+            WishlistCirclesSheet(movie: offer.movie, audience: offer.audience)
         }
         .task(id: movie.id) {
             fullMovie = await model.movie(movie.id)

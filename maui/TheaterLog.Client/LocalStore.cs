@@ -237,12 +237,13 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     /// transaction so a crash never leaves a half-shared log.
     /// </summary>
     public Task SaveLogAsync(string identityId, IReadOnlyList<(Viewing Value, string? BaseVersion)> saves,
-        IReadOnlyList<string> deletes, Movie movie, IReadOnlyList<VisitAudience> audiences, string? editorDraftKey = null) =>
+        IReadOnlyList<(string Id, string? BaseVersion)> deletes, Movie movie, IReadOnlyList<VisitAudience> audiences, string? editorDraftKey = null) =>
         WriteAsync("save-log", db =>
         {
             foreach (var (value, baseVersion) in saves)
                 SaveDraft(db, identityId, value, Guid.NewGuid().ToString(), baseVersion, audiences);
-            foreach (var id in deletes) DeleteDraft(db, identityId, id, Guid.NewGuid().ToString());
+            foreach (var (id, baseVersion) in deletes)
+                DeleteDraft(db, identityId, id, Guid.NewGuid().ToString(), baseVersion);
             FinishSave(db, identityId, movie, editorDraftKey);
         });
 
@@ -301,14 +302,16 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         ReadWriteAsync("delete-draft", db => DeleteDraft(db, identityId, viewingId, mutationId));
 
     /// <summary>Deletes every copy of one log together. Returns true when any server delete was queued.</summary>
-    public Task<bool> DeleteDraftsAsync(string identityId, IReadOnlyList<string> viewingIds) => ReadWriteAsync("delete-drafts", db =>
+    public Task<bool> DeleteDraftsAsync(string identityId, IReadOnlyList<string> viewingIds,
+        IReadOnlyDictionary<string, string?>? copyBaseVersions = null) => ReadWriteAsync("delete-drafts", db =>
     {
         var queued = false;
-        foreach (var id in viewingIds) queued |= DeleteDraft(db, identityId, id, Guid.NewGuid().ToString());
+        foreach (var id in viewingIds)
+            queued |= DeleteDraft(db, identityId, id, Guid.NewGuid().ToString(), copyBaseVersions?.GetValueOrDefault(id));
         return queued;
     });
 
-    private bool DeleteDraft(SQLiteConnection db, string identityId, string viewingId, string mutationId)
+    private bool DeleteDraft(SQLiteConnection db, string identityId, string viewingId, string mutationId, string? baseVersion = null)
     {
         var row = db.Find<ViewingRow>(Key(identityId, viewingId));
         if (row is null || row.Deleted) return false;
@@ -323,7 +326,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
             throw new InvalidOperationException("Resolve this visit's sync problem before deleting it.");
         var server = row.ServerJson is null ? null : Read(row.ServerJson, ClientJson.Default.Viewing);
         var tombstone = Read(row.ValueJson, ClientJson.Default.Viewing) with { Deleted = true, UpdatedAt = clock.GetUtcNow() };
-        var expected = mutations.Count > 0 ? null : NonEmpty(server?.Version);
+        var expected = mutations.Count > 0 ? null : NonEmpty(baseVersion) ?? NonEmpty(server?.Version);
         SetValue(row, tombstone);
         db.Update(row);
         InsertMutation(db, identityId, tombstone, WriteFor(tombstone, mutationId) with { ExpectedVersion = expected }, isDelete: true, Now());
@@ -446,7 +449,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         var now = Now();
         if (keepLocal)
         {
-            var draft = local with { GroupId = null, MembershipId = null, UpdatedAt = clock.GetUtcNow() };
+            var draft = local with { GroupId = null, MembershipId = null, ShareSetId = null, UpdatedAt = clock.GetUtcNow() };
             if (remote?.Deleted == true)
             {
                 draft = draft with { Id = Guid.NewGuid().ToString(), Version = "", Deleted = false };

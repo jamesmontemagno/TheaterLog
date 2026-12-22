@@ -68,7 +68,7 @@ internal sealed class WishlistCirclesPage : AppPage
     protected override void Render(SessionState state)
     {
         // The picker shows the circles as they were when the sheet opened; any change means choosing again.
-        stale |= state.IdentityId != identityId || choices.Any(c =>
+        stale |= state.IdentityId != identityId || choices.Count != state.Groups.Count || choices.Any(c =>
             !state.Groups.Any(g => DiaryMath.SharingSignature(g) == DiaryMath.SharingSignature(c.Group)));
         Update();
     }
@@ -91,7 +91,7 @@ internal sealed class WishlistCirclesPage : AppPage
     {
         var chosen = choices.Where(c => picker.IsSelected(c.Group.Id)).Select(c => c.Group).ToList();
         if (chosen.Count == 0 || stale) return;
-        if (!await Run(() => Session.ShareWishlistAsync(movie, chosen), share)) return;
+        if (!await Run(() => Session.ShareWishlistAsync(movie, chosen, choices.Select(c => c.Group).ToList()), share)) return;
         await Navigation.PopModalAsync();
     }
 }

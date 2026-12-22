@@ -4,6 +4,17 @@ import Testing
 
 @Suite("Shared wishlist contract and durable intents")
 struct WishlistTests {
+    @Test func uncheckedUnknownCircleRequiresRemovalButConfirmedOrPendingRemovalDoesNot() throws {
+        var snapshot = SharedWishlist(scope: WishlistScope(identityId: "me", group: try group()))
+        #expect(snapshot.needsIntent(for: 42, shared: false))
+        snapshot.remember(WishlistState(movieId: 42, membershipId: "membership", shared: false))
+        #expect(!snapshot.needsIntent(for: 42, shared: false))
+        snapshot.outbox.append(WishlistIntent(movieId: 42, shared: true))
+        #expect(snapshot.needsIntent(for: 42, shared: false))
+        snapshot.outbox.append(WishlistIntent(movieId: 42, shared: false))
+        #expect(!snapshot.needsIntent(for: 42, shared: false))
+    }
+
     private func group(_ membership: String = "membership") throws -> Group {
         try Wire.decoder().decode(Group.self, from: Data("""
         {"id":"circle","name":"Friends","ownerId":"me","membershipId":"\(membership)","members":[]}

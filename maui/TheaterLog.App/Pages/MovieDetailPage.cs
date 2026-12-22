@@ -48,6 +48,7 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private string? renderedSharing;
     private string? wishlistRefresh;
     private IReadOnlyList<CircleWishlistChoice>? wishlistChoices;
+    private int wishlistRead;
     private long statsRequest;
 
     public MovieDetailPage(SessionHost host) : base(host, "Movie", showStatus: false)
@@ -531,16 +532,15 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
             if (state.Groups.Count > 0 && state.CanEdit) _ = LoadWishlistSharing(key, movie.Id);
         }
         // Per-circle states live outside SessionState; re-read them whenever a share may have changed.
-        var refresh = $"{key}|{state.PendingWishlistCount}|{state.Sync.LastSyncedAt?.UtcTicks}|{state.Sync.IsOnline}";
+        var refresh = $"{key}|{state.PendingWishlistCount}|{state.Sync.LastSyncedAt?.UtcTicks}|{state.Sync.IsOnline}|{state.Sync.IsSyncing}";
         if (refresh != wishlistRefresh && wishlistChoices is not null && state.CanEdit)
         {
             wishlistRefresh = refresh;
             _ = ReadWishlistChoices(key);
         }
         var choices = wishlistChoices;
-        var failed = state.SharedWishlist.Pending.FirstOrDefault(p => p.MovieId == movie.Id && p.Error is not null)?.Error;
-        var signature = string.Join('|', key, wishlistStateError, state.Sync.IsOnline, failed,
-            choices is null ? "" : string.Join(',', choices.Select(c => $"{c.Label}:{c.Shared}:{c.Status}")));
+        var signature = string.Join('|', key, wishlistStateError, state.Sync.IsOnline,
+            choices is null ? "" : string.Join(',', choices.Select(c => $"{c.Label}:{c.Shared}:{c.Status}:{c.Error}")));
         if (signature == renderedSharing) return;
         renderedSharing = signature;
         wishlistSharing.Clear();
@@ -561,20 +561,30 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         picker.SetOptions(choices.Select(c => new CirclePicker.Option(c.Group.Id, c.Label, c.Status)).ToList());
         picker.Select(choices.Where(c => c.Shared).Select(c => c.Group.Id));
         var target = movie;
+        var displayed = choices.Select(c => c.Group).ToList();
         picker.Changed += async (_, _) =>
         {
             var chosen = choices.Where(c => picker.IsSelected(c.Group.Id)).Select(c => c.Group).ToList();
-            if (!await Run(() => Session.ShareWishlistAsync(target, chosen)))
+            if (!await Run(() => Session.ShareWishlistAsync(target, chosen, displayed)))
                 picker.Select(choices.Where(c => c.Shared).Select(c => c.Group.Id));
+            await ReadWishlistChoices(key);
         };
         wishlistSharing.Add(Ui.Card(picker, new Thickness(0, 4)));
-        if (failed is not null)
+        foreach (var choice in choices.Where(c => c.Error is not null))
         {
-            wishlistSharing.Add(Ui.Text(failed, TextRole.BodyMedium, Palette.Error));
-            var retry = Ui.Button("Retry wishlist action", ButtonKind.Tonal, Icons.Refresh,
-                async (_, _) => await Run(() => Session.RetryWishlistAsync(movie.Id)));
-            retry.AutomationId = "RetryWishlistAction";
-            wishlistSharing.Add(retry);
+            var retry = Ui.Button("Retry", ButtonKind.Tonal, Icons.Refresh);
+            retry.AutomationId = $"RetryWishlistAction-{choice.Group.Id}";
+            SemanticProperties.SetDescription(retry, $"Retry wishlist action for {choice.Label}");
+            retry.Clicked += async (_, _) =>
+            {
+                await Run(() => Session.RetryWishlistAsync(target.Id, choice.Group), retry);
+                await ReadWishlistChoices(key);
+            };
+            wishlistSharing.Add(new VerticalStackLayout
+            {
+                Spacing = 8,
+                Children = { Ui.Text($"{choice.Label}: {choice.Error}", TextRole.BodyMedium, Palette.Error), retry }
+            });
         }
         wishlistSharing.Add(Ui.Secondary("Your personal wishlist stays private. Removing a share takes effect after confirmation; other devices may keep downloaded copies until reconnecting.", TextRole.BodySmall));
     }
@@ -592,15 +602,17 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
 
     private async Task ReadWishlistChoices(string key)
     {
+        if (wishlistKey != key) return;
+        var read = ++wishlistRead;
         try
         {
             var choices = await Session.WishlistCirclesAsync(movie.Id);
-            if (wishlistKey != key) return;
+            if (wishlistKey != key || read != wishlistRead) return;
             wishlistChoices = choices;
         }
         catch (Exception error)
         {
-            if (wishlistKey != key) return;
+            if (wishlistKey != key || read != wishlistRead) return;
             wishlistStateError = ClientSession.Describe(error);
         }
         RenderWishlistSharing(State);

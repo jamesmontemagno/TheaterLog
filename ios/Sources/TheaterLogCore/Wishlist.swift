@@ -1,6 +1,6 @@
 import Foundation
 
-public struct WishlistScope: Codable, Sendable, Equatable {
+public struct WishlistScope: Codable, Sendable, Hashable {
     public let identityId: String
     public let groupId: String
     public let membershipId: String
@@ -137,6 +137,10 @@ public struct SharedWishlist: Codable, Sendable, Equatable {
     /// The latest pending decision wins over the confirmed server state.
     public func desiredShared(for movieId: Int) -> Bool {
         outbox.last(where: { $0.movieId == movieId })?.shared ?? state(for: movieId)?.shared ?? false
+    }
+    /// An unchecked circle is an explicit removal unless an earlier choice or confirmation already says so.
+    public func needsIntent(for movieId: Int, shared: Bool) -> Bool {
+        (outbox.last(where: { $0.movieId == movieId })?.shared ?? state(for: movieId)?.shared) != shared
     }
     /// Offer sharing only when the movie is neither shared nor waiting to be shared.
     public func shouldOfferShare(for movieId: Int) -> Bool { !desiredShared(for: movieId) }

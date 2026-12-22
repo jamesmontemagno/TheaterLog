@@ -45,6 +45,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     private readonly ToolbarItem save;
     private Movie movie = MoviePresentation.Placeholder(0);
     private DiaryEntry? existing;
+    private IReadOnlyDictionary<string, string?>? copyBaseVersions;
     private string draftKey = "";
     private string? reaction;
     private int rating;
@@ -159,6 +160,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         movie = Host.State.Movies.TryGetValue(selected.Id, out var cached) ? cached : selected;
         var viewingId = query.TryGetValue("viewingId", out var id) ? id as string : null;
         existing = Host.State.LogFor(viewingId);
+        copyBaseVersions = existing?.Copies.ToDictionary(c => c.Id, c => string.IsNullOrEmpty(c.Value.Version) ? null : c.Value.Version);
         identityId = State.IdentityId;
         shown = Audiences(State);
         draftKey = viewingId ?? $"new-{movie.Id}";
@@ -247,6 +249,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             var draft = await Session.EditorDraftAsync(draftKey);
             if (draft is not null && draft.MovieId == movie.Id)
             {
+                copyBaseVersions = draft.CopyBaseVersions ?? copyBaseVersions;
                 var picked = draft.Audiences ?? [];
                 reviewAudience = draft.Share && (draft.Audiences is null || picked.Any(a => !shown.Contains(a)));
                 Apply(draft.Reaction, draft.RatingHalfStars ?? 0, draft.SeenDate, draft.AtHome, draft.Venue, draft.Review,
@@ -309,7 +312,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             if (Snapshot() == initial) await Session.DeleteEditorDraftAsync(draftKey);
             else await Session.SaveEditorDraftAsync(draftKey, new EditorDraft(existing?.Id, movie.Id, SeenDate(), rating == 0 ? null : rating,
                 reaction, Trimmed(review.Text), place.SelectedIndex == 0, Trimmed(venue.Text), circles.Selected.Count > 0, DateTimeOffset.Now,
-                Audiences: Picked()));
+                Audiences: Picked(), CopyBaseVersions: copyBaseVersions));
         }
         catch (Exception)
         {
@@ -332,7 +335,8 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         }
         draftTimer?.Cancel();
         var input = new ViewingInput(existing?.Id, movie, SeenDate(), rating == 0 ? null : rating, reaction, Trimmed(review.Text),
-            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text), picked.Count > 0, existing?.Value.Version, Audiences: picked);
+            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text), picked.Count > 0, Audiences: picked,
+            CopyBaseVersions: copyBaseVersions);
         var saved = await Run(() => Session.SaveViewingAsync(input, draftKey));
         if (!saved) return;
         allowClose = true;
@@ -349,7 +353,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         draftTimer?.Cancel();
         if (!await Run(async () =>
             {
-                await Session.DeleteViewingAsync(existing.Id);
+                await Session.DeleteViewingAsync(existing.Id, copyBaseVersions);
                 await Session.DeleteEditorDraftAsync(draftKey);
             }, delete)) return;
         allowClose = true;

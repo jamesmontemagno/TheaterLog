@@ -4,7 +4,7 @@ import TheaterLogCore
 struct DiaryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
-    @State private var editing: Viewing?
+    @State private var editing: AppModel.ViewingEdit?
     @State private var deleting: Viewing?
     @State private var sort = DiarySort.newestSeen
     private var sortedEntries: [Viewing] { sort.sorted(model.diaryEntries, favoriteMovieIDs: model.favorites) }
@@ -87,8 +87,9 @@ struct DiaryView: View {
                         .foregroundStyle(theme.accent)
                 }
             }
-            .sheet(item: $editing) { entry in
-                LogVisitView(movie: model.movies[entry.movieId] ?? Movie(id: entry.movieId, title: "Saved movie"), editing: entry)
+            .sheet(item: $editing) { edit in
+                let entry = edit.original
+                LogVisitView(movie: model.movies[entry.movieId] ?? Movie(id: entry.movieId, title: "Saved movie"), edit: edit)
             }
             .confirmationDialog("Delete this cinema visit?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 Button("Delete visit", role: .destructive) {
@@ -103,9 +104,14 @@ struct DiaryView: View {
             }
         }
     }
+    private func openEditor(_ entry: Viewing) {
+        do { editing = try model.beginViewingEdit(entry) }
+        catch { model.show(error) }
+    }
+
     private func diaryRows(_ entries: [Viewing]) -> some View {
         ForEach(entries) { entry in
-            Button { editing = entry } label: {
+            Button { openEditor(entry) } label: {
                 DiaryRow(entry: entry, movie: model.movies[entry.movieId],
                          pending: model.copies(of: entry).contains { copy in model.pending.contains { $0.entryId == copy.id } },
                          isFavorite: model.favorites.contains(entry.movieId),
@@ -118,7 +124,7 @@ struct DiaryView: View {
             }
             .swipeActions {
                 Button("Delete", role: .destructive) { deleting = entry }
-                Button("Edit") { editing = entry }.tint(theme.accent)
+                Button("Edit") { openEditor(entry) }.tint(theme.accent)
             }
         }
     }
@@ -211,7 +217,8 @@ struct LogVisitView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
     let movie: Movie
-    let editing: Viewing?
+    let edit: AppModel.ViewingEdit?
+    private var editing: Viewing? { edit?.original }
     @State private var reaction: Reaction?
     @State private var rating = 0
     @State private var seenDate = Date.now
@@ -224,16 +231,19 @@ struct LogVisitView: View {
     @State private var shown: [TheaterLogCore.Group] = []
     @State private var loaded = false
     @State private var draftIdentity: String?
-    /// Circles this visit is shared with now; copies from a retired membership are private.
-    private var liveCircles: [TheaterLogCore.Group] { editing.map(model.circles) ?? [] }
+    private var liveCircles: [TheaterLogCore.Group] {
+        guard let edit else { return [] }
+        return ShareSets.circles(of: edit.original, in: edit.copies, directory: model.directory)
+    }
     private var needsReview: Bool {
         shown.map(GroupAccessSignature.init) != model.groups.map(GroupAccessSignature.init) ||
             shown.map(\.name) != model.groups.map(\.name)
     }
     @State private var savingError: String?
 
-    init(movie: Movie, editing: Viewing? = nil) {
-        self.movie = movie; self.editing = editing
+    init(movie: Movie, edit: AppModel.ViewingEdit? = nil) {
+        self.movie = movie; self.edit = edit
+        let editing = edit?.original
         let editingLocation = editing?.location
         let startsAtHome = Self.isHomeLocation(editingLocation)
         _reaction = State(initialValue: editing?.reaction)
@@ -372,7 +382,7 @@ struct LogVisitView: View {
                 model.editingVisit = true
                 if !loaded {
                     loaded = true
-                    draftIdentity = model.identityId
+                    draftIdentity = edit == nil ? model.identityId : edit?.identityId
                     shown = model.groups
                     let initial = editing == nil ? [model.group].compactMap { $0 } : liveCircles
                     selected = Set(initial.map(\.id))
@@ -391,7 +401,10 @@ struct LogVisitView: View {
         entry.seenDate = seenDate; entry.review = review.nilIfEmpty
         entry.location = atHome ? "Home" : location.nilIfEmpty
         entry.updatedAt = .now
-        do { try model.save(entry, movie: movie, circles: shown.filter { selected.contains($0.id) }); dismiss() }
+        do {
+            try model.save(entry, movie: movie, circles: shown.filter { selected.contains($0.id) }, editing: edit)
+            dismiss()
+        }
         catch { savingError = error.localizedDescription }
     }
 

@@ -28,12 +28,13 @@ never publish personal saves or create visits; demo checks use the isolated demo
 With a circle, Log's **Refresh crew viewings** action refreshes membership/session
 state and explicitly retries the visible wishlist checks, without leaving the page.
 
-Saving privately never publishes anything. Movie details separately offer sharing
-with the current named circle, removal, textual pending/confirmed/failed states
-and failed-action retry. An unknown remote state is checked before preparing the
-first mutation; offline intents can remain unprepared. Removal remains **Waiting
-to remove** until acknowledged. Downloaded copies elsewhere can remain until those
-devices reconnect.
+Saving privately never publishes anything. Movie details offer an exact choice
+of circles, with pending, confirmed and failed states and a retry for each
+affected circle. Saving a selection queues explicit removals for unchecked
+circles whose remote state is unknown. That state is fetched before the
+mutations are prepared; offline intents can remain unprepared. Removal remains
+**Waiting to remove** until acknowledged. Downloaded copies elsewhere can
+remain until those devices reconnect.
 
 ## Persistence and concurrency
 
@@ -51,7 +52,14 @@ shared state and pending work without deleting private wishlist saves. Roster
 changes invalidate downloaded attribution. Identity operations and wishlist
 network requests are serialized and generation-guarded. Enqueueing stays local
 and does not wait for network requests; transactions independently check the
-active identity and current membership to reject stale responses or actions.
+active identity, current memberships and latest pending intents to reject stale
+or conflicting actions without partially applying the selection.
+
+The diary editor tracks the version of every linked visit copy when editing
+starts. Updates and removals from the editor use those versions so newer
+changes from another device are not silently replaced. Resolving a conflict
+by keeping the local changes privately separates that visit from its linked
+circle copies.
 
 Demo mode includes multi-member wishlist cards and the same state/read/write
 routes, including version checks and idempotent replay.

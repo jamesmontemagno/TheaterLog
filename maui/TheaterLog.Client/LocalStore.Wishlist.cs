@@ -12,12 +12,36 @@ public sealed partial class LocalStore
         bool requireCurrentRoster = false, long? revision = null) =>
         WriteAsync("shared-wishlist", db => ChangeShared(db, identityId, group, change, requireCurrentRoster, revision));
 
-    /// <summary>Applies one change to several circles' wishlists in a single transaction; every circle must still match its roster.</summary>
-    public Task ChangeSharedWishlistsAsync(string identityId, IReadOnlyList<Group> groups, Func<Group, SharedWishlistData, SharedWishlistData> change) =>
-        WriteAsync("shared-wishlists", db =>
+    /// <summary>Applies an exact selection against the displayed directory and the latest stored intents atomically.</summary>
+    internal Task<bool> SetSharedWishlistSelectionAsync(string identityId, Movie movie, IReadOnlyList<Group> displayed,
+        IReadOnlySet<string> selected, Func<Group, string> label) =>
+        ReadWriteAsync("shared-wishlists", db =>
         {
+            if (Account(db) is not { Revoked: false } account || account.ActiveIdentityId != identityId)
+                throw new OperationCanceledException("The identity changed.");
+            var groups = Scope(db, identityId).Directory.Groups;
+            if (groups.Count != displayed.Count || groups.Any(g => !displayed.Any(d =>
+                DiaryMath.SharingSignature(d) == DiaryMath.SharingSignature(g))))
+                throw new InvalidOperationException("Your circles changed. Choose again.");
+
+            var changed = false;
             foreach (var group in groups)
-                ChangeShared(db, identityId, group, data => change(group, data), requireCurrentRoster: true, revision: null);
+            {
+                var data = ReadShared(db, identityId, group);
+                var desired = selected.Contains(group.Id);
+                if (data.KnownDesired(movie.Id) == desired) continue;
+                if (data.Pending.Any(p => p.MovieId == movie.Id && p.Conflict))
+                    throw new InvalidOperationException($"Sharing with {label(group)} changed elsewhere. Retry the failed action first.");
+                data.Pending.Add(new WishlistIntent(movie.Id, desired, Guid.NewGuid().ToString()));
+                SaveShared(db, identityId, group, data);
+                changed = true;
+            }
+            if (changed)
+            {
+                CacheMovie(db, identityId, movie, Now());
+                PruneMovies(db, identityId);
+            }
+            return changed;
         });
 
     private static void ChangeShared(SQLiteConnection db, string identityId, Group group, Func<SharedWishlistData, SharedWishlistData> change,

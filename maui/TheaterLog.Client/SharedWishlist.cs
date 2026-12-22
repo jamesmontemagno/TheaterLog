@@ -1,7 +1,7 @@
 namespace TheaterLog.Client;
 
 /// <summary>One circle's row in the wishlist circle picker.</summary>
-public sealed record CircleWishlistChoice(Group Group, string Label, bool Shared, string Status, bool Conflict);
+public sealed record CircleWishlistChoice(Group Group, string Label, bool Shared, string Status, bool Conflict, string? Error = null);
 
 public sealed record WishlistIntent(int MovieId, bool Shared, string MutationId, PutWishlist? Prepared = null,
     string? Error = null, bool Conflict = false);
@@ -18,8 +18,10 @@ public sealed record SharedWishlistData
     public Dictionary<int, WishlistState> Own { get; init; } = [];
     public List<WishlistIntent> Pending { get; init; } = [];
 
-    public bool Desired(int movieId) => Pending.LastOrDefault(p => p.MovieId == movieId)?.Shared
-        ?? Own.GetValueOrDefault(movieId)?.Shared ?? false;
+    internal bool? KnownDesired(int movieId) => Pending.LastOrDefault(p => p.MovieId == movieId)?.Shared
+        ?? Own.GetValueOrDefault(movieId)?.Shared;
+
+    public bool Desired(int movieId) => KnownDesired(movieId) ?? false;
 
     /// <summary>Offer an explicit share only when the movie is neither shared nor waiting to be shared.</summary>
     public bool ShouldOfferShare(int movieId) => !Desired(movieId);

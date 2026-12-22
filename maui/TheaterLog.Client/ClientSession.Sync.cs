@@ -53,17 +53,26 @@ public sealed partial class ClientSession
             var destinations = current.Destinations(log);
             targets = !input.Share ? [] : destinations.Count > 1 ? destinations.Select(g => current.AudienceFor(g, log)).ToList() : [audience];
         }
-        var plan = PlanCopies(input.ViewingId ?? Guid.NewGuid().ToString(), log?.Copies.Select(c => c.Value).ToList() ?? [], targets);
+        var copies = log?.Copies ?? [];
+        CheckCopySet(copies, input.CopyBaseVersions);
+        var plan = PlanCopies(input.ViewingId ?? Guid.NewGuid().ToString(), copies.Select(c => c.Value).ToList(), targets);
         var shareSetId = log?.Copies.Select(c => c.Value.ShareSetId).FirstOrDefault(s => s is not null) ??
             (plan.Saves.Count > 1 ? Guid.NewGuid().ToString() : null);
+        string? BaseFor(string id) => input.CopyBaseVersions is { } versions ? versions.GetValueOrDefault(id) :
+            id == input.ViewingId ? input.BaseVersion : null;
         var saves = plan.Saves.Select(save => (new Viewing(save.Id, movie.Id, input.SeenDate.ToUniversalTime(),
             input.RatingHalfStars, input.Reaction, Clean(input.Review), Clean(input.Location), save.Target?.GroupId,
-            save.Target?.MembershipId, "", clock.GetUtcNow(), false, shareSetId),
-            save.Id == input.ViewingId ? input.BaseVersion : null)).ToList();
-        await store.SaveLogAsync(identityId, saves, plan.Deletes, movie, targets, editorDraftKey);
+            save.Target?.MembershipId, "", clock.GetUtcNow(), false, shareSetId), BaseFor(save.Id))).ToList();
+        await store.SaveLogAsync(identityId, saves, plan.Deletes.Select(id => (id, BaseFor(id))).ToList(), movie, targets, editorDraftKey);
         await PublishAsync();
         RequestSync();
         return plan.PrimaryId;
+    }
+
+    private static void CheckCopySet(IReadOnlyList<DiaryEntry> copies, IReadOnlyDictionary<string, string?>? baseVersions)
+    {
+        if (baseVersions is not null && (copies.Count != baseVersions.Count || copies.Any(c => !baseVersions.ContainsKey(c.Id))))
+            throw new InvalidOperationException("The copies of this visit changed. Reopen it before making further changes.");
     }
 
     internal sealed record CopyPlan(string PrimaryId, IReadOnlyList<(string Id, VisitAudience? Target)> Saves, IReadOnlyList<string> Deletes);
@@ -105,12 +114,14 @@ public sealed partial class ClientSession
     }
 
     /// <summary>Deletes a visit and every linked copy shared with other circles. Unsent copies disappear locally; synced ones queue a server delete.</summary>
-    public async Task DeleteViewingAsync(string viewingId)
+    public async Task DeleteViewingAsync(string viewingId, IReadOnlyDictionary<string, string?>? copyBaseVersions = null)
     {
         var identityId = RequireActive();
-        var copies = State.LogFor(viewingId)?.Copies.Select(c => c.Id).ToList() ?? [viewingId];
+        var log = State.LogFor(viewingId)?.Copies ?? [];
+        CheckCopySet(log, copyBaseVersions);
+        var copies = log.Select(c => c.Id).ToList();
         if (!copies.Contains(viewingId)) copies.Add(viewingId);
-        var queued = await store.DeleteDraftsAsync(identityId, copies);
+        var queued = await store.DeleteDraftsAsync(identityId, copies, copyBaseVersions);
         await PublishAsync();
         if (queued) RequestSync();
     }

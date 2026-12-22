@@ -49,10 +49,19 @@ enum TheaterSchemaV1: VersionedSchema {
         var lastAccessAt: Date
         init(identityId: String, movieId: Int, value: CachedMovieDetails, now: Date) throws {
             key = "\(identityId)/\(movieId)"; self.identityId = identityId; self.movieId = movieId
-            schemaVersion = 1; data = try Wire.encoder().encode(value); lastAccessAt = now
+            schemaVersion = 1; data = try Self.encode(value); lastAccessAt = now
+        }
+        static func encode(_ value: CachedMovieDetails) throws -> Data {
+            // Keep Date precision at expiry boundaries; the wire formatter rounds to milliseconds.
+            try JSONEncoder().encode(value)
         }
         func value() throws -> CachedMovieDetails {
-            try Wire.decoder().decode(CachedMovieDetails.self, from: data)
+            do {
+                return try JSONDecoder().decode(CachedMovieDetails.self, from: data)
+            } catch DecodingError.typeMismatch(let type, _) where type == Double.self {
+                // Existing rows stored dates as ISO-8601 strings.
+                return try Wire.decoder().decode(CachedMovieDetails.self, from: data)
+            }
         }
     }
 

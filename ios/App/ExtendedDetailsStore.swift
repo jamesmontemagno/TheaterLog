@@ -13,7 +13,7 @@ extension LocalStore {
             try context.save()
             return nil
         }
-        row.data = try Wire.encoder().encode(value)
+        row.data = try CachedExtendedDetails.encode(value)
         row.lastAccessAt = now
         try context.save()
         return value
@@ -33,7 +33,7 @@ extension LocalStore {
             let value = CachedMovieDetails(details: details ?? previous?.details,
                 unavailableUntil: details == nil ? now.addingTimeInterval(MovieDetailsCachePolicy.unavailableLifetime) : nil)
             if let row {
-                row.data = try Wire.encoder().encode(value)
+                row.data = try CachedExtendedDetails.encode(value)
                 row.schemaVersion = 1; row.lastAccessAt = now
             } else {
                 context.insert(try CachedExtendedDetails(identityId: identityId, movieId: movieId, value: value, now: now))
@@ -58,7 +58,7 @@ extension LocalStore {
                 context.delete(row)
                 continue
             }
-            if value != previous { row.data = try Wire.encoder().encode(value) }
+            if value != previous { row.data = try CachedExtendedDetails.encode(value) }
             rows.append(row)
         }
         let records = rows.map { MetadataCacheRecord(movieId: $0.movieId, expiresAt: $0.lastAccessAt) }

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace TheaterLog.Client.Tests;
 
@@ -102,6 +104,20 @@ public sealed class CommentTests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             harness.Session.DeleteCommentAsync(harness.State.Feed.Single(), PriyaReply));
         Assert.DoesNotContain(harness.Server.Log, r => r.Path.Contains("/comments/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FeedItemsCachedBeforeRepliesOrReactionsReadAsEmptyThreads()
+    {
+        var json = JsonSerializer.Serialize(FriendVisit(), ClientJson.Default.FeedItem);
+        var legacy = Regex.Replace(json, ",\"(reactions|comments)\":\\[[^\\]]*\\]", "");
+        Assert.DoesNotContain("comments", legacy);
+
+        var item = JsonSerializer.Deserialize(legacy, ClientJson.Default.FeedItem)!;
+
+        Assert.Empty(item.Comments);
+        Assert.Empty(item.Reactions);
+        Assert.Empty(CommentPresentation.Visible(item.Comments, expanded: false));
     }
 
     [Fact]

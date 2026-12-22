@@ -337,7 +337,7 @@ Keep artwork consistent across screens. Export WebP at roughly twice the display
 The **Deploy Website** workflow (`.github/workflows/pages.yml`) validates the association JSON and publishes `website/` to GitHub Pages on pushes to `main` that touch it. One-time setup: **Settings → Pages → Source: GitHub Actions**, custom domain `theaterlog.app`, then **Enforce HTTPS**. DNS already points the apex and `www` at GitHub Pages.
 
 - `apple-app-site-association` lists `8P95D2238B.com.refractored.theaterlog` under `webcredentials` and restricts Universal Links to `/join/`. Apple fetches it through its CDN; confirm with `curl https://app-site-association.cdn-apple.com/a/v1/theaterlog.app` after deploying.
-- `assetlinks.json` grants `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls` to `com.refractored.theaterlog` with the Play app-signing and upload-key SHA-256 fingerprints. Check it with Google's [Statement List tester](https://developers.google.com/digital-asset-links/tools/generator). Update both fingerprints if a signing key changes. Debug builds signed with another key do not automatically verify as App Links.
+- `assetlinks.json` grants `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls` to `com.refractored.theaterlog` with the four SHA-256 certificate fingerprints from Play Console's credential-sharing setup, including the Play app-signing and upload keys. Check it with Google's [Statement List tester](https://developers.google.com/digital-asset-links/tools/generator). Update the list if a signing key changes. Debug builds signed with another key do not automatically verify as App Links.
 
 ## Deploy to Azure
 

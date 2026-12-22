@@ -384,4 +384,241 @@ public sealed class CircleTests
         Assert.True(await h.Session.OpenNotificationAsync(rejoin.MembershipId, _ => Task.FromResult(true)));
         Assert.Equal(rejoin.MembershipId, h.State.Group!.MembershipId);
     }
+
+    private static ViewingInput Visit(Harness h, string? id, string review, params Group[] circles) =>
+        TestData.Visit(id: id, review: review) with
+        {
+            Audiences = circles.Select(g => h.State.AudienceFor(g, h.State.LogFor(id))).ToList()
+        };
+
+    [Fact]
+    public async Task SharingWithSeveralCirclesSendsLinkedCopiesShownAsOneDiaryEntry()
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        var stale = Visit(h, null, "Stale", A, B);
+        await h.Session.SelectGroupAsync(B);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Session.SaveViewingAsync(stale));
+        var id = await h.Session.SaveViewingAsync(Visit(h, null, "Both", A, B));
+        var log = Assert.Single(h.State.Diary);
+        Assert.Equal(2, log.Copies.Count);
+        Assert.Equal([A.Id, B.Id], h.State.Destinations(log).Select(g => g.Id));
+        await h.Session.SyncAsync();
+        await h.RestartAsync();
+        var copies = h.Server.Viewings.Values.Where(v => !v.Deleted).ToList();
+        Assert.Equal(2, copies.Count);
+        Assert.Single(copies, c => c.IsShared(A));
+        Assert.Single(copies, c => c.IsShared(B));
+        Assert.NotNull(copies[0].ShareSetId);
+        Assert.Equal(copies[0].ShareSetId, copies[1].ShareSetId);
+        Assert.Equal(id, Assert.Single(h.State.Diary).Copies.Single(c => c.Value.IsShared(A)).Id);
+        Assert.Equal(EntryStatus.Synced, h.State.Diary[0].Status);
+    }
+
+    [Fact]
+    public async Task EditingCirclesAddsAndRemovesCopiesAndClearingThemKeepsOnePrivateVisit()
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        var id = await h.Session.SaveViewingAsync(Visit(h, null, "First", A));
+        await h.Session.SyncAsync();
+        await h.Session.SaveViewingAsync(Visit(h, id, "Moved", B));
+        await h.Session.SyncAsync();
+        Assert.True(h.Server.Viewings[id].IsShared(B));
+        await h.Session.SaveViewingAsync(Visit(h, id, "Both", A, B));
+        await h.Session.SyncAsync();
+        var live = h.Server.Viewings.Values.Where(v => !v.Deleted).ToList();
+        Assert.Equal(2, live.Count);
+        Assert.All(live, v => Assert.Equal("Both", v.Review));
+        Assert.Equal(live[0].ShareSetId, live[1].ShareSetId);
+        Assert.Equal(2, Assert.Single(h.State.Diary).Copies.Count);
+        var other = live.Single(v => v.Id != id).Id;
+        Assert.Equal(other, await h.Session.SaveViewingAsync(Visit(h, other, "Private")));
+        await h.Session.SyncAsync();
+        Assert.True(h.Server.Viewings[id].Deleted);
+        Assert.Null(h.Server.Viewings[other].GroupId);
+        Assert.Equal("Private", h.Server.Viewings[other].Review);
+        Assert.Single(Assert.Single(h.State.Diary).Copies);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LinkedEditUsesOriginalVersionsForEveryCopyIncludingDeselectedOriginal(bool deselectOriginal)
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        var id = await h.Session.SaveViewingAsync(Visit(h, null, "Before", A, B));
+        await h.Session.SyncAsync();
+        var edit = Visit(h, id, "Editor changes", deselectOriginal ? [B] : [A, B]) with
+        {
+            CopyBaseVersions = h.State.LogFor(id)!.Copies.ToDictionary(c => c.Id, c => (string?)c.Value.Version)
+        };
+        await h.Session.SaveEditorDraftAsync(id, new EditorDraft(id, edit.Movie.Id, edit.SeenDate, edit.RatingHalfStars,
+            edit.Reaction, edit.Review, false, edit.Location, true, h.Clock.GetUtcNow(), Audiences: edit.Audiences,
+            CopyBaseVersions: edit.CopyBaseVersions));
+        foreach (var copy in h.State.LogFor(id)!.Copies)
+            h.Server.RemoteSave(copy.Value with { Review = "Remote changes" });
+        await h.Session.SyncAsync();
+        await h.RestartAsync();
+        var restored = await h.Session.EditorDraftAsync(id);
+
+        await h.Session.SaveViewingAsync(edit with { CopyBaseVersions = restored!.CopyBaseVersions }, id);
+        Assert.Equal(2, h.State.Outbox.Count);
+        Assert.All(h.State.Outbox, m => Assert.Equal(edit.CopyBaseVersions[m.ViewingId], m.Write.ExpectedVersion));
+        Assert.Equal(deselectOriginal, h.State.Outbox.Single(m => m.ViewingId == id).IsDelete);
+        await h.Session.SyncAsync();
+        Assert.Equal(2, h.State.Attention.Count);
+        Assert.All(h.Server.Viewings.Values, copy =>
+        {
+            Assert.False(copy.Deleted);
+            Assert.Equal("Remote changes", copy.Review);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task KeepingLinkedConflictPrivatelySeparatesItFromTheOtherCopy(bool remoteDeleted)
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        var id = await h.Session.SaveViewingAsync(Visit(h, null, "Both circles", A, B));
+        await h.Session.SyncAsync();
+        var original = h.Server.Viewings[id];
+        var other = h.Server.Viewings.Values.Single(v => v.Id != id);
+        await h.Session.SaveViewingAsync(Visit(h, id, "Local edit", A, B) with { BaseVersion = original.Version });
+        if (remoteDeleted) h.Server.RemoteDelete(id);
+        else h.Server.RemoteSave(original with { Review = "Remote edit" });
+        await h.Session.SyncAsync();
+        Assert.Equal(id, Assert.Single(h.State.Attention).Id);
+
+        await h.Session.ResolveAsync(id, keepLocal: true);
+        await h.Session.SyncAsync();
+
+        Assert.Equal(2, h.State.Diary.Count);
+        var kept = Assert.Single(h.State.Diary, e => e.Value.GroupId is null);
+        Assert.Null(kept.Value.ShareSetId);
+        Assert.Null(h.Server.Viewings[kept.Id].ShareSetId);
+        Assert.Equal("Local edit", kept.Value.Review);
+        Assert.Equal(remoteDeleted, kept.Id != id);
+        Assert.Equal(original.ShareSetId, h.Entry(other.Id).Value.ShareSetId);
+    }
+
+    [Fact]
+    public async Task DeletingASharedLogDeletesEveryCopy()
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        var id = await h.Session.SaveViewingAsync(Visit(h, null, "Both", A, B));
+        await h.Session.SyncAsync();
+        await h.Session.DeleteViewingAsync(id);
+        Assert.Empty(h.State.Diary);
+        await h.Session.SyncAsync();
+        Assert.Equal(2, h.Server.Viewings.Count);
+        Assert.All(h.Server.Viewings.Values, v => Assert.True(v.Deleted));
+    }
+
+    [Fact]
+    public async Task WishlistPickerSharesWithChosenCirclesAndRemovesFromOthers()
+    {
+        await using var s = await ClientSession.CreateDemoAsync(automaticSync: false);
+        var movie = DemoCatalog.Movies.Last();
+        IReadOnlyList<Group> circles = [.. s.State.Groups];
+        await s.ShareWishlistAsync(movie, circles);
+        Assert.Equal(2, s.State.PendingWishlistCount);
+        Assert.All(await s.WishlistCirclesAsync(movie.Id), c => Assert.True(c.Shared));
+        await s.SyncAsync();
+        Assert.Equal(0, s.State.PendingWishlistCount);
+        await s.ShareWishlistAsync(movie, circles);
+        Assert.Equal(0, s.State.PendingWishlistCount);
+        await s.ShareWishlistAsync(movie, [circles[1]]);
+        Assert.Equal(1, s.State.PendingWishlistCount);
+        await s.SyncAsync();
+        Assert.Equal([false, true], (await s.WishlistCirclesAsync(movie.Id)).Select(c => c.Shared));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            s.ShareWishlistAsync(movie, [circles[0] with { MembershipId = "stale" }]));
+    }
+
+    [Fact]
+    public async Task UncheckedWishlistCircleWithUnknownStateGetsAnExplicitRemoval()
+    {
+        await using var h = await Open();
+        h.Server.Groups = [A];
+        await h.Session.SelectGroupAsync(A);
+        await h.Session.SyncAsync();
+        var movie = TestData.Film;
+        h.Server.OwnWishlist[movie.Id] = new(movie.Id, A.MembershipId, true, "remote");
+        Assert.False(h.State.SharedWishlist.Own.ContainsKey(movie.Id));
+
+        await h.Session.ShareWishlistAsync(movie, []);
+        Assert.False(Assert.Single(h.State.SharedWishlist.Pending).Shared);
+        await h.Session.SyncAsync();
+
+        Assert.False(h.Server.OwnWishlist[movie.Id].Shared);
+        Assert.Empty(h.State.SharedWishlist.Pending);
+    }
+
+    [Fact]
+    public async Task WishlistSelectionQueuesDesiredStateOnceAndRollsBackWhenAnotherCircleConflicts()
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        var movie = TestData.Film;
+        await h.Session.LoadWishlistStateAsync(movie.Id);
+        // The fake legacy endpoint rejects B, leaving a failed share in that circle.
+        await h.Session.ShareWishlistAsync(movie, [B]);
+        await h.Session.SyncAsync();
+        Assert.True((await h.Session.WishlistCirclesAsync(movie.Id)).Single(c => c.Group.Id == B.Id).Conflict);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Session.ShareWishlistAsync(movie, [A]));
+        Assert.Empty(h.State.SharedWishlist.Pending);
+        Assert.Equal(1, h.State.PendingWishlistCount);
+
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => h.Session.ShareWishlistAsync(movie, [A, B])));
+        Assert.True(Assert.Single(h.State.SharedWishlist.Pending).Shared);
+        Assert.Equal(2, h.State.PendingWishlistCount);
+    }
+
+    [Fact]
+    public async Task WishlistShowsEachCircleFailureAndRetriesOnlyTheChosenCircle()
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        var movie = TestData.Film;
+        var aPath = $"groups/{A.Id}/wishlist/{movie.Id}";
+        var bPath = $"groups/{B.Id}/wishlist/{movie.Id}";
+        h.Server.Intercept = r => r.Method == HttpMethod.Put && r.Path == aPath
+            ? TestData.Error(HttpStatusCode.Conflict) : null;
+        await h.Session.ShareWishlistAsync(movie, [A, B]);
+        await h.Session.SyncAsync();
+
+        Assert.All(await h.Session.WishlistCirclesAsync(movie.Id), c =>
+        {
+            Assert.True(c.Conflict);
+            Assert.NotNull(c.Error);
+        });
+        var aFailure = Assert.Single(h.State.SharedWishlist.Pending);
+        var bOwn = new WishlistState(movie.Id, B.MembershipId, false, null);
+        h.Server.Intercept = r =>
+        {
+            if (r.Path != bPath) return null;
+            if (r.Method == HttpMethod.Put)
+            {
+                var write = JsonSerializer.Deserialize(r.Body, ClientJson.Default.PutWishlist)!;
+                Assert.Equal(B.MembershipId, write.MembershipId);
+                bOwn = bOwn with { Shared = write.Shared, Version = "b1" };
+            }
+            return TestData.Json(bOwn, ClientJson.Default.WishlistState);
+        };
+        h.Server.Log.Clear();
+        await h.Session.RetryWishlistAsync(movie.Id, B);
+
+        Assert.Equal(A.Id, h.State.Group!.Id);
+        Assert.Equal(aFailure, Assert.Single(h.State.SharedWishlist.Pending));
+        Assert.Empty(h.Server.Requests(HttpMethod.Put, aPath));
+        Assert.Single(h.Server.Requests(HttpMethod.Put, bPath));
+        Assert.True(bOwn.Shared);
+        Assert.Null((await h.Session.WishlistCirclesAsync(movie.Id)).Single(c => c.Group.Id == B.Id).Error);
+    }
 }

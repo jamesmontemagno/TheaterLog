@@ -141,7 +141,11 @@ A reply is returned only while its author's membership incarnation is live and i
 
 The selected circle belongs to the device and identity, not the directory. The clients distinguish selection from the complete membership list. Switching can change which cached feed is visible but must not invalidate another active membership's shares or pending work. The diary and its sync cursor remain identity-wide. Feed pages, wishlist snapshots, pending share destinations and notification choices are scoped by circle and membership incarnation. A retired membership cannot be used by a later rejoin.
 
-Clients store each synced visit's server audience (group and membership incarnation) unchanged, even when the local directory doesn't list it yet. A visit is presented and edited as shared only while that membership is live; otherwise it appears private and may be shared with the active circle. On iOS, a visit pulled for an unknown membership triggers another directory read, so a circle joined on another device is recognized in the same sync.
+Clients store each synced visit's server audience (group and membership incarnation) unchanged, even when the local directory doesn't list it yet. A visit is presented and edited as shared only while that membership is live; otherwise it appears private and may be shared again.
+
+A visit shared with several circles is stored as one viewing per circle, each a normal single-audience row. The copies carry the same optional `shareSetId` (a UUID). Clients collapse them into one diary entry and plan edits to reuse the copy already shared with each chosen circle. Added circles get new viewing IDs, and copies for removed circles are deleted. Feeds, reactions, replies, and pushes stay per copy. On iOS, a visit pulled for an unknown membership triggers another directory read, so a circle joined on another device is recognized in the same sync.
+
+The editor captures each linked copy's version when it opens, so a background sync cannot silently change the version the user is editing. Keeping a conflicting edit privately clears both its audience and `shareSetId`, so the recovered visit is independent of the remaining shared copies.
 
 ### iOS local persistence
 

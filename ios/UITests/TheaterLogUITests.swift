@@ -99,11 +99,12 @@ import XCTest
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertEqual(share.label, "Share with Movie Night Crew")
         share.tap()
-        let state = app.staticTexts["wishlistShareState"]
+        let state = app.staticTexts["wishlistShareState-demo-movie-night-crew"]
         reveal(state, in: app)
         let shared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Shared with Movie Night Crew"),
                                                object: state)
         XCTAssertEqual(XCTWaiter.wait(for: [shared], timeout: 5), .completed)
+        XCTAssertTrue(app.staticTexts["wishlistShareState-demo-family"].label.contains("Not shared"))
         // Removing never prompts, and re-adding while still shared does not prompt again.
         save.tap()
         XCTAssertFalse(share.waitForExistence(timeout: 1))
@@ -134,10 +135,10 @@ import XCTest
         app.buttons["toggleWishlist"].tap()
         keepNewWishlistMoviePrivate(in: app)
         XCTAssertEqual(app.buttons["toggleWishlist"].label, "Remove from wishlist")
-        let state = app.staticTexts["wishlistShareState"]
+        let state = app.staticTexts["wishlistShareState-demo-movie-night-crew"]
         reveal(state, in: app)
         XCTAssertTrue(state.label.contains("Not shared with Movie Night Crew"))
-        let share = app.buttons["toggleCircleWishlist"]
+        let share = app.switches["toggleCircleWishlist-demo-movie-night-crew"]
         reveal(share, in: app)
         XCTAssertTrue(share.label.contains("Movie Night Crew"))
         share.tap()

@@ -31,25 +31,97 @@ public sealed partial class ClientSession
         if (input.Review?.Length > MaxReviewLength || input.Location?.Length > MaxLocationLength)
             throw new ArgumentException("Reviews can contain 4,000 characters and venues 160 characters.");
         var current = State;
-        var existing = current.Diary.FirstOrDefault(e => e.Id == input.ViewingId);
-        var audience = current.AudienceFor(existing?.Value);
-        if (input.Audience is { } displayed && (displayed.IdentityId != identityId || input.Share && displayed != audience))
-            throw new InvalidOperationException("The audience changed. Review sharing before saving.");
-        if (input.Share && audience.GroupId is null) throw new InvalidOperationException("Choose a circle before sharing.");
-        var value = new Viewing(input.ViewingId ?? Guid.NewGuid().ToString(), movie.Id, input.SeenDate.ToUniversalTime(),
-            input.RatingHalfStars, input.Reaction, Clean(input.Review), Clean(input.Location),
-            input.Share ? audience.GroupId : null, input.Share ? audience.MembershipId : null, "", clock.GetUtcNow(), false);
-        await store.SaveDraftAsync(identityId, value, movie, Guid.NewGuid().ToString(), input.BaseVersion, editorDraftKey, audience);
+        var log = current.LogFor(input.ViewingId);
+        var existing = log?.Copies.FirstOrDefault(c => c.Id == input.ViewingId);
+        IReadOnlyList<VisitAudience> targets;
+        if (input.Audiences is { } chosen)
+        {
+            targets = chosen.DistinctBy(a => (a.GroupId, a.MembershipId)).ToList();
+            foreach (var displayed in targets)
+            {
+                var group = current.Groups.FirstOrDefault(g => g.Id == displayed.GroupId && g.MembershipId == displayed.MembershipId);
+                if (displayed.IdentityId != identityId || group is null || displayed != current.AudienceFor(group, log))
+                    throw new InvalidOperationException("The audience changed. Review sharing before saving.");
+            }
+        }
+        else
+        {
+            var audience = current.AudienceFor(existing?.Value);
+            if (input.Audience is { } displayed && (displayed.IdentityId != identityId || input.Share && displayed != audience))
+                throw new InvalidOperationException("The audience changed. Review sharing before saving.");
+            if (input.Share && audience.GroupId is null) throw new InvalidOperationException("Choose a circle before sharing.");
+            var destinations = current.Destinations(log);
+            targets = !input.Share ? [] : destinations.Count > 1 ? destinations.Select(g => current.AudienceFor(g, log)).ToList() : [audience];
+        }
+        var copies = log?.Copies ?? [];
+        CheckCopySet(copies, input.CopyBaseVersions);
+        var plan = PlanCopies(input.ViewingId ?? Guid.NewGuid().ToString(), copies.Select(c => c.Value).ToList(), targets);
+        var shareSetId = log?.Copies.Select(c => c.Value.ShareSetId).FirstOrDefault(s => s is not null) ??
+            (plan.Saves.Count > 1 ? Guid.NewGuid().ToString() : null);
+        string? BaseFor(string id) => input.CopyBaseVersions is { } versions ? versions.GetValueOrDefault(id) :
+            id == input.ViewingId ? input.BaseVersion : null;
+        var saves = plan.Saves.Select(save => (new Viewing(save.Id, movie.Id, input.SeenDate.ToUniversalTime(),
+            input.RatingHalfStars, input.Reaction, Clean(input.Review), Clean(input.Location), save.Target?.GroupId,
+            save.Target?.MembershipId, "", clock.GetUtcNow(), false, shareSetId), BaseFor(save.Id))).ToList();
+        await store.SaveLogAsync(identityId, saves, plan.Deletes.Select(id => (id, BaseFor(id))).ToList(), movie, targets, editorDraftKey);
         await PublishAsync();
         RequestSync();
-        return value.Id;
+        return plan.PrimaryId;
     }
 
-    /// <summary>Deletes a visit. Unsent visits disappear locally; synced ones queue a server delete.</summary>
-    public async Task DeleteViewingAsync(string viewingId)
+    private static void CheckCopySet(IReadOnlyList<DiaryEntry> copies, IReadOnlyDictionary<string, string?>? baseVersions)
+    {
+        if (baseVersions is not null && (copies.Count != baseVersions.Count || copies.Any(c => !baseVersions.ContainsKey(c.Id))))
+            throw new InvalidOperationException("The copies of this visit changed. Reopen it before making further changes.");
+    }
+
+    internal sealed record CopyPlan(string PrimaryId, IReadOnlyList<(string Id, VisitAudience? Target)> Saves, IReadOnlyList<string> Deletes);
+
+    /// <summary>
+    /// Maps the chosen circles onto a log's copies: copies already shared with a chosen circle keep it, leftover copies
+    /// (primary first) are reused for newly chosen circles, extra circles get new copies and unused copies are deleted.
+    /// With no circles chosen, one copy stays as a private visit.
+    /// </summary>
+    internal static CopyPlan PlanCopies(string primaryId, IReadOnlyList<Viewing> copies, IReadOnlyList<VisitAudience> targets)
+    {
+        var remaining = copies.OrderBy(c => c.Id == primaryId ? 0 : 1).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
+        var saves = new List<(string Id, VisitAudience? Target)>();
+        var unassigned = new List<VisitAudience>();
+        foreach (var target in targets)
+        {
+            var match = remaining.FirstOrDefault(c => c.GroupId == target.GroupId && c.MembershipId == target.MembershipId);
+            if (match is null) { unassigned.Add(target); continue; }
+            saves.Add((match.Id, target));
+            remaining.Remove(match);
+        }
+        var primaryFree = copies.Count == 0;
+        foreach (var target in unassigned)
+        {
+            string id;
+            if (remaining.Count > 0) { id = remaining[0].Id; remaining.RemoveAt(0); }
+            else if (primaryFree) { id = primaryId; primaryFree = false; }
+            else id = Guid.NewGuid().ToString();
+            saves.Add((id, target));
+        }
+        if (saves.Count == 0)
+        {
+            var keep = remaining.Count > 0 ? remaining[0].Id : primaryId;
+            remaining.RemoveAll(c => c.Id == keep);
+            saves.Add((keep, null));
+        }
+        var primary = saves.Any(s => s.Id == primaryId) ? primaryId : saves[0].Id;
+        return new(primary, saves, remaining.Select(c => c.Id).ToList());
+    }
+
+    /// <summary>Deletes a visit and every linked copy shared with other circles. Unsent copies disappear locally; synced ones queue a server delete.</summary>
+    public async Task DeleteViewingAsync(string viewingId, IReadOnlyDictionary<string, string?>? copyBaseVersions = null)
     {
         var identityId = RequireActive();
-        var queued = await store.DeleteDraftAsync(identityId, viewingId, Guid.NewGuid().ToString());
+        var log = State.LogFor(viewingId)?.Copies ?? [];
+        CheckCopySet(log, copyBaseVersions);
+        var copies = log.Select(c => c.Id).ToList();
+        if (!copies.Contains(viewingId)) copies.Add(viewingId);
+        var queued = await store.DeleteDraftsAsync(identityId, copies, copyBaseVersions);
         await PublishAsync();
         if (queued) RequestSync();
     }

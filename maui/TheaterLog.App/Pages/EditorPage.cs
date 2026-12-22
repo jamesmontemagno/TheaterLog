@@ -34,15 +34,18 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         AutomationId = "VisitReview"
     };
     private readonly Field reviewField;
-    private readonly Switch share = new() { AutomationId = "ShareVisit" };
-    private readonly ContentView shareRow = new();
-    private VisitAudience? audience;
-    private string? sharingText;
+    private readonly CirclePicker circles = new() { AutomationId = "ShareCircles" };
+    private readonly ContentView shareRow = new() { AutomationId = "ShareRow" };
+    private readonly Label audienceNotice = Ui.Text("Your circles changed. Review who this is shared with before saving.",
+        TextRole.BodySmall, Palette.Error);
+    private string? identityId;
+    private IReadOnlyList<VisitAudience> shown = [];
     private bool reviewAudience;
     private readonly Button delete;
     private readonly ToolbarItem save;
     private Movie movie = MoviePresentation.Placeholder(0);
     private DiaryEntry? existing;
+    private IReadOnlyDictionary<string, string?>? copyBaseVersions;
     private string draftKey = "";
     private string? reaction;
     private int rating;
@@ -91,7 +94,8 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             reviewField.Support = length > ClientSession.MaxReviewLength - 400 ? $"{length} / {ClientSession.MaxReviewLength}" : null;
             Changed();
         };
-        share.Toggled += (_, _) => Changed();
+        circles.Changed += (_, _) => Changed();
+        audienceNotice.IsVisible = false;
 
         var heading = new Grid { ColumnDefinitions = [new(64), new(GridLength.Star)], ColumnSpacing = 16 };
         heading.Add(poster, 0);
@@ -133,8 +137,10 @@ public sealed class EditorPage : AppPage, IQueryAttributable
                         Spacing = 10,
                         Children =
                         {
-                            Ui.Card(shareRow, new Thickness(16, 8)),
-                            Ui.Secondary("Shared visits include your reaction, rating, review, date, and location. Your diary is saved on this device first; sharing happens when sync succeeds.", TextRole.BodySmall)
+                            Ui.Overline("Share with circles"),
+                            audienceNotice.WithMargin(new Thickness(16, 0)),
+                            Ui.Card(shareRow, new Thickness(0, 4)),
+                            Ui.Secondary("Turn off every circle to keep it private. Shared visits include your reaction, rating, review, date, and location. Your diary is saved on this device first; sharing happens when sync succeeds.", TextRole.BodySmall)
                                 .WithMargin(new Thickness(16, 0))
                         }
                     },
@@ -153,8 +159,10 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         if (loaded || !query.TryGetValue("movie", out var value) || value is not Movie selected) return;
         movie = Host.State.Movies.TryGetValue(selected.Id, out var cached) ? cached : selected;
         var viewingId = query.TryGetValue("viewingId", out var id) ? id as string : null;
-        existing = viewingId is null ? null : Host.State.Diary.FirstOrDefault(e => e.Id == viewingId);
-        audience = State.AudienceFor(existing?.Value);
+        existing = Host.State.LogFor(viewingId);
+        copyBaseVersions = existing?.Copies.ToDictionary(c => c.Id, c => string.IsNullOrEmpty(c.Value.Version) ? null : c.Value.Version);
+        identityId = State.IdentityId;
+        shown = Audiences(State);
         draftKey = viewingId ?? $"new-{movie.Id}";
         _ = Load(viewingId);
     }
@@ -193,29 +201,24 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
     protected override void Render(SessionState state)
     {
-        save.IsEnabled = loaded && state.CanEdit && audience?.IdentityId == state.IdentityId;
+        save.IsEnabled = loaded && state.CanEdit && identityId == state.IdentityId;
         delete.IsVisible = existing is not null && save.IsEnabled;
-        if (loaded && audience?.IdentityId == state.IdentityId)
+        if (loaded && identityId == state.IdentityId)
         {
-            var updated = state.AudienceFor(existing?.Value);
-            if (updated != audience)
+            var updated = Audiences(state);
+            if (!updated.SequenceEqual(shown))
             {
-                reviewAudience |= share.IsToggled;
-                share.IsToggled = false;
-                audience = updated;
+                // A circle whose roster or membership changed must be chosen again before anything is shared with it.
+                foreach (var id in circles.Selected)
+                {
+                    if (updated.FirstOrDefault(a => a.GroupId == id) == shown.FirstOrDefault(a => a.GroupId == id)) continue;
+                    circles.Deselect(id);
+                    reviewAudience = true;
+                }
+                shown = updated;
             }
-            var text = updated.Name is null ? "Private · only in your diary" :
-                (state.Destination(existing?.Value) is not null ? "Shared with " : "Share with ") + updated.Name;
-            if (reviewAudience) text = "Audience changed. Review before saving.\n" + text;
-            if (text != sharingText)
-            {
-                sharingText = text;
-                if (shareRow.Content is Grid prior) prior.Remove(share);
-                shareRow.Content = updated.Name is null
-                    ? Ui.ListItem(text, null, Icons.Lock).WithMargin(new Thickness(-16, -4))
-                    : RecoverPage.SwitchRow(text, share);
-                shareRow.Content.AutomationId = "ShareRow";
-            }
+            RenderCircles(state);
+            audienceNotice.IsVisible = reviewAudience;
         }
         if (venues.Count == 0) RenderVenues(state);
     }
@@ -241,13 +244,16 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             var location = value?.Location?.Trim();
             Apply(value?.Reaction, value?.RatingHalfStars ?? 0, value?.SeenDate ?? DateTimeOffset.Now, atHome,
                 atHome || location == DiaryMath.CinemaLocation ? null : location, value?.Review,
-                value is null ? audience?.GroupId is not null : State.Destination(value) is not null);
+                State.DefaultAudiences(existing).Select(a => a.GroupId!));
             initial = Snapshot();
             var draft = await Session.EditorDraftAsync(draftKey);
             if (draft is not null && draft.MovieId == movie.Id)
             {
-                reviewAudience = draft.Share && (draft.Audience is null || draft.Audience != audience);
-                Apply(draft.Reaction, draft.RatingHalfStars ?? 0, draft.SeenDate, draft.AtHome, draft.Venue, draft.Review, draft.Share && !reviewAudience);
+                copyBaseVersions = draft.CopyBaseVersions ?? copyBaseVersions;
+                var picked = draft.Audiences ?? [];
+                reviewAudience = draft.Share && (draft.Audiences is null || picked.Any(a => !shown.Contains(a)));
+                Apply(draft.Reaction, draft.RatingHalfStars ?? 0, draft.SeenDate, draft.AtHome, draft.Venue, draft.Review,
+                    picked.Where(shown.Contains).Select(a => a.GroupId!));
                 if (Snapshot() != initial) Toast("Restored your unsaved changes");
             }
         }
@@ -263,7 +269,8 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         }
     }
 
-    private void Apply(string? reactionValue, int ratingValue, DateTimeOffset seen, bool atHome, string? venueValue, string? reviewValue, bool shared)
+    private void Apply(string? reactionValue, int ratingValue, DateTimeOffset seen, bool atHome, string? venueValue, string? reviewValue,
+        IEnumerable<string> circleIds)
     {
         reaction = reactionValue;
         RenderReactions();
@@ -272,12 +279,13 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         place.SelectedIndex = atHome ? 0 : 1;
         venue.Text = venueValue ?? "";
         review.Text = reviewValue ?? "";
-        share.IsToggled = shared;
+        RenderCircles(State);
+        circles.Select(circleIds);
         UpdatePlace();
     }
 
     private string Snapshot() => string.Join('\u001F', reaction, rating, PickedDate().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        place.SelectedIndex, venue.Text?.Trim(), review.Text?.Trim(), share.IsToggled);
+        place.SelectedIndex, venue.Text?.Trim(), review.Text?.Trim(), string.Join(',', circles.Selected.Order(StringComparer.Ordinal)));
 
     private DateTime PickedDate() => date.Date is DateTime picked ? picked : DateTime.Today;
 
@@ -298,12 +306,13 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
     private async Task PersistDraft(bool flush = false)
     {
-        if ((!flush && detached) || !loaded || allowClose || draftKey.Length == 0 || audience?.IdentityId != State.IdentityId) return;
+        if ((!flush && detached) || !loaded || allowClose || draftKey.Length == 0 || identityId != State.IdentityId) return;
         try
         {
             if (Snapshot() == initial) await Session.DeleteEditorDraftAsync(draftKey);
             else await Session.SaveEditorDraftAsync(draftKey, new EditorDraft(existing?.Id, movie.Id, SeenDate(), rating == 0 ? null : rating,
-                reaction, Trimmed(review.Text), place.SelectedIndex == 0, Trimmed(venue.Text), share.IsToggled, DateTimeOffset.Now, audience));
+                reaction, Trimmed(review.Text), place.SelectedIndex == 0, Trimmed(venue.Text), circles.Selected.Count > 0, DateTimeOffset.Now,
+                Audiences: Picked(), CopyBaseVersions: copyBaseVersions));
         }
         catch (Exception)
         {
@@ -316,17 +325,18 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
     private async Task Save()
     {
-        if (!loaded || !save.IsEnabled || audience is null) return;
-        var displayed = audience;
+        if (!loaded || !save.IsEnabled || identityId is null) return;
+        var picked = Picked();
         if (reviewAudience)
         {
-            var action = share.IsToggled ? $"Share with {displayed.Name}" : "Save privately";
-            if (!await Confirm("Review sharing", $"{action}? The circle changed since this draft was started.", "Save")
-                || displayed != audience) return;
+            var action = picked.Count > 0 ? $"Share with {DiaryMath.JoinNames(picked.Select(a => a.Name!))}" : "Save privately";
+            if (!await Confirm("Review sharing", $"{action}? Your circles changed since this visit was started.", "Save")
+                || !picked.SequenceEqual(Picked())) return;
         }
         draftTimer?.Cancel();
         var input = new ViewingInput(existing?.Id, movie, SeenDate(), rating == 0 ? null : rating, reaction, Trimmed(review.Text),
-            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text), share.IsToggled, existing?.Value.Version, displayed);
+            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text), picked.Count > 0, Audiences: picked,
+            CopyBaseVersions: copyBaseVersions);
         var saved = await Run(() => Session.SaveViewingAsync(input, draftKey));
         if (!saved) return;
         allowClose = true;
@@ -336,14 +346,14 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     private async Task Delete()
     {
         if (existing is null) return;
-        var destination = State.Destination(existing.Value);
-        var removal = destination is null ? "your diary" : $"your diary and {State.CircleLabel(destination)}";
+        var destinations = State.Destinations(existing);
+        var removal = destinations.Count == 0 ? "your diary" : $"your diary and {DiaryMath.JoinNames(destinations.Select(State.CircleLabel))}";
         if (!await Confirm("Delete this cinema visit?", $"It will be removed from {removal} after syncing. Deletion cannot be undone.", "Delete visit"))
             return;
         draftTimer?.Cancel();
         if (!await Run(async () =>
             {
-                await Session.DeleteViewingAsync(existing.Id);
+                await Session.DeleteViewingAsync(existing.Id, copyBaseVersions);
                 await Session.DeleteEditorDraftAsync(draftKey);
             }, delete)) return;
         allowClose = true;
@@ -429,6 +439,29 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         foreach (var name in state.RecentVenues())
             venues.Add(Ui.Chip(name, false, (_, _) => venue.Text = name, Icons.Theaters));
         UpdatePlace();
+    }
+
+    private IReadOnlyList<VisitAudience> Audiences(SessionState state) =>
+        state.Groups.Select(g => state.AudienceFor(g, existing)).ToList();
+
+    private List<VisitAudience> Picked() => shown.Where(a => circles.IsSelected(a.GroupId!)).ToList();
+
+    private void RenderCircles(SessionState state)
+    {
+        if (shown.Count == 0)
+        {
+            if (shareRow.Content is not Grid { AutomationId: "PrivateVisit" })
+                shareRow.Content = new Grid
+                {
+                    AutomationId = "PrivateVisit",
+                    Children = { Ui.ListItem("Private · only in your diary", "Join or create a circle to share visits", Icons.Lock) }
+                };
+            return;
+        }
+        var destinations = state.Destinations(existing);
+        circles.SetOptions(shown.Select(a => new CirclePicker.Option(a.GroupId!, a.Name!,
+            destinations.Any(g => g.Id == a.GroupId) ? "Shared" : null)).ToList());
+        if (shareRow.Content != circles) shareRow.Content = circles;
     }
 
     private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

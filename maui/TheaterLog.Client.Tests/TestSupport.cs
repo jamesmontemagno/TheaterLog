@@ -284,7 +284,7 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
         if (existing?.Deleted == true || existing?.Version != write.ExpectedVersion)
             return TestData.Error(HttpStatusCode.Conflict, "conflict", "The viewing version does not match.");
         var saved = Commit(new Viewing(id, write.MovieId, write.SeenDate, write.RatingHalfStars, write.Reaction, write.Review,
-            write.Location, write.GroupId, write.MembershipId, NextVersion(), clock.GetUtcNow(), false));
+            write.Location, write.GroupId, write.MembershipId, NextVersion(), clock.GetUtcNow(), false, write.ShareSetId));
         replays[write.MutationId] = (body, saved);
         return TestData.Json(saved, ClientJson.Default.Viewing);
     }
@@ -368,7 +368,7 @@ internal sealed class Harness : IAsyncDisposable
         await OpenAsync();
     }
 
-    public DiaryEntry Entry(string id) => State.Diary.Single(e => e.Id == id);
+    public DiaryEntry Entry(string id) => State.Diary.SelectMany(e => e.Copies).Single(e => e.Id == id);
 
     public async ValueTask DisposeAsync()
     {

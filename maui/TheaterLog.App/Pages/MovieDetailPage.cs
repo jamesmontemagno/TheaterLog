@@ -46,6 +46,9 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
     private string? wishlistKey;
     private string? wishlistStateError;
     private string? renderedSharing;
+    private string? wishlistRefresh;
+    private IReadOnlyList<CircleWishlistChoice>? wishlistChoices;
+    private int wishlistRead;
     private long statsRequest;
 
     public MovieDetailPage(SessionHost host) : base(host, "Movie", showStatus: false)
@@ -512,68 +515,107 @@ public sealed class MovieDetailPage : AppPage, IQueryAttributable
         var saved = State.Wishlist.Contains(movie.Id);
         if (!await Run(() => Session.ToggleWishlistAsync(movie))) return;
         Toast(saved ? "Removed from your wishlist" : "Saved to your wishlist");
-        if (saved || !State.Wishlist.Contains(movie.Id) || State.Group is not { } group || State.IdentityId is not { } identityId ||
-            !State.CanEdit || !State.SharedWishlist.ShouldOfferShare(movie.Id)) return;
-        var target = movie;
-        // Saving stays private unless the user explicitly accepts sharing with the crew.
-        var revision = State.CircleRevision;
-        if (!await DisplayAlertAsync($"Share with {State.CircleLabel(group)}?",
-                "This movie is saved to your private wishlist. Share it so your crew can see it too?",
-                "Share", "Not now")) return;
-        if (target.Id != movie.Id || !State.Wishlist.Contains(target.Id) || State.IdentityId != identityId ||
-            State.Group is not { } current || current.Id != group.Id || current.MembershipId != group.MembershipId) return;
-        await Run(() => Session.ShareWishlistAsync(target, true, revision));
+        if (saved || !State.Wishlist.Contains(movie.Id) || State.Groups.Count == 0 || !State.CanEdit) return;
+        // Saving stays private unless the user explicitly picks circles to share it with.
+        try { await WishlistCirclesPage.ShowAsync(this, Host, movie); }
+        catch (Exception error) { await ShowError(error); }
     }
 
     private void RenderWishlistSharing(SessionState state)
     {
-        var key = $"{CircleMatchPresentation.Scope(state)}|{movie.Id}";
+        var key = $"{CircleMatchPresentation.Scope(state)}|{movie.Id}|{string.Join(',', state.Groups.Select(DiaryMath.SharingSignature))}";
         if (wishlistKey != key)
         {
             wishlistKey = key;
             wishlistStateError = null;
-            if (state.Group is not null && state.CanEdit) _ = LoadWishlistSharing(key, movie.Id);
+            wishlistChoices = null;
+            if (state.Groups.Count > 0 && state.CanEdit) _ = LoadWishlistSharing(key, movie.Id);
         }
-        var known = state.SharedWishlist.Own.ContainsKey(movie.Id) || state.SharedWishlist.Pending.Any(p => p.MovieId == movie.Id);
-        var status = state.Group is null ? "Personal wishlist · Choose a circle to share" : !known
-            ? wishlistStateError ?? (state.Sync.IsOnline ? "Checking circle sharing…" : "Connect to check circle sharing")
-            : state.SharedWishlist.Status(movie.Id);
-        var label = state.Group is null ? "" : state.CircleLabel(state.Group);
-        var signature = string.Join('|', key, status, label, state.SharedWishlist.Pending.FirstOrDefault(p => p.MovieId == movie.Id && p.Error is not null)?.Error);
+        // Per-circle states live outside SessionState; re-read them whenever a share may have changed.
+        var refresh = $"{key}|{state.PendingWishlistCount}|{state.Sync.LastSyncedAt?.UtcTicks}|{state.Sync.IsOnline}|{state.Sync.IsSyncing}";
+        if (refresh != wishlistRefresh && wishlistChoices is not null && state.CanEdit)
+        {
+            wishlistRefresh = refresh;
+            _ = ReadWishlistChoices(key);
+        }
+        var choices = wishlistChoices;
+        var signature = string.Join('|', key, wishlistStateError, state.Sync.IsOnline,
+            choices is null ? "" : string.Join(',', choices.Select(c => $"{c.Label}:{c.Shared}:{c.Status}:{c.Error}")));
         if (signature == renderedSharing) return;
         renderedSharing = signature;
         wishlistSharing.Clear();
-        wishlistSharing.Add(Ui.Secondary(status, TextRole.BodyMedium));
-        if (state.Group is not { } group || !state.CanEdit) return;
-        var shared = state.SharedWishlist.Desired(movie.Id);
-        var target = movie;
-        var share = Ui.Button(shared ? $"Remove from {label}'s wishlist" : $"Share wishlist movie with {label}",
-            ButtonKind.Tonal, shared ? Icons.LinkOff : Icons.Share,
-            async (_, _) => await Run(() => Session.ShareWishlistAsync(target, !shared, state.CircleRevision)));
-        share.AutomationId = "ToggleCircleWishlist";
-        share.LineBreakMode = LineBreakMode.WordWrap;
-        wishlistSharing.Add(share);
-        if (state.SharedWishlist.Pending.Any(p => p.MovieId == movie.Id && p.Error is not null))
+        if (state.Groups.Count == 0 || !state.CanEdit)
         {
-            var error = state.SharedWishlist.Pending.First(p => p.MovieId == movie.Id && p.Error is not null).Error;
-            wishlistSharing.Add(Ui.Text(error, TextRole.BodyMedium, Palette.Error));
-            var retry = Ui.Button("Retry wishlist action", ButtonKind.Tonal, Icons.Refresh,
-                async (_, _) => await Run(() => Session.RetryWishlistAsync(movie.Id)));
-            retry.AutomationId = "RetryWishlistAction";
-            wishlistSharing.Add(retry);
+            wishlistSharing.Add(Ui.Secondary("Personal wishlist · Join a circle to share", TextRole.BodyMedium));
+            return;
+        }
+        wishlistSharing.Add(Ui.Overline("Share wishlist movie with"));
+        if (choices is null)
+        {
+            wishlistSharing.Add(Ui.Secondary(wishlistStateError ?? (state.Sync.IsOnline ? "Checking circle sharing…" : "Connect to check circle sharing"),
+                TextRole.BodyMedium));
+            return;
+        }
+        if (wishlistStateError is not null) wishlistSharing.Add(Ui.Text(wishlistStateError, TextRole.BodyMedium, Palette.Error));
+        var picker = new CirclePicker { AutomationId = "ToggleCircleWishlist" };
+        picker.SetOptions(choices.Select(c => new CirclePicker.Option(c.Group.Id, c.Label, c.Status)).ToList());
+        picker.Select(choices.Where(c => c.Shared).Select(c => c.Group.Id));
+        var target = movie;
+        var displayed = choices.Select(c => c.Group).ToList();
+        picker.Changed += async (_, _) =>
+        {
+            var chosen = choices.Where(c => picker.IsSelected(c.Group.Id)).Select(c => c.Group).ToList();
+            if (!await Run(() => Session.ShareWishlistAsync(target, chosen, displayed)))
+                picker.Select(choices.Where(c => c.Shared).Select(c => c.Group.Id));
+            await ReadWishlistChoices(key);
+        };
+        wishlistSharing.Add(Ui.Card(picker, new Thickness(0, 4)));
+        foreach (var choice in choices.Where(c => c.Error is not null))
+        {
+            var retry = Ui.Button("Retry", ButtonKind.Tonal, Icons.Refresh);
+            retry.AutomationId = $"RetryWishlistAction-{choice.Group.Id}";
+            SemanticProperties.SetDescription(retry, $"Retry wishlist action for {choice.Label}");
+            retry.Clicked += async (_, _) =>
+            {
+                await Run(() => Session.RetryWishlistAsync(target.Id, choice.Group), retry);
+                await ReadWishlistChoices(key);
+            };
+            wishlistSharing.Add(new VerticalStackLayout
+            {
+                Spacing = 8,
+                Children = { Ui.Text($"{choice.Label}: {choice.Error}", TextRole.BodyMedium, Palette.Error), retry }
+            });
         }
         wishlistSharing.Add(Ui.Secondary("Your personal wishlist stays private. Removing a share takes effect after confirmation; other devices may keep downloaded copies until reconnecting.", TextRole.BodySmall));
     }
 
     private async Task LoadWishlistSharing(string key, int movieId)
     {
-        try { await Session.LoadWishlistStateAsync(movieId); }
+        try { await Session.LoadWishlistStateAsync(movieId, allCircles: true); }
         catch (Exception error)
         {
             if (wishlistKey != key) return;
             wishlistStateError = ClientSession.Describe(error);
-            RenderWishlistSharing(State);
         }
+        await ReadWishlistChoices(key);
+    }
+
+    private async Task ReadWishlistChoices(string key)
+    {
+        if (wishlistKey != key) return;
+        var read = ++wishlistRead;
+        try
+        {
+            var choices = await Session.WishlistCirclesAsync(movie.Id);
+            if (wishlistKey != key || read != wishlistRead) return;
+            wishlistChoices = choices;
+        }
+        catch (Exception error)
+        {
+            if (wishlistKey != key || read != wishlistRead) return;
+            wishlistStateError = ClientSession.Describe(error);
+        }
+        RenderWishlistSharing(State);
     }
 
     private async Task ToggleFavorite()

@@ -408,6 +408,7 @@ public sealed partial class ClientSession : IAsyncDisposable
             FeedLoaded = directory.Selected is { } selected && directory.Cursors.ContainsKey(selected),
             PendingWishlistCount = snapshot.PendingWishlistCount,
             Diary = all.Where(e => !e.Value.Deleted)
+                .GroupBy(e => e.Value.ShareSetId ?? "\0" + e.Id, StringComparer.Ordinal).Select(Collapse)
                 .OrderByDescending(e => e.Value.SeenDate).ThenByDescending(e => e.Value.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal)
                 .ToList(),
             Attention = all.Where(e => e.Status is EntryStatus.Conflict or EntryStatus.Blocked)
@@ -428,6 +429,18 @@ public sealed partial class ClientSession : IAsyncDisposable
         publishedWishlist = wishlistJson;
         if (!ReferenceEquals(next.Feed, previous.Feed)) TagItems(next.Feed, next);
         return next;
+    }
+
+    /// <summary>Linked copies of one log show as a single diary entry carrying the most urgent copy status.</summary>
+    private static DiaryEntry Collapse(IEnumerable<DiaryEntry> group)
+    {
+        var copies = group.OrderByDescending(e => e.Value.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal).ToList();
+        if (copies.Count == 1) return copies[0];
+        var urgent = copies.MaxBy(e => e.Status switch
+        {
+            EntryStatus.Conflict => 3, EntryStatus.Blocked => 2, EntryStatus.Pending => 1, _ => 0
+        })!;
+        return copies[0] with { Status = urgent.Status, Message = urgent.Message, Copies = copies };
     }
 
     private sealed record ItemScope(string? IdentityId, long Revision);

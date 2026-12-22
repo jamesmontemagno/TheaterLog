@@ -229,7 +229,7 @@ public sealed class DemoBackend : HttpMessageHandler
         if (existing is null && write.ExpectedVersion is not null)
             throw new DemoError(HttpStatusCode.Conflict, "conflict", "This visit is no longer available.");
         var saved = new Viewing(id, write.MovieId, write.SeenDate, write.RatingHalfStars, write.Reaction, write.Review,
-            write.Location, write.GroupId, write.MembershipId, NewVersion(), clock.GetUtcNow(), false);
+            write.Location, write.GroupId, write.MembershipId, NewVersion(), clock.GetUtcNow(), false, write.ShareSetId);
         return Commit(saved, write.MutationId);
     }
 

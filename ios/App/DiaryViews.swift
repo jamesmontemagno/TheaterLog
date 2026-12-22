@@ -4,10 +4,10 @@ import TheaterLogCore
 struct DiaryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
-    @State private var editing: Viewing?
+    @State private var editing: AppModel.ViewingEdit?
     @State private var deleting: Viewing?
     @State private var sort = DiarySort.newestSeen
-    private var sortedEntries: [Viewing] { sort.sorted(model.entries, favoriteMovieIDs: model.favorites) }
+    private var sortedEntries: [Viewing] { sort.sorted(model.diaryEntries, favoriteMovieIDs: model.favorites) }
     private var years: [Int] {
         let values = Array(Set(sortedEntries.map { Calendar.current.component(.year, from: $0.seenDate) }))
         return values.sorted { sort == .oldestSeen ? $0 < $1 : $0 > $1 }
@@ -16,7 +16,7 @@ struct DiaryView: View {
         NavigationStack {
             List {
                 Section {
-                    let counts = DiaryMath.counts(model.entries)
+                    let counts = DiaryMath.counts(model.diaryEntries)
                     HStack(spacing: 36) {
                         countLabel(counts.visits, label: "cinema visits")
                         countLabel(counts.movies, label: "unique films")
@@ -87,8 +87,9 @@ struct DiaryView: View {
                         .foregroundStyle(theme.accent)
                 }
             }
-            .sheet(item: $editing) { entry in
-                LogVisitView(movie: model.movies[entry.movieId] ?? Movie(id: entry.movieId, title: "Saved movie"), editing: entry)
+            .sheet(item: $editing) { edit in
+                let entry = edit.original
+                LogVisitView(movie: model.movies[entry.movieId] ?? Movie(id: entry.movieId, title: "Saved movie"), edit: edit)
             }
             .confirmationDialog("Delete this cinema visit?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 Button("Delete visit", role: .destructive) {
@@ -96,17 +97,23 @@ struct DiaryView: View {
                     deleting = nil
                 }
             } message: {
-                if let deleting, let group = model.directory.audience(of: deleting) {
-                    Text("It will be removed from your diary and \(model.directory.name(for: group)) after syncing. Deletion cannot be undone.")
+                let circles = deleting.map(model.circles) ?? []
+                if !circles.isEmpty {
+                    Text("It will be removed from your diary and \(DiaryMath.joinNames(circles.map(model.directory.name))) after syncing. Deletion cannot be undone.")
                 } else { Text("It will be removed from your diary. Deletion cannot be undone.") }
             }
         }
     }
+    private func openEditor(_ entry: Viewing) {
+        do { editing = try model.beginViewingEdit(entry) }
+        catch { model.show(error) }
+    }
+
     private func diaryRows(_ entries: [Viewing]) -> some View {
         ForEach(entries) { entry in
-            Button { editing = entry } label: {
+            Button { openEditor(entry) } label: {
                 DiaryRow(entry: entry, movie: model.movies[entry.movieId],
-                         pending: model.pending.contains { $0.entryId == entry.id },
+                         pending: model.copies(of: entry).contains { copy in model.pending.contains { $0.entryId == copy.id } },
                          isFavorite: model.favorites.contains(entry.movieId),
                          showYear: !sort.groupsByYear)
             }
@@ -117,7 +124,7 @@ struct DiaryView: View {
             }
             .swipeActions {
                 Button("Delete", role: .destructive) { deleting = entry }
-                Button("Edit") { editing = entry }.tint(theme.accent)
+                Button("Edit") { openEditor(entry) }.tint(theme.accent)
             }
         }
     }
@@ -192,8 +199,9 @@ struct DiaryRow: View {
                     if let location = entry.location { Text(location).lineLimit(1) }
                     if pending { Image(systemName: "arrow.triangle.2.circlepath").accessibilityLabel("Waiting to sync") }
                 }.font(.caption2).foregroundStyle(.secondary)
-                if let circle = model.directory.audience(of: entry) {
-                    Label("Shared with \(model.directory.name(for: circle))", systemImage: "person.3.fill")
+                let circles = model.circles(of: entry)
+                if !circles.isEmpty {
+                    Label("Shared with \(DiaryMath.joinNames(circles.map(model.directory.name)))", systemImage: "person.3.fill")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Label("Private", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary)
@@ -209,28 +217,33 @@ struct LogVisitView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
     let movie: Movie
-    let editing: Viewing?
+    let edit: AppModel.ViewingEdit?
+    private var editing: Viewing? { edit?.original }
     @State private var reaction: Reaction?
     @State private var rating = 0
     @State private var seenDate = Date.now
     @State private var review = ""
     @State private var location = ""
     @State private var atHome = false
-    @State private var sharing = true
-    @State private var audience: TheaterLogCore.Group?
-    @State private var reviewedEpoch: UUID?
+    /// Circle IDs to share with; each gets its own linked copy of the visit.
+    @State private var selected: Set<String> = []
+    /// The circles as shown when the editor opened (or was last reviewed).
+    @State private var shown: [TheaterLogCore.Group] = []
+    @State private var loaded = false
     @State private var draftIdentity: String?
-    /// The circle this visit is shared with now; a visit from a retired membership is private.
-    private var liveAudience: TheaterLogCore.Group? { editing.flatMap(model.directory.audience) }
-    private var intendedAudience: TheaterLogCore.Group? { liveAudience ?? model.group }
+    private var liveCircles: [TheaterLogCore.Group] {
+        guard let edit else { return [] }
+        return ShareSets.circles(of: edit.original, in: edit.copies, directory: model.directory)
+    }
     private var needsReview: Bool {
-        audience?.key != intendedAudience?.key || audience?.name != intendedAudience?.name ||
-            (liveAudience == nil && reviewedEpoch != model.circleEpoch)
+        shown.map(GroupAccessSignature.init) != model.groups.map(GroupAccessSignature.init) ||
+            shown.map(\.name) != model.groups.map(\.name)
     }
     @State private var savingError: String?
 
-    init(movie: Movie, editing: Viewing? = nil) {
-        self.movie = movie; self.editing = editing
+    init(movie: Movie, edit: AppModel.ViewingEdit? = nil) {
+        self.movie = movie; self.edit = edit
+        let editing = edit?.original
         let editingLocation = editing?.location
         let startsAtHome = Self.isHomeLocation(editingLocation)
         _reaction = State(initialValue: editing?.reaction)
@@ -239,7 +252,6 @@ struct LogVisitView: View {
         _review = State(initialValue: editing?.review ?? "")
         _location = State(initialValue: startsAtHome ? "Cinema" : editingLocation ?? (editing == nil ? "Cinema" : ""))
         _atHome = State(initialValue: startsAtHome)
-        _sharing = State(initialValue: editing == nil || editing?.groupId != nil)
     }
     var body: some View {
         NavigationStack {
@@ -321,21 +333,37 @@ struct LogVisitView: View {
                 }
                 Section {
                     if needsReview {
-                        Label("Your circle changed. Review who can see this visit before saving.", systemImage: "exclamationmark.triangle")
+                        Label("Your circles changed. Review who can see this visit before saving.", systemImage: "exclamationmark.triangle")
                         Button("Review sharing") {
-                            audience = intendedAudience
-                            reviewedEpoch = model.circleEpoch
-                            sharing = false
+                            // Keep only circles whose roster is unchanged; anything else must be picked again.
+                            let unchanged = Set(model.groups.filter { group in
+                                shown.contains { GroupAccessSignature($0) == GroupAccessSignature(group) }
+                            }.map(\.id))
+                            selected.formIntersection(unchanged)
+                            shown = model.groups
                         }
-                    } else if let audience {
-                        let name = model.directory.name(for: audience)
-                        Toggle(liveAudience != nil && sharing ? "Shared with \(name)" : "Share with \(name)", isOn: $sharing)
-                            .accessibilityIdentifier("visitSharing")
-                    } else {
+                    } else if shown.isEmpty {
                         Label("Private · only in your diary", systemImage: "lock.fill")
+                    } else {
+                        ForEach(shown) { circle in
+                            Toggle(isOn: Binding(
+                                get: { selected.contains(circle.id) },
+                                set: { if $0 { selected.insert(circle.id) } else { selected.remove(circle.id) } }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(model.directory.name(for: circle))
+                                    if liveCircles.contains(where: { $0.key == circle.key }) {
+                                        Text("Shared").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .accessibilityIdentifier("visitSharing-\(circle.id)")
+                        }
                     }
+                } header: {
+                    Text("Share with circles")
                 } footer: {
-                    Text("Shared visits include your reaction, rating, review, date, and location. Your diary is saved on this device first; sharing happens when sync succeeds.")
+                    Text("Turn off every circle to keep it private. Shared visits include your reaction, rating, review, date, and location. Your diary is saved on this device first; sharing happens when sync succeeds.")
                 }
                 if let savingError { Section { Text(savingError).foregroundStyle(.red) } }
             }
@@ -352,11 +380,12 @@ struct LogVisitView: View {
             }
             .onAppear {
                 model.editingVisit = true
-                if reviewedEpoch == nil {
-                    draftIdentity = model.identityId
-                    audience = intendedAudience
-                    reviewedEpoch = model.circleEpoch
-                    if audience == nil || (editing != nil && liveAudience == nil) { sharing = false }
+                if !loaded {
+                    loaded = true
+                    draftIdentity = edit == nil ? model.identityId : edit?.identityId
+                    shown = model.groups
+                    let initial = editing == nil ? [model.group].compactMap { $0 } : liveCircles
+                    selected = Set(initial.map(\.id))
                 }
             }
             .onDisappear { model.editingVisit = false }
@@ -371,10 +400,11 @@ struct LogVisitView: View {
         entry.reaction = reaction; entry.ratingHalfStars = rating == 0 ? nil : rating
         entry.seenDate = seenDate; entry.review = review.nilIfEmpty
         entry.location = atHome ? "Home" : location.nilIfEmpty
-        entry.groupId = sharing ? audience?.id : nil
-        entry.membershipId = sharing ? audience?.membershipId : nil
         entry.updatedAt = .now
-        do { try model.save(entry, movie: movie); dismiss() }
+        do {
+            try model.save(entry, movie: movie, circles: shown.filter { selected.contains($0.id) }, editing: edit)
+            dismiss()
+        }
         catch { savingError = error.localizedDescription }
     }
 

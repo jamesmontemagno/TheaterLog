@@ -32,11 +32,6 @@ public sealed class GroupSetupPage : AppPage
         {
             value.Text = string.Empty;
             UpdateMode();
-            if (inviteCode is not null)
-            {
-                mode.SelectedIndex = 1;
-                value.Text = inviteCode;
-            }
         };
         displayName.TextChanged += (_, _) => Update();
         value.TextChanged += (_, _) => Update();
@@ -59,7 +54,12 @@ public sealed class GroupSetupPage : AppPage
                 }
             }
         };
-        UpdateMode();
+        if (inviteCode is not null)
+        {
+            mode.SelectedIndex = 1;
+            value.Text = inviteCode;
+        }
+        else UpdateMode();
     }
 
     protected override void Render(SessionState state) => Update();

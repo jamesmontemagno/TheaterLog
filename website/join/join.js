@@ -3,6 +3,11 @@
 const field = document.getElementById("invite-code");
 const status = document.getElementById("copy-status");
 
+document.querySelector(".skip-link").addEventListener("click", event => {
+  event.preventDefault();
+  document.getElementById("main").focus();
+});
+
 function showInvite() {
   const match = /^#code=([ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8})$/.exec(location.hash);
   field.value = match ? match[1] : "";

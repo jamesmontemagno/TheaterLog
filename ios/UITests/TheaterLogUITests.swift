@@ -258,6 +258,26 @@ import XCTest
         XCTAssertFalse(app.buttons["Join circle"].isEnabled)
     }
 
+    func testInviteAtCircleLimitExplainsWhyItCannotOpen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-circle-limit", "-ui-testing-pending-circle-invite"]
+        app.launch()
+        let guidance = app.alerts.staticTexts["You can own or join up to five circles in total. Leave or delete a circle to add another."]
+        XCTAssertTrue(guidance.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["circleInviteCode"].exists)
+        app.alerts.buttons["OK"].tap()
+        XCTAssertFalse(app.textFields["circleInviteCode"].exists)
+    }
+
+    func testInviteWithLegacyCircleExplainsServerLimit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-invite", "-ui-testing-pending-circle-invite"]
+        app.launch()
+        let guidance = app.alerts.staticTexts["This server supports one circle. Update the server to add another."]
+        XCTAssertTrue(guidance.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["circleInviteCode"].exists)
+    }
+
     func testSwitchingCirclesKeepsWishlistSectionAndDoesNotMoveShares() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]

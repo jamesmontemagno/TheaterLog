@@ -60,11 +60,11 @@ struct RecoveryCodeView: View {
                         .foregroundStyle(.secondary)
                     if revealed {
                         HStack(spacing: 12) {
-                            Text(model.recoveryCode ?? "").font(.system(.title3, design: .monospaced))
+                            Text(model.recoveryCode?.code ?? "").font(.system(.title3, design: .monospaced))
                                 .textSelection(.enabled).privacySensitive()
                                 .frame(maxWidth: .infinity)
                             Button {
-                                guard let code = model.recoveryCode, !code.isEmpty else { return }
+                                guard let code = model.recoveryCode?.code, !code.isEmpty else { return }
                                 UIPasteboard.general.setItems(
                                     [[UIPasteboard.typeAutomatic: code]],
                                     options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
@@ -79,10 +79,10 @@ struct RecoveryCodeView: View {
                         .padding().background(.quaternary, in: .rect(cornerRadius: theme.radius(16)))
                         if PasswordManagerSave.isAvailable {
                             Button {
-                                guard let code = model.recoveryCode, !saving else { return }
+                                guard let recovery = model.recoveryCode, !saving else { return }
                                 saving = true
                                 Task {
-                                    let outcome = await PasswordManagerSave.saveRecoveryCode(code, identityId: model.identityId)
+                                    let outcome = await PasswordManagerSave.saveRecoveryCode(recovery.code, identityId: recovery.identityId)
                                     if outcome != .cancelled { saveOutcome = outcome }
                                     saving = false
                                 }

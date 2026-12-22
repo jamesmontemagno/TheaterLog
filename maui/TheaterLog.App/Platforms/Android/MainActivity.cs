@@ -29,7 +29,8 @@ public class MainActivity : MauiAppCompatActivity
 #endif
         base.OnCreate(savedInstanceState);
         if (savedInstanceState is null) OpenCircleFromNotification(Intent);
-        CaptureCircleInvite(Intent);
+        if (savedInstanceState is null && (Intent?.Flags & ActivityFlags.LaunchedFromHistory) == 0)
+            CaptureCircleInvite(Intent);
         // Diary entries, reviews and codes stay out of the recents thumbnail, matching the iOS privacy screen.
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) SetRecentsScreenshotEnabled(false);
     }

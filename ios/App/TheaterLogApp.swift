@@ -43,11 +43,14 @@ struct TheaterLogApp: App {
                     try UITestFixture.seedCircle(store, disabled: arguments.contains("-ui-testing-invite-disabled"),
                                                  member: arguments.contains("-ui-testing-invite-member"))
                 }
+                if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-circle-limit") {
+                    try UITestFixture.seedCircleLimit(store)
+                }
                 #endif
                 let appModel = AppModel(store: store, isolated: isolated)
                 #if DEBUG
                 if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-recovery-code") {
-                    appModel.recoveryCode = "ui-test-recovery-code-not-a-credential"
+                    appModel.recoveryCode = .init(identityId: "ui-test-identity", code: "ui-test-recovery-code-not-a-credential")
                 }
                 if isolated && ProcessInfo.processInfo.arguments.contains("-ui-testing-revoked") {
                     appModel.errorMessage = AppModel.revokedCredentialMessage
@@ -284,7 +287,13 @@ struct RootView: View {
             }
             guard !Task.isCancelled, readyInvite == code else { return }
             model.pendingCircleInvite = nil
-            inviteToPresent = PendingInvite(code: code)
+            if model.directory.canAdd {
+                inviteToPresent = PendingInvite(code: code)
+            } else {
+                model.errorMessage = model.groups.count >= CircleDirectory.limit
+                    ? "You can own or join up to five circles in total. Leave or delete a circle to add another."
+                    : "This server supports one circle. Update the server to add another."
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.sync() } }

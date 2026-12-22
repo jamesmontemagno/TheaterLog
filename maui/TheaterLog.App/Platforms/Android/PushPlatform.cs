@@ -91,6 +91,7 @@ public sealed class CircleMessagingService : FirebaseMessagingService
         var openCircle = new Intent(this, typeof(MainActivity));
         openCircle.SetAction(eventId);
         openCircle.PutExtra("kind", kind);
+        if (data.TryGetValue("membershipId", out var recipient)) openCircle.PutExtra("membershipId", recipient);
         var tap = PendingIntent.GetActivity(this, notificationId, openCircle,
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
         var notification = new Notification.Builder(this, "circle_activity")

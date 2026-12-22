@@ -36,6 +36,9 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     private readonly Field reviewField;
     private readonly Switch share = new() { AutomationId = "ShareVisit" };
     private readonly ContentView shareRow = new();
+    private VisitAudience? audience;
+    private string? sharingText;
+    private bool reviewAudience;
     private readonly Button delete;
     private readonly ToolbarItem save;
     private Movie movie = MoviePresentation.Placeholder(0);
@@ -151,6 +154,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
         movie = Host.State.Movies.TryGetValue(selected.Id, out var cached) ? cached : selected;
         var viewingId = query.TryGetValue("viewingId", out var id) ? id as string : null;
         existing = viewingId is null ? null : Host.State.Diary.FirstOrDefault(e => e.Id == viewingId);
+        audience = State.AudienceFor(existing?.Value);
         draftKey = viewingId ?? $"new-{movie.Id}";
         _ = Load(viewingId);
     }
@@ -189,21 +193,29 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
     protected override void Render(SessionState state)
     {
-        save.IsEnabled = loaded && state.CanEdit;
-        delete.IsVisible = existing is not null && state.CanEdit;
-        if (state.Group is { } group)
+        save.IsEnabled = loaded && state.CanEdit && audience?.IdentityId == state.IdentityId;
+        delete.IsVisible = existing is not null && save.IsEnabled;
+        if (loaded && audience?.IdentityId == state.IdentityId)
         {
-            if (shareRow.Content is not Grid { AutomationId: "ShareRow" })
+            var updated = state.AudienceFor(existing?.Value);
+            if (updated != audience)
             {
-                var row = RecoverPage.SwitchRow($"Share with {group.Name}", share);
-                row.AutomationId = "ShareRow";
-                shareRow.Content = row;
+                reviewAudience |= share.IsToggled;
+                share.IsToggled = false;
+                audience = updated;
             }
-        }
-        else
-        {
-            share.IsToggled = false;
-            shareRow.Content = Ui.ListItem("Private · only in your diary", null, Icons.Lock).WithMargin(new Thickness(-16, -4));
+            var text = updated.Name is null ? "Private · only in your diary" :
+                (state.Destination(existing?.Value) is not null ? "Shared with " : "Share with ") + updated.Name;
+            if (reviewAudience) text = "Audience changed. Review before saving.\n" + text;
+            if (text != sharingText)
+            {
+                sharingText = text;
+                if (shareRow.Content is Grid prior) prior.Remove(share);
+                shareRow.Content = updated.Name is null
+                    ? Ui.ListItem(text, null, Icons.Lock).WithMargin(new Thickness(-16, -4))
+                    : RecoverPage.SwitchRow(text, share);
+                shareRow.Content.AutomationId = "ShareRow";
+            }
         }
         if (venues.Count == 0) RenderVenues(state);
     }
@@ -228,12 +240,14 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             var atHome = DiaryMath.IsHome(value?.Location);
             var location = value?.Location?.Trim();
             Apply(value?.Reaction, value?.RatingHalfStars ?? 0, value?.SeenDate ?? DateTimeOffset.Now, atHome,
-                atHome || location == DiaryMath.CinemaLocation ? null : location, value?.Review, value?.IsShared(State.Group) ?? false);
+                atHome || location == DiaryMath.CinemaLocation ? null : location, value?.Review,
+                value is null ? audience?.GroupId is not null : State.Destination(value) is not null);
             initial = Snapshot();
             var draft = await Session.EditorDraftAsync(draftKey);
             if (draft is not null && draft.MovieId == movie.Id)
             {
-                Apply(draft.Reaction, draft.RatingHalfStars ?? 0, draft.SeenDate, draft.AtHome, draft.Venue, draft.Review, draft.Share && State.Group is not null);
+                reviewAudience = draft.Share && (draft.Audience is null || draft.Audience != audience);
+                Apply(draft.Reaction, draft.RatingHalfStars ?? 0, draft.SeenDate, draft.AtHome, draft.Venue, draft.Review, draft.Share && !reviewAudience);
                 if (Snapshot() != initial) Toast("Restored your unsaved changes");
             }
         }
@@ -284,12 +298,12 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
     private async Task PersistDraft(bool flush = false)
     {
-        if ((!flush && detached) || !loaded || allowClose || draftKey.Length == 0) return;
+        if ((!flush && detached) || !loaded || allowClose || draftKey.Length == 0 || audience?.IdentityId != State.IdentityId) return;
         try
         {
             if (Snapshot() == initial) await Session.DeleteEditorDraftAsync(draftKey);
             else await Session.SaveEditorDraftAsync(draftKey, new EditorDraft(existing?.Id, movie.Id, SeenDate(), rating == 0 ? null : rating,
-                reaction, Trimmed(review.Text), place.SelectedIndex == 0, Trimmed(venue.Text), share.IsToggled, DateTimeOffset.Now));
+                reaction, Trimmed(review.Text), place.SelectedIndex == 0, Trimmed(venue.Text), share.IsToggled, DateTimeOffset.Now, audience));
         }
         catch (Exception)
         {
@@ -302,10 +316,17 @@ public sealed class EditorPage : AppPage, IQueryAttributable
 
     private async Task Save()
     {
-        if (!loaded) return;
+        if (!loaded || !save.IsEnabled || audience is null) return;
+        var displayed = audience;
+        if (reviewAudience)
+        {
+            var action = share.IsToggled ? $"Share with {displayed.Name}" : "Save privately";
+            if (!await Confirm("Review sharing", $"{action}? The circle changed since this draft was started.", "Save")
+                || displayed != audience) return;
+        }
         draftTimer?.Cancel();
         var input = new ViewingInput(existing?.Id, movie, SeenDate(), rating == 0 ? null : rating, reaction, Trimmed(review.Text),
-            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text), share.IsToggled && State.Group is not null, existing?.Value.Version);
+            DiaryMath.NormalizeVenue(place.SelectedIndex == 0, venue.Text), share.IsToggled, existing?.Value.Version, displayed);
         var saved = await Run(() => Session.SaveViewingAsync(input, draftKey));
         if (!saved) return;
         allowClose = true;
@@ -315,7 +336,9 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     private async Task Delete()
     {
         if (existing is null) return;
-        if (!await Confirm("Delete this cinema visit?", "It will be removed from your diary and your circle after syncing. Deletion cannot be undone.", "Delete visit"))
+        var destination = State.Destination(existing.Value);
+        var removal = destination is null ? "your diary" : $"your diary and {State.CircleLabel(destination)}";
+        if (!await Confirm("Delete this cinema visit?", $"It will be removed from {removal} after syncing. Deletion cannot be undone.", "Delete visit"))
             return;
         draftTimer?.Cancel();
         if (!await Run(async () =>

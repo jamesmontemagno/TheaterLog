@@ -17,25 +17,29 @@ public sealed partial class ClientSession
         var me = group.Members.FirstOrDefault(m => m.IdentityId == identityId)?.DisplayName ?? "You";
         var next = ReactionPresentation.Toggle(item.Reactions, identityId, kind);
         var epoch = Interlocked.Read(ref generation);
-        await store.UpdateFeedReactionsAsync(identityId, item.IdentityId, item.Id,
-            ReactionPresentation.Apply(item.Reactions, identityId, me, next));
-        await PublishAsync();
+        var expected = CheckItem(item);
+        var signature = DiaryMath.SharingSignature(group);
+        var key = new PreviewKey(identityId, expected.CircleRevision, item.IdentityId, item.Id, false);
+        if (!previews.TryAdd(key, f => f with { Reactions = ReactionPresentation.Apply(f.Reactions, identityId, me, next) }))
+            throw new InvalidOperationException("Wait for the previous reaction to finish.");
         var path = $"groups/{Uri.EscapeDataString(group.Id)}/viewings/{Uri.EscapeDataString(item.IdentityId)}/{Uri.EscapeDataString(item.Id)}/reaction";
         try
         {
+            await PublishAsync();
+            GuardSelection(expected);
+            Guard(epoch);
             var result = next is null
                 ? await api.DeleteAsync(path, ClientJson.Default.ReactionsResult, cancellation)
                 : await api.PutAsync(path, new ReactionInput(next), ClientJson.Default.ReactionInput, ClientJson.Default.ReactionsResult, cancellation);
             Guard(epoch);
-            await store.UpdateFeedReactionsAsync(identityId, item.IdentityId, item.Id, result.Reactions);
-            await PublishAsync();
+            GuardSelection(expected);
+            await store.UpdateFeedReactionsAsync(identityId, signature, expected.CircleRevision, item.IdentityId, item.Id, result.Reactions);
             return result.Reactions;
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
+        catch (Exception error)
         {
-            if (Interlocked.Read(ref generation) != epoch) throw;
-            await store.UpdateFeedReactionsAsync(identityId, item.IdentityId, item.Id, item.Reactions);
-            await PublishAsync();
+            Guard(epoch);
+            GuardSelection(expected);
             switch (error)
             {
                 case ApiException { Status: HttpStatusCode.Unauthorized }:
@@ -44,6 +48,7 @@ public sealed partial class ClientSession
                 case ApiException { Status: HttpStatusCode.NotFound }:
                     throw new InvalidOperationException("This visit is no longer shared with your circle. Refresh to update the feed.", error);
                 case ApiException { Status: HttpStatusCode.Forbidden }:
+                    await RefreshDirectoryAsync(identityId, epoch, cancellation);
                     throw new InvalidOperationException("You can only react to visits from your circle.", error);
                 case ApiException api:
                     throw new InvalidOperationException(api.Message, error);
@@ -52,6 +57,11 @@ public sealed partial class ClientSession
                         throw new InvalidOperationException("Couldn't send your reaction. Check your connection and try again.", error);
                     throw;
             }
+        }
+        finally
+        {
+            previews.TryRemove(key, out _);
+            await PublishSafelyAsync();
         }
     }
 }

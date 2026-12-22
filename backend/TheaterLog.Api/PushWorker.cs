@@ -87,7 +87,9 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
                     sends++;
                     try
                     {
-                        await sender.Send(deviceRow.As<PushDevice>().Input, pending, body);
+                        var target = deviceRow.As<PushDevice>().Input with
+                            { GroupId = pending.GroupId, MembershipId = recipient.MembershipId };
+                        await sender.Send(target, pending, body);
                         events?.Request("notifications.delivery", 202);
                     }
                     catch (Exception e) when (e is PushDeliveryException or HttpRequestException or TaskCanceledException)
@@ -150,18 +152,21 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
         string partitionIdentityId, PushEvent pending, PushMember recipient, Stored row)
     {
         var device = row.As<PushDevice>();
+        var consent = device.ActiveConsents().FirstOrDefault(c =>
+            c.GroupId == pending.GroupId && c.MembershipId == recipient.MembershipId);
+        if (consent is null) return (null, false);
         var since = pending.Kind switch
         {
-            "log" => device.LogsSince,
-            "wishlist" => device.WishlistSince,
-            "reply" => device.RepliesSince,
-            "reaction" => device.ReactionsSince,
+            "log" => consent.LogsSince,
+            "wishlist" => consent.WishlistSince,
+            "reply" => consent.RepliesSince,
+            "reaction" => consent.ReactionsSince,
             _ => null
         };
-        if (since is null || since > pending.CreatedAt || device.ExpiresAt <= clock.GetUtcNow() ||
-            device.Input.GroupId != pending.GroupId || device.Input.MembershipId != recipient.MembershipId) return (null, false);
+        if (since is null || since > pending.CreatedAt || device.ExpiresAt <= clock.GetUtcNow()) return (null, false);
         var identity = (await store.Get("directory", "i_" + recipient.IdentityId))?.As<IdentityState>();
-        if (identity?.GroupId != pending.GroupId || identity.CredentialHash != device.CredentialHash) return (null, false);
+        if (identity?.HasMembership(pending.GroupId, recipient.MembershipId) != true ||
+            identity.CredentialHash != device.CredentialHash) return (null, false);
         if ((await store.Get("directory", PushService.ClaimKey(device.Input)))?.As<string>() != row.Key) return (null, false);
         var source = await ReadLiveSource(partitionIdentityId, pending, recipient);
         if (source is null) return (null, false);
@@ -175,7 +180,8 @@ public sealed class PushWorker(IStore store, IPushSender sender, PushService dev
     private async Task<Source?> ReadLiveSource(string partitionIdentityId, PushEvent pending, PushMember? recipient = null)
     {
         var actorId = pending.ActorIdentityId ?? partitionIdentityId;
-        if ((await store.Get("directory", "i_" + actorId))?.As<IdentityState>().GroupId != pending.GroupId) return null;
+        var identity = (await store.Get("directory", "i_" + actorId))?.As<IdentityState>();
+        if (identity?.HasMembership(pending.GroupId, pending.MembershipId) != true) return null;
         var group = (await store.Get("directory", "g_" + pending.GroupId))?.As<GroupState>();
         if (group is null || (recipient is not null &&
             !group.Members.Any(m => m.IdentityId == recipient.IdentityId && m.MembershipId == recipient.MembershipId))) return null;

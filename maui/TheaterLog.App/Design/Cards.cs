@@ -49,6 +49,7 @@ public sealed class FeedCard : PressableView
     private readonly Func<string?>? me;
     private readonly Func<FeedItem, string, string, Task<bool>>? reply;
     private readonly ReplyDrafts drafts;
+    private readonly Func<string>? scope;
     private readonly bool expandable;
     private bool expanded;
     private bool replying;
@@ -60,12 +61,13 @@ public sealed class FeedCard : PressableView
     /// <param name="drafts">Unsent replies, shared by the page so a failed reply survives cards being recycled or rebuilt.</param>
     public FeedCard(bool expandable = false, Func<string?>? me = null, Func<FeedItem, string, Task>? react = null,
         Func<FeedItem, string, string, Task<bool>>? reply = null, Func<FeedItem, FeedComment, Task>? deleteReply = null,
-        ReplyDrafts? drafts = null) : base(22)
+        ReplyDrafts? drafts = null, Func<string>? scope = null) : base(22)
     {
         this.expandable = expandable;
         this.me = me;
         this.reply = reply;
         this.drafts = drafts ?? new ReplyDrafts();
+        this.scope = scope;
         reactions = new ReactionBar(me, react);
         replies = new ReplyThread(me, deleteReply, showAll: expandable);
         replyButton = Ui.Button("Reply", ButtonKind.Text, Icons.Review, async (_, _) => await Reply());
@@ -182,11 +184,13 @@ public sealed class FeedCard : PressableView
         try
         {
             var title = item.IdentityId == me?.Invoke() ? "Reply to your visit" : $"Reply to {item.DisplayName}";
+            var original = scope?.Invoke();
+            var key = $"{original}/{item.IdentityId}/{item.Id}";
             var text = await page.DisplayPromptAsync(title, item.Movie.Title, "Reply", "Cancel", "Write a reply",
-                CommentLimits.MaxLength, Keyboard.Chat, drafts.Text(item.Id));
-            if (CommentPresentation.Normalize(text) is not { } body) return;
-            var id = drafts.Prepare(item.Id, body);
-            if (await reply(item, body, id)) drafts.Sent(item.Id, id);
+                CommentLimits.MaxLength, Keyboard.Chat, drafts.Text(key));
+            if (CommentPresentation.Normalize(text) is not { } body || scope?.Invoke() != original) return;
+            var id = drafts.Prepare(key, body);
+            if (await reply(item, body, id)) drafts.Sent(key, id);
         }
         finally { replying = false; }
     }
@@ -448,6 +452,7 @@ public sealed class DiaryRow : PressableView
     private readonly Label date = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant);
     private readonly Label location = Ui.Text(null, TextRole.BodySmall, Palette.OnSurfaceVariant).Lines(1);
     private readonly Label sharing = Icons.Glyph(Icons.Lock, Palette.OnSurfaceVariant, 14);
+    private readonly Label audience = Ui.Secondary(null, TextRole.BodySmall);
     private readonly Label favorite = Icons.Glyph(Icons.Favorite, Palette.Gold, 14, filled: true);
     private readonly Label sync = Icons.Glyph(Icons.Sync, Palette.Gold, 16);
     private readonly Label status = Ui.Text(null, TextRole.LabelSmall, Palette.Gold);
@@ -469,7 +474,7 @@ public sealed class DiaryRow : PressableView
         {
             Spacing = 4,
             VerticalOptions = LayoutOptions.Center,
-            Children = { title, new HorizontalStackLayout { Spacing = 10, Children = { reaction, stars } }, meta, flags }
+            Children = { title, new HorizontalStackLayout { Spacing = 10, Children = { reaction, stars } }, meta, audience, flags }
         };
         var grid = new Grid
         {
@@ -504,7 +509,9 @@ public sealed class DiaryRow : PressableView
         reaction.IsVisible = viewing.Reaction is not null;
         stars.Content = viewing.RatingHalfStars is null ? null : Ui.Stars(viewing.RatingHalfStars, 14);
         date.Text = Formats.Date(viewing.SeenDate, year: showYear?.Invoke() ?? false);
-        var shared = viewing.IsShared(state.Group);
+        var destination = state.Destination(viewing);
+        var shared = destination is not null;
+        audience.Text = destination is null ? "Private" : $"Shared with {state.CircleLabel(destination)}";
         favorite.IsVisible = state.Favorites.Contains(viewing.MovieId);
         sharing.Text = shared ? Icons.Group : Icons.Lock;
         location.Text = viewing.Location;
@@ -524,7 +531,7 @@ public sealed class DiaryRow : PressableView
         {
             title.Text, DiaryMath.ReactionLabel(viewing.Reaction),
             viewing.RatingHalfStars is null ? null : DiaryMath.StarsText(viewing.RatingHalfStars),
-            Formats.Date(viewing.SeenDate), viewing.Location, shared ? $"Shared with {state.Group!.Name}" : "Private", statusText
+            Formats.Date(viewing.SeenDate), viewing.Location, audience.Text, statusText
         };
         Description = string.Join(". ", parts.Where(p => !string.IsNullOrWhiteSpace(p))
             .Concat(favorite.IsVisible ? ["Favorite"] : []));

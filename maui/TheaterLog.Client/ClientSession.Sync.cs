@@ -30,12 +30,16 @@ public sealed partial class ClientSession
             throw new ArgumentException("Choose a valid reaction.");
         if (input.Review?.Length > MaxReviewLength || input.Location?.Length > MaxLocationLength)
             throw new ArgumentException("Reviews can contain 4,000 characters and venues 160 characters.");
-        var group = State.Group;
-        if (input.Share && group is null) throw new InvalidOperationException("Join a circle before sharing.");
+        var current = State;
+        var existing = current.Diary.FirstOrDefault(e => e.Id == input.ViewingId);
+        var audience = current.AudienceFor(existing?.Value);
+        if (input.Audience is { } displayed && (displayed.IdentityId != identityId || input.Share && displayed != audience))
+            throw new InvalidOperationException("The audience changed. Review sharing before saving.");
+        if (input.Share && audience.GroupId is null) throw new InvalidOperationException("Choose a circle before sharing.");
         var value = new Viewing(input.ViewingId ?? Guid.NewGuid().ToString(), movie.Id, input.SeenDate.ToUniversalTime(),
             input.RatingHalfStars, input.Reaction, Clean(input.Review), Clean(input.Location),
-            input.Share ? group!.Id : null, input.Share ? group!.MembershipId : null, "", clock.GetUtcNow(), false);
-        await store.SaveDraftAsync(identityId, value, movie, Guid.NewGuid().ToString(), input.BaseVersion, editorDraftKey);
+            input.Share ? audience.GroupId : null, input.Share ? audience.MembershipId : null, "", clock.GetUtcNow(), false);
+        await store.SaveDraftAsync(identityId, value, movie, Guid.NewGuid().ToString(), input.BaseVersion, editorDraftKey, audience);
         await PublishAsync();
         RequestSync();
         return value.Id;
@@ -100,36 +104,36 @@ public sealed partial class ClientSession
             await PublishSafelyAsync();
             try
             {
-                var me = await api.GetAsync("me", ClientJson.Default.Me, cancellation);
-                if (me.IdentityId != identityId)
-                    throw new ApiException(HttpStatusCode.Unauthorized, "identity_changed", "The server returned a different identity.");
-                Guard(epoch);
+                await RefreshDirectoryAsync(identityId, epoch, cancellation);
                 if (pendingDeletionId == identityId)
                 {
                     // The identity still authenticates, so the unconfirmed deletion never reached the server.
                     await store.CancelDeletionAsync();
                     pendingDeletionId = null;
                 }
-                await store.AdoptGroupAsync(identityId, me.Group);
-                if (me.Group is not null)
-                    await DrainWishlistAsync(identityId, me.Group, epoch, cancellation);
+                foreach (var group in State.Groups)
+                    await DrainWishlistAsync(identityId, group, epoch, cancellation);
                 Interlocked.Exchange(ref lastPullGeneration, -1);
                 await PullAsync(identityId, epoch, cancellation);
                 Interlocked.Exchange(ref lastPullGeneration, epoch);
-                if (await DrainAsync(identityId, me.Group, epoch, cancellation))
+                if (await DrainAsync(identityId, epoch, cancellation))
                     await PullAsync(identityId, epoch, cancellation);
                 sync = sync with { LastSyncedAt = clock.GetUtcNow(), LastError = null, IsOnline = true };
                 await PublishAsync();
-                if (me.Group is not null)
+                var selection = State;
+                if (selection.Group is { } active)
                 {
                     try
                     {
-                        await RefreshFeedCoreAsync(identityId, me.Group, epoch, cancellation);
-                        await RefreshWishlistCoreAsync(identityId, me.Group, epoch, false, cancellation);
+                        await RefreshFeedCoreAsync(identityId, active, epoch, selection.CircleRevision, cancellation);
+                        if (!SameSelection(selection)) return;
+                        await RefreshWishlistCoreAsync(identityId, active, epoch, selection.CircleRevision, false, cancellation);
+                        if (!SameSelection(selection)) return;
                         sync = sync with { FeedError = null };
                     }
                     catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
                     {
+                        if (!SameSelection(selection) || error is OperationCanceledException) return;
                         if (error is ApiException { Status: HttpStatusCode.Unauthorized }) throw;
                         sync = sync with { FeedError = Describe(error) };
                     }
@@ -260,7 +264,7 @@ public sealed partial class ClientSession
     }
 
     /// <summary>Sends queued mutations in order. Returns true when at least one was acknowledged.</summary>
-    private async Task<bool> DrainAsync(string identityId, Group? group, long epoch, CancellationToken cancellation)
+    private async Task<bool> DrainAsync(string identityId, long epoch, CancellationToken cancellation)
     {
         var acknowledged = false;
         var waiting = new HashSet<string>(StringComparer.Ordinal);
@@ -273,7 +277,7 @@ public sealed partial class ClientSession
                 waiting.Add(item.ViewingId);
                 continue;
             }
-            if (!item.Shares(group))
+            if (!item.Shares(null) && !State.Groups.Any(item.Shares))
             {
                 await store.UpdateMutationAsync(identityId, item with { Status = MutationStatus.Blocked, Error = MembershipChanged });
                 waiting.Add(item.ViewingId);
@@ -317,6 +321,7 @@ public sealed partial class ClientSession
             {
                 var message = error.Status == HttpStatusCode.Forbidden ? MembershipChanged : error.Message;
                 await store.UpdateMutationAsync(identityId, current with { Status = MutationStatus.Blocked, Error = message });
+                if (error.Status == HttpStatusCode.Forbidden) await RefreshDirectoryAsync(identityId, epoch, cancellation);
                 waiting.Add(current.ViewingId);
             }
             catch (Exception error) when (error is not OperationCanceledException && error is not ApiException { Status: HttpStatusCode.Unauthorized })
@@ -337,5 +342,30 @@ public sealed partial class ClientSession
     {
         if (Interlocked.Read(ref generation) != epoch)
             throw new OperationCanceledException("The account changed while syncing.");
+    }
+
+    private readonly SemaphoreSlim directoryReads = new(1, 1);
+
+    private async Task RefreshDirectoryAsync(string id, long epoch, CancellationToken cancellation)
+    {
+        await directoryReads.WaitAsync(cancellation);
+        try
+        {
+            Guard(epoch);
+            var me = await api.GetAsync("me", ClientJson.Default.Me, cancellation);
+            Guard(epoch);
+            if (id != me.IdentityId) throw new ApiException(HttpStatusCode.Unauthorized, "identity_changed", "Recover your diary to continue.");
+            await store.ReconcileAsync(me);
+            await PublishAsync();
+        }
+        finally { directoryReads.Release(); }
+    }
+
+    private bool SameSelection(SessionState expected) => expected.IdentityId == State.IdentityId &&
+        expected.CircleRevision == State.CircleRevision && State.CanEdit;
+
+    private void GuardSelection(SessionState expected)
+    {
+        if (!SameSelection(expected)) throw new OperationCanceledException("Your circle changed.");
     }
 }

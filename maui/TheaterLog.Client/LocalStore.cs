@@ -9,7 +9,11 @@ public sealed class StorageException(string message, Exception? inner = null) : 
 
 public sealed record AccountRecord(string? ActiveIdentityId, string? PendingAdoptionId, bool Revoked, string? PendingDeletionId = null);
 
-public sealed record IdentityScope(string IdentityId, Group? Group, string? SyncCursor, string? FeedCursor);
+public sealed record IdentityScope(string IdentityId, CircleDirectory Directory, string? SyncCursor)
+{
+    public Group? Group => Directory.Active;
+    public string? FeedCursor => Group is null ? null : Directory.Cursors.GetValueOrDefault(Group.MembershipId);
+}
 
 public sealed record StoredEntry(Viewing Value, Viewing? Server);
 
@@ -20,7 +24,11 @@ public sealed record CachedMovie(Movie? Movie, bool Unavailable, DateTimeOffset 
 
 public sealed record StoreSnapshot(IdentityScope Scope, IReadOnlyList<StoredEntry> Entries, IReadOnlyList<OutboxItem> Outbox,
     IReadOnlyDictionary<int, Movie> Movies, IReadOnlyList<FeedItem> Feed, IReadOnlyList<int> Wishlist, IReadOnlyList<int> Favorites,
-    IReadOnlyList<int> RecentResults);
+    IReadOnlyList<int> RecentResults, SharedWishlistData Shared, int PendingWishlistCount)
+{
+    internal IReadOnlyList<string> FeedJson { get; init; } = [];
+    internal string? WishlistJson { get; init; }
+}
 
 /// <summary>
 /// Versioned, row-oriented sqlite-net store. Every row is scoped by identity; data that belongs to another
@@ -29,7 +37,7 @@ public sealed record StoreSnapshot(IdentityScope Scope, IReadOnlyList<StoredEntr
 /// </summary>
 public sealed partial class LocalStore : IAsyncDisposable, IDisposable
 {
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
     public const int MetadataCacheLimit = 200;
     public const int RecentResultLimit = 100;
     public static readonly TimeSpan MetadataLifetime = TimeSpan.FromDays(1);
@@ -90,7 +98,6 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         var row = Account(db);
         if (row.ActiveIdentityId != identityId)
         {
-            db.DeleteAll<SharedWishlistRow>();
             db.DeleteAll<MovieDetailsRow>();
         }
         row.ActiveIdentityId = identityId;
@@ -111,7 +118,6 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     {
         var row = Account(db);
         row.Revoked = revoked;
-        if (revoked) db.DeleteAll<SharedWishlistRow>();
         db.InsertOrReplace(row);
     });
 
@@ -134,6 +140,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     });
 
     public Task<bool> HasDataAsync(string identityId) => ReadAsync(db =>
+        PendingShares(db, identityId) > 0 ||
         db.Table<ViewingRow>().Where(r => r.IdentityId == identityId).Count() > 0 ||
         db.Table<OutboxRow>().Where(r => r.IdentityId == identityId).Count() > 0);
 
@@ -142,6 +149,11 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         var visits = db.Query<IdentityCount>("SELECT IdentityId, COUNT(*) AS Count FROM viewings WHERE Deleted = 0 GROUP BY IdentityId");
         var pending = db.Query<IdentityCount>("SELECT IdentityId, COUNT(*) AS Count FROM outbox GROUP BY IdentityId")
             .ToDictionary(r => r.IdentityId, r => r.Count);
+        foreach (var scope in db.Table<ScopeRow>().Where(r => r.IdentityId != activeIdentityId).ToList())
+        {
+            var count = PendingShares(db, scope.IdentityId);
+            if (count > 0) pending[scope.IdentityId] = pending.GetValueOrDefault(scope.IdentityId) + count;
+        }
         var ids = visits.Select(r => r.IdentityId).Union(pending.Keys).Where(id => id != activeIdentityId).Order(StringComparer.Ordinal);
         return (IReadOnlyList<OrphanedDiary>)ids.Select(id => new OrphanedDiary(id,
             visits.FirstOrDefault(v => v.IdentityId == id)?.Count ?? 0, pending.GetValueOrDefault(id))).ToList();
@@ -150,7 +162,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     /// <summary>Permanently removes one identity's local rows. Only called for explicit user deletion.</summary>
     public Task DeleteIdentityDataAsync(string identityId) => WriteAsync("delete-identity", db =>
     {
-        foreach (var table in new[] { "viewings", "outbox", "movies", "movie_details", "feed", "wishlist", "favorites", "recent_results", "drafts", "shared_wishlist" })
+        foreach (var table in new[] { "viewings", "outbox", "movies", "movie_details", "feed", "wishlist", "favorites", "recent_results", "drafts", "shared_wishlist", "circle_wishlist" })
             db.Execute($"DELETE FROM {table} WHERE IdentityId = ?", identityId);
         db.Delete<ScopeRow>(identityId);
         var account = Account(db);
@@ -165,9 +177,10 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
 
     // ----- Snapshot -----
 
-    public Task<StoreSnapshot> SnapshotAsync(string identityId, string feedSignature) => ReadAsync(db =>
+    public Task<StoreSnapshot> SnapshotAsync(string identityId, string? feedSignature = null) => ReadAsync(db =>
     {
         var scope = Scope(db, identityId);
+        feedSignature ??= DiaryMath.SharingSignature(scope.Group);
         var entries = db.Table<ViewingRow>().Where(r => r.IdentityId == identityId).ToList()
             .Select(r => new StoredEntry(Read(r.ValueJson, ClientJson.Default.Viewing),
                 r.ServerJson is null ? null : Read(r.ServerJson, ClientJson.Default.Viewing))).ToList();
@@ -175,15 +188,18 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         var movies = new Dictionary<int, Movie>();
         foreach (var row in db.Table<MovieRow>().Where(r => r.IdentityId == identityId).ToList())
             if (row.Json is not null) movies[row.MovieId] = Read(row.Json, ClientJson.Default.Movie);
-        var feed = db.Table<FeedRow>().Where(r => r.IdentityId == identityId && r.Signature == feedSignature)
-            .OrderBy(r => r.Position).ToList().Select(r => Read(r.Json, ClientJson.Default.FeedItem)).ToList();
+        var feedJson = db.Table<FeedRow>().Where(r => r.IdentityId == identityId && r.Signature == feedSignature)
+            .OrderBy(r => r.Position).ToList().Select(r => r.Json).ToList();
+        var feed = feedJson.Select(json => Read(json, ClientJson.Default.FeedItem)).ToList();
         var wishlist = db.Table<WishlistRow>().Where(r => r.IdentityId == identityId)
             .OrderByDescending(r => r.AddedAt).ToList().Select(r => r.MovieId).ToList();
         var favorites = db.Table<FavoriteRow>().Where(r => r.IdentityId == identityId)
             .OrderBy(r => r.MovieId).ToList().Select(r => r.MovieId).ToList();
         var recent = db.Table<RecentRow>().Where(r => r.IdentityId == identityId)
             .OrderByDescending(r => r.ViewedAt).ToList().Select(r => r.MovieId).ToList();
-        return new StoreSnapshot(scope, entries, outbox, movies, feed, wishlist, favorites, recent);
+        var shared = ReadShared(db, identityId, scope.Group, out var wishlistJson);
+        return new StoreSnapshot(scope, entries, outbox, movies, feed, wishlist, favorites, recent,
+            shared, PendingShares(db, identityId)) { FeedJson = feedJson, WishlistJson = wishlistJson };
     });
 
     public Task<IdentityScope> ScopeAsync(string identityId) => ReadAsync(db => Scope(db, identityId));
@@ -199,41 +215,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
 
     // ----- Group scope -----
 
-    /// <summary>
-    /// Stores the current group. A changed group or membership blocks queued shares for the old membership;
-    /// a changed roster/membership invalidates the cached feed. Personal diary rows are never removed.
-    /// </summary>
-    public Task AdoptGroupAsync(string identityId, Group? group) => WriteAsync("adopt-group", db =>
-    {
-        var scope = db.Find<ScopeRow>(identityId) ?? new ScopeRow { IdentityId = identityId };
-        var previous = scope.GroupJson is null ? null : Read(scope.GroupJson, ClientJson.Default.Group);
-        var signature = DiaryMath.SharingSignature(group);
-        if (DiaryMath.SharingSignature(previous) != signature)
-        {
-            db.Execute("DELETE FROM feed WHERE IdentityId = ? AND Signature <> ?", identityId, signature);
-            scope.FeedCursor = null;
-            if (db.Find<SharedWishlistRow>(identityId) is { } shared)
-            {
-                var data = Read(shared.Json, ClientJson.Default.SharedWishlistData);
-                shared.Json = Json(data with { Items = [], Cursor = null, Loaded = false }, ClientJson.Default.SharedWishlistData);
-                db.Update(shared);
-            }
-        }
-        if (previous?.Id != group?.Id || previous?.MembershipId != group?.MembershipId)
-        {
-            db.Delete<SharedWishlistRow>(identityId);
-            foreach (var row in db.Table<OutboxRow>().Where(r => r.IdentityId == identityId && r.Status == "queued").ToList())
-            {
-                var item = ToItem(row);
-                if (item.Shares(group)) continue;
-                row.Status = "blocked";
-                row.Error = "Your circle membership changed. Keep this visit privately or discard the change.";
-                db.Update(row);
-            }
-        }
-        scope.GroupJson = group is null ? null : Json(group, ClientJson.Default.Group);
-        db.InsertOrReplace(scope);
-    });
+    public Task AdoptGroupAsync(string identityId, Group? group) => ReconcileAsync(new Me(identityId, group));
 
     // ----- Diary and outbox -----
 
@@ -243,10 +225,19 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     /// first edit uses the version the editor started from so a concurrent remote change becomes a visible conflict.
     /// </summary>
     public Task<PutViewing> SaveDraftAsync(string identityId, Viewing value, Movie movie, string mutationId,
-        string? baseVersion, string? editorDraftKey = null) => ReadWriteAsync("save-draft", db =>
+        string? baseVersion, string? editorDraftKey = null, VisitAudience? audience = null) => ReadWriteAsync("save-draft", db =>
     {
         var now = Now();
         var row = db.Find<ViewingRow>(Key(identityId, value.Id));
+        if (audience is not null && value.GroupId is not null)
+        {
+            var directory = Scope(db, identityId).Directory;
+            var existing = row is null ? null : Read(row.ValueJson, ClientJson.Default.Viewing);
+            var original = directory.Groups.FirstOrDefault(g => existing?.IsShared(g) == true);
+            if (Account(db).ActiveIdentityId != identityId || !value.IsShared(original ?? directory.Active) ||
+                (original is null ? directory.Revision : -1) != audience.Revision)
+                throw new InvalidOperationException("The audience changed. Review sharing before saving.");
+        }
         var server = row?.ServerJson is null ? null : Read(row.ServerJson, ClientJson.Default.Viewing);
         if (server?.Deleted == true)
             throw new InvalidOperationException("This visit was deleted. Log a new visit instead.");
@@ -557,16 +548,20 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
 
     // ----- Circle feed -----
 
-    public Task StoreFeedAsync(string identityId, string signature, IReadOnlyList<FeedItem> items, string? cursor, bool append) =>
+    public Task StoreFeedAsync(string identityId, string signature, IReadOnlyList<FeedItem> items, string? cursor, bool append,
+        long? revision = null) =>
         WriteAsync("feed", db =>
         {
             var now = Now();
-            if (!append) db.Execute("DELETE FROM feed WHERE IdentityId = ?", identityId);
+            var directory = Scope(db, identityId).Directory;
+            if (directory.Active is not { } group || DiaryMath.SharingSignature(group) != signature ||
+                revision.HasValue && revision != directory.Revision) throw new OperationCanceledException("Circle changed.");
+            if (!append) db.Execute("DELETE FROM feed WHERE IdentityId = ? AND Signature = ?", identityId, signature);
             var position = append
-                ? db.ExecuteScalar<int>("SELECT COALESCE(MAX(Position), -1) FROM feed WHERE IdentityId = ?", identityId) + 1 : 0;
+                ? db.ExecuteScalar<int>("SELECT COALESCE(MAX(Position), -1) FROM feed WHERE IdentityId = ? AND Signature = ?", identityId, signature) + 1 : 0;
             foreach (var item in items)
             {
-                var key = Key(identityId, item.Id);
+                var key = FeedKey(identityId, signature, item.IdentityId, item.Id);
                 if (db.Find<FeedRow>(key) is not null) continue;
                 db.Insert(new FeedRow
                 {
@@ -575,17 +570,17 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
                 });
                 CacheMovie(db, identityId, item.Movie, now);
             }
-            var scope = db.Find<ScopeRow>(identityId) ?? new ScopeRow { IdentityId = identityId };
-            scope.FeedCursor = cursor;
-            db.InsertOrReplace(scope);
+            directory.Cursors[group.MembershipId] = cursor;
+            SaveDirectory(db, identityId, directory);
             PruneMovies(db, identityId);
         });
 
     /// <summary>Replaces the cached reactions of one feed item, if it is still cached.</summary>
-    public Task UpdateFeedReactionsAsync(string identityId, string ownerId, string itemId, IReadOnlyList<FeedReaction> reactions) =>
+    internal Task UpdateFeedReactionsAsync(string identityId, string signature, long revision, string ownerId, string itemId, IReadOnlyList<FeedReaction> reactions) =>
         WriteAsync("feed-reactions", db =>
         {
-            if (db.Find<FeedRow>(Key(identityId, itemId)) is not { } row) return;
+            if (Scope(db, identityId).Directory.Revision != revision) throw new OperationCanceledException("Circle changed.");
+            if (db.Find<FeedRow>(FeedKey(identityId, signature, ownerId, itemId)) is not { } row) return;
             var item = Read(row.Json, ClientJson.Default.FeedItem);
             if (item.IdentityId != ownerId) return;
             row.Json = Json(item with { Reactions = reactions }, ClientJson.Default.FeedItem);
@@ -593,14 +588,15 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         });
 
     /// <summary>Rewrites the cached replies of one feed item, if it is still cached, from its current replies.</summary>
-    public Task UpdateFeedCommentsAsync(string identityId, string ownerId, string itemId,
-        Func<IReadOnlyList<FeedComment>, IReadOnlyList<FeedComment>> change) =>
+    internal Task UpdateFeedCommentsAsync(string identityId, string signature, long revision, string ownerId, string itemId,
+        IReadOnlyList<FeedComment> comments) =>
         WriteAsync("feed-comments", db =>
         {
-            if (db.Find<FeedRow>(Key(identityId, itemId)) is not { } row) return;
+            if (Scope(db, identityId).Directory.Revision != revision) throw new OperationCanceledException("Circle changed.");
+            if (db.Find<FeedRow>(FeedKey(identityId, signature, ownerId, itemId)) is not { } row) return;
             var item = Read(row.Json, ClientJson.Default.FeedItem);
             if (item.IdentityId != ownerId) return;
-            row.Json = Json(item with { Comments = change(item.Comments) }, ClientJson.Default.FeedItem);
+            row.Json = Json(item with { Comments = comments }, ClientJson.Default.FeedItem);
             db.Update(row);
         });
 
@@ -687,6 +683,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
             connection.RunInTransaction(() =>
             {
                 CreateSchema(connection);
+                if (version < 4) UpgradeCircles(connection);
                 connection.InsertOrReplace(new MetaRow { Key = "schema", Value = CurrentSchemaVersion.ToString() });
                 BeforeCommit?.Invoke("create-schema");
             });
@@ -710,13 +707,14 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         db.CreateTable<RecentRow>();
         db.CreateTable<DraftRow>();
         db.CreateTable<SharedWishlistRow>();
+        db.CreateTable<CircleWishlistRow>();
     }
 
     private static IdentityScope Scope(SQLiteConnection db, string identityId)
     {
         var row = db.Find<ScopeRow>(identityId);
-        return new IdentityScope(identityId, row?.GroupJson is null ? null : Read(row.GroupJson, ClientJson.Default.Group),
-            row?.SyncCursor, row?.FeedCursor);
+        return new IdentityScope(identityId, row?.DirectoryJson is null ? CircleDirectory.Empty :
+            Read(row.DirectoryJson, ClientJson.Default.CircleDirectory), row?.SyncCursor);
     }
 
     private static AccountRow Account(SQLiteConnection db) =>
@@ -863,6 +861,7 @@ internal sealed class ScopeRow
 {
     [PrimaryKey] public string IdentityId { get; set; } = "";
     public string? GroupJson { get; set; }
+    public string? DirectoryJson { get; set; }
     public string? SyncCursor { get; set; }
     public string? FeedCursor { get; set; }
 }

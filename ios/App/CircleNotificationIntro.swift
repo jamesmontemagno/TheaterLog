@@ -28,7 +28,7 @@ struct CircleNotificationIntro: View {
             return "You're all set. This device has circle alerts selected."
         }
         if alertsSelected { return "This device no longer has circle alerts selected." }
-        return "Choose what you'd like to hear about from your circle."
+        return "Choose what you’d like to hear about from \(model.group.map(model.directory.name) ?? "your circle")."
     }
 
     var body: some View {

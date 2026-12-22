@@ -43,11 +43,9 @@ public sealed class MainShell : Shell
         UpdateIcons();
     }
 
-    public void ShowCircle()
-    {
-        // Select the tab without discarding an editor/navigation stack on another tab.
-        if (CurrentItem is { } bar) bar.CurrentItem = tabs[0].Tab;
-    }
+    internal bool CanOpenAlert => Navigation.ModalStack.Count == 0 &&
+        CurrentPage is not (EditorPage or GroupSetupPage or RecoverPage or RecoveryCodePage) &&
+        !tabs[0].Tab.Stack.Any(p => p is EditorPage or GroupSetupPage or RecoverPage);
 
     protected override async void OnNavigating(ShellNavigatingEventArgs args)
     {

@@ -113,11 +113,13 @@ public sealed record DiaryEntry(Viewing Value, Viewing? Server, EntryStatus Stat
 
 /// <param name="BaseVersion">The synced version the editor started from; null for new visits or pending drafts.</param>
 public sealed record ViewingInput(string? ViewingId, Movie Movie, DateTimeOffset SeenDate, int? RatingHalfStars,
-    string? Reaction, string? Review, string? Location, bool Share, string? BaseVersion = null);
+    string? Reaction, string? Review, string? Location, bool Share, string? BaseVersion = null, VisitAudience? Audience = null);
+
+public sealed record VisitAudience(string IdentityId, string? GroupId, string? MembershipId, string? Name, long Revision);
 
 /// <summary>Unsubmitted editor state, persisted so process death does not lose it.</summary>
 public sealed record EditorDraft(string? ViewingId, int MovieId, DateTimeOffset SeenDate, int? RatingHalfStars,
-    string? Reaction, string? Review, bool AtHome, string? Venue, bool Share, DateTimeOffset UpdatedAt);
+    string? Reaction, string? Review, bool AtHome, string? Venue, bool Share, DateTimeOffset UpdatedAt, VisitAudience? Audience = null);
 
 public sealed record SyncStatus(bool IsSyncing, bool IsOnline, DateTimeOffset? LastSyncedAt, string? LastError,
     string? FeedError)
@@ -139,6 +141,29 @@ public sealed record SessionState
     public AccountStatus Status { get; init; } = AccountStatus.Onboarding;
     public string? IdentityId { get; init; }
     public Group? Group { get; init; }
+    public IReadOnlyList<Group> Groups { get; init; } = [];
+    public bool SupportsCircles { get; init; }
+    public bool NeedsSelection { get; init; }
+    public long CircleRevision { get; init; }
+    public bool FeedLoaded { get; init; }
+    public int PendingWishlistCount { get; init; }
+    public bool HasUnsyncedWork => Outbox.Count + PendingWishlistCount > 0;
+    public bool CanAddCircle => CanEdit && !IsDemo && (Groups.Count == 0 || SupportsCircles && Groups.Count < 5);
+    public Group? Destination(Viewing? visit) => visit is null ? null : Groups.FirstOrDefault(g => visit.IsShared(g));
+    public string CircleLabel(Group group)
+    {
+        var duplicates = Groups.Where(g => string.Equals(group.Name, g.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (duplicates.Count < 2) return group.Name;
+        var roster = string.Join(", ", group.Members.OrderByDescending(m => m.IdentityId == group.OwnerId).Take(3).Select(m => m.DisplayName));
+        return $"{group.Name} · {roster} (#{duplicates.FindIndex(g => g.Id == group.Id) + 1})";
+    }
+    public VisitAudience AudienceFor(Viewing? visit)
+    {
+        var original = Destination(visit);
+        var target = original ?? Group;
+        return new(IdentityId ?? "", target?.Id, target?.MembershipId, target is null ? null : CircleLabel(target),
+            original is null ? CircleRevision : -1);
+    }
     public IReadOnlyList<DiaryEntry> Diary { get; init; } = [];
     /// <summary>Visits (including pending deletions) whose changes need an explicit decision.</summary>
     public IReadOnlyList<DiaryEntry> Attention { get; init; } = [];
@@ -173,6 +198,7 @@ public sealed record SessionState
 [JsonSerializable(typeof(IdentityResult))]
 [JsonSerializable(typeof(Me))]
 [JsonSerializable(typeof(Group))]
+[JsonSerializable(typeof(CircleDirectory))]
 [JsonSerializable(typeof(Movie))]
 [JsonSerializable(typeof(MovieDetails))]
 [JsonSerializable(typeof(MoviePage))]

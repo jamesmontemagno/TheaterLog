@@ -12,7 +12,11 @@ public sealed class CirclePage : DestinationPage
     private readonly RefreshView refresh = new();
     private readonly CollectionView feed;
     private readonly ReplyDrafts drafts = new();
-    private readonly Label groupName = Ui.Text(null, TextRole.HeadlineLarge);
+    private readonly Label groupName = Ui.Text(null, TextRole.HeadlineLarge).Lines(2);
+    private readonly PressableView choose;
+    private readonly Button retry;
+    private string? displayedScope, emptyFeedKey, emptyWishlistKey;
+    private SharedWishlistData? shownWishlist;
     private readonly Label members = Ui.Secondary(null, TextRole.BodyMedium);
     private readonly Label feedError = Ui.Text(null, TextRole.BodySmall, Palette.Error);
     private readonly Button loadMore;
@@ -35,6 +39,13 @@ public sealed class CirclePage : DestinationPage
         crewViewings = new WishlistCrewViewings(Session, includeSelf: true, sharedWishlist: true);
         crewViewings.Changed += (_, _) => Dispatcher.Dispatch(() => UpdateCrewViewings(State));
         SemanticProperties.SetHeadingLevel(groupName, SemanticHeadingLevel.Level1);
+        var selection = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], MinimumHeightRequest = 48 };
+        selection.Add(groupName);
+        selection.Add(Icons.Glyph(Icons.ExpandMore, Palette.Gold), 1);
+        choose = Ui.Pressable(selection, "Choose a circle", async (_, _) => await ChooseAsync(), hint: "Switch or manage circles");
+        choose.ActionAutomationId = "ChooseCircle";
+        retry = Ui.Button("Retry", ButtonKind.Tonal, Icons.Refresh, async (_, _) => await Run(() => Session.SyncAsync()));
+        retry.AutomationId = "RetryCircle";
         loadMore = Ui.Button("Load earlier visits", ButtonKind.Tonal, Icons.History, async (_, _) => await Run(() => Session.LoadMoreFeedAsync(), loadMore, "Loading…"));
         loadMore.Margin = new Thickness(Theme.PagePadding, 4, Theme.PagePadding, 24);
 
@@ -46,7 +57,8 @@ public sealed class CirclePage : DestinationPage
             {
                 var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)),
                     reply: (item, text, id) => Run(() => Session.CommentAsync(item, text, id)),
-                    deleteReply: (item, comment) => Run(() => Session.DeleteCommentAsync(item, comment)), drafts: drafts)
+                    deleteReply: (item, comment) => Run(() => Session.DeleteCommentAsync(item, comment)), drafts: drafts,
+                    scope: () => CircleMatchPresentation.Scope(State))
                     { Margin = new Thickness(Theme.PagePadding, 0) };
                 card.Clicked += async (_, _) => { if (card.Item is { } item) await Nav.OpenMovie(item.Movie); };
                 return card;
@@ -134,11 +146,27 @@ public sealed class CirclePage : DestinationPage
                 Row(new VerticalStackLayout
                 {
                     Padding = new Thickness(Theme.PagePadding, 8), Spacing = 8,
-                    Children = { groupName, members, sections, wishlistStatus, feedError }
+                    Children = { choose, members, sections, wishlistStatus, feedError, retry }
                 }, 1),
                 Row(refresh, 2), Row(noGroup, 2)
             }
         };
+    }
+
+    private async Task ChooseAsync()
+    {
+        const string manage = "Manage Circles";
+        var state = State;
+        var names = state.Groups.Select((g, i) =>
+            $"{(g.MembershipId == state.Group?.MembershipId ? "✓ " : "")}{i + 1}. {state.CircleLabel(g)}").ToArray();
+        var choice = await DisplayActionSheetAsync("Active circle", "Cancel", null, [.. names, manage]);
+        if (state.IdentityId != State.IdentityId || !pageVisible) return;
+        if (choice == manage) { await Nav.Go(Routes.ManageCircles); return; }
+        var index = Array.IndexOf(names, choice);
+        if (index < 0 || state.Groups[index].MembershipId == State.Group?.MembershipId) return;
+        var target = state.Groups[index];
+        if (await Run(() => Session.SelectGroupAsync(target, state.CircleRevision)))
+            SemanticScreenReader.Default.Announce($"{state.CircleLabel(target)} selected");
     }
 
     protected override void Render(SessionState state)
@@ -146,40 +174,78 @@ public sealed class CirclePage : DestinationPage
         var canCheckIntro = state.Status == AccountStatus.Active && state.Sync.IsOnline && !state.IsDemo;
         if (!canCheckIntro) checkedPushMembership = null;
         if (pageVisible && canCheckIntro && state.Group is { } membership &&
-            checkedPushMembership != membership.MembershipId && !PushIntroPage.HasSeen)
+            checkedPushMembership != membership.MembershipId && !PushIntroPage.HasSeen(membership.MembershipId))
         {
             checkedPushMembership = membership.MembershipId;
             _ = CheckPushIntroAsync();
         }
         UpdateCrewViewings(state);
         var hasGroup = state.Group is not null;
+        var scope = CircleMatchPresentation.Scope(state);
+        var switched = displayedScope != scope;
+        displayedScope = scope;
         refresh.IsVisible = hasGroup;
-        noGroup.IsVisible = !hasGroup;
-        setup.IsEnabled = state.CanEdit;
+        noGroup.IsVisible = state.Groups.Count == 0 && (state.Sync.LastSyncedAt is not null || !state.Sync.IsSyncing);
+        setup.IsEnabled = state.CanAddCircle;
         sections.IsVisible = hasGroup;
-        groupName.IsVisible = members.IsVisible = hasGroup;
+        choose.IsVisible = state.Groups.Count > 0;
+        choose.IsEnabled = state.CanEdit;
+        members.IsVisible = hasGroup || state.Groups.Count > 0 || !noGroup.IsVisible;
+        var showingWishlist = sections.SelectedIndex == 1;
+        feedError.Text = state.Sync.LastError ?? (showingWishlist ? Session.WishlistError : state.Sync.FeedError);
+        feedError.IsVisible = feedError.Text is not null;
+        retry.IsVisible = feedError.IsVisible && state.CanEdit && !state.Sync.IsSyncing;
         if (state.Group is not { } group)
         {
-            wishlistStatus.IsVisible = feedError.IsVisible = false;
+            choose.Description = groupName.Text = "Choose a circle";
+            members.Text = state.Groups.Count > 0 ? "New visits stay private until you choose a circle." : "Loading circles…";
+            wishlistStatus.IsVisible = false;
+            if (switched)
+            {
+                feed.ItemsSource = wishlist.ItemsSource = null;
+                shown = null;
+                shownWishlist = null;
+                pendingWishlist.Clear();
+            }
             return;
         }
-        groupName.Text = group.Name;
+        groupName.Text = state.CircleLabel(group);
+        choose.Description = $"Active circle: {groupName.Text}";
         members.Text = $"{Formats.Plural(group.Members.Count, "person", "people")} · a shared love of the big screen";
-        var showingWishlist = sections.SelectedIndex == 1;
-        feedError.Text = showingWishlist ? Session.WishlistError : state.Sync.FeedError;
-        feedError.IsVisible = hasGroup && feedError.Text is not null;
+        if (!state.Sync.IsOnline) members.Text += " · Offline · Cached";
+        var feedKey = state.FeedLoaded ? "empty" : !state.Sync.IsOnline || feedError.IsVisible ? "failed" : "loading";
+        if (emptyFeedKey != feedKey)
+        {
+            emptyFeedKey = feedKey;
+            feed.EmptyView = feedKey == "empty" ? Ui.EmptyState(Icons.Ticket, "The first ticket is yours", "Shared visits from this circle appear here.")
+                : feedKey == "loading" ? Ui.EmptyState(Icons.Schedule, "Loading visits…", "Checking for shared visits.")
+                : Ui.EmptyState(Icons.CloudOff, "Visits unavailable", "Reconnect or retry to see this circle’s visits.");
+        }
+        loadMore.IsVisible = state.FeedHasMore;
+        if (!ReferenceEquals(shown, state.Feed)) feed.ItemsSource = shown = state.Feed;
         wishlistStatus.IsVisible = showingWishlist;
         wishlistStatus.Text = Session.WishlistLoading ? "Loading wishlist…" :
             !state.Sync.IsOnline ? "Cached wishlist · Offline" :
             Session.WishlistError is not null ? "Cached wishlist · Couldn't refresh" :
             state.SharedWishlist.Pending.Count > 0 ? "Changes saved on this device · Waiting for confirmation" : "Explicitly shared by your circle";
-        wishlist.EmptyView = !state.SharedWishlist.Loaded && (Session.WishlistLoading || Session.WishlistError is not null || !state.Sync.IsOnline)
-            ? Ui.EmptyState(Icons.CloudOff, Session.WishlistLoading ? "Loading wishlist…" : "Wishlist unavailable",
-                "Your wishlist stays private. Connect or retry to see what your circle shared.")
-            : Ui.EmptyState(Icons.Gift, "Your circle's wishlist", SharedWishlistData.EmptyText);
+        var wishlistKey = state.SharedWishlist.Loaded ? "empty" : !state.Sync.IsOnline || feedError.IsVisible ? "failed" : "loading";
+        if (emptyWishlistKey != wishlistKey)
+        {
+            emptyWishlistKey = wishlistKey;
+            wishlist.EmptyView = wishlistKey == "empty" ? Ui.EmptyState(Icons.Gift, "Your circle's wishlist", SharedWishlistData.EmptyText)
+                : wishlistKey == "loading" ? Ui.EmptyState(Icons.Schedule, "Loading wishlist…", "Checking for shared movies.")
+                : Ui.EmptyState(Icons.CloudOff, "Wishlist unavailable", "Reconnect or retry to see what this circle shared.");
+        }
         wishlistMore.IsVisible = state.SharedWishlist.Cursor is not null;
         wishlistRetry.IsVisible = Session.WishlistError is not null;
+        if (ReferenceEquals(shownWishlist, state.SharedWishlist)) return;
+        shownWishlist = state.SharedWishlist;
         wishlist.ItemsSource = state.SharedWishlist.Items;
+        if (switched)
+        {
+            if (state.Feed.Count > 0) feed.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
+            if (state.SharedWishlist.Items.Count > 0) wishlist.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
+        }
         pendingWishlist.Clear();
         foreach (var movieId in state.SharedWishlist.Pending.Select(p => p.MovieId).Distinct())
         {
@@ -198,8 +264,6 @@ public sealed class CirclePage : DestinationPage
                 pendingWishlist.Add(retry);
             }
         }
-        loadMore.IsVisible = state.FeedHasMore;
-        if (!ReferenceEquals(shown, state.Feed)) feed.ItemsSource = shown = state.Feed;
     }
 
     protected override void OnAppearing()

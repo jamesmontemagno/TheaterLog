@@ -12,6 +12,41 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
 {
     private Window? window;
     private bool changingTheme;
+    private string? pendingMembership;
+    private bool routing;
+
+    public void NotificationTapped(string membershipId)
+    {
+        if (window?.Page is not (MainShell or LaunchPage or null)) return;
+        pendingMembership = membershipId;
+        if (window?.Page is MainShell { IsLoaded: true } shell) _ = RouteNotificationAsync(shell);
+    }
+
+    private async Task RouteNotificationAsync(MainShell shell)
+    {
+        if (routing || pendingMembership is not { } membershipId || window?.Page != shell) return;
+        pendingMembership = null;
+        if (!shell.CanOpenAlert) return;
+        routing = true;
+        try
+        {
+            var page = shell.CurrentPage;
+            bool Ready() => window?.Page == shell && shell.CurrentPage == page && shell.CanOpenAlert;
+            var open = await host.Session.OpenNotificationAsync(membershipId, async label => Ready() &&
+                await page.DisplayAlertAsync($"Switch to {label}?", $"New shares will go to {label}.", "Switch", "Cancel") && Ready());
+            if (open && Ready() && host.State.Group?.MembershipId == membershipId)
+                await shell.GoToAsync("//circle/circleroot");
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+        {
+            // Navigation changed while the notification was being resolved. Never replace an open form.
+        }
+        finally
+        {
+            routing = false;
+            if (pendingMembership is not null) _ = RouteNotificationAsync(shell);
+        }
+    }
 
     public void Attach(Window target)
     {
@@ -34,6 +69,7 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
 
     public void ShowWelcome()
     {
+        pendingMembership = null;
         PrepareAppearance();
         SetRoot(Onboarding(services.GetRequiredService<WelcomePage>()));
     }
@@ -49,7 +85,14 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
     {
         if (window?.Page is MainShell) return;
         PrepareAppearance();
-        SetRoot(services.GetRequiredService<MainShell>());
+        var shell = services.GetRequiredService<MainShell>();
+        shell.Loaded += OnLoaded;
+        SetRoot(shell);
+        void OnLoaded(object? sender, EventArgs e)
+        {
+            shell.Loaded -= OnLoaded;
+            _ = RouteNotificationAsync(shell);
+        }
     }
 
     /// <summary>

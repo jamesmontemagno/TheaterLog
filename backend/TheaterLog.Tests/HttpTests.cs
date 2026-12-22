@@ -12,6 +12,32 @@ namespace TheaterLog.Tests;
 
 public sealed class HttpTests
 {
+    [Fact]
+    public async Task MeReturnsAllMembershipsAndKeepsLegacyProjectionAndInvitePrivacy()
+    {
+        var f = new Fixture();
+        var movies = new FakeMovies();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, movies, f.Throttle, new(f.Store, f.Directory, movies));
+        var user = await f.Directory.CreateIdentity();
+        var owner = await f.Directory.CreateIdentity();
+        var first = await f.Directory.CreateGroup(user.IdentityId, "Friday", "Me");
+        var second = await f.Directory.CreateGroup(owner.IdentityId, "Family", "Owner");
+        var joined = await f.Directory.JoinGroup(user.IdentityId, second.JoinCode!, "Guest");
+        var request = new Request("GET");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+        var response = await api.Run(request, "me");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(Read(response));
+        var groups = json.RootElement.GetProperty("groups");
+        Assert.Equal(2, groups.GetArrayLength());
+        Assert.Equal(groups[0].GetRawText(), json.RootElement.GetProperty("group").GetRawText());
+        Assert.Equal(first.JoinCode, groups[0].GetProperty("joinCode").GetString());
+        Assert.Equal(joined.MembershipId, groups[1].GetProperty("membershipId").GetString());
+        Assert.Equal(owner.IdentityId, groups[1].GetProperty("ownerId").GetString());
+        Assert.Equal(JsonValueKind.Null, groups[1].GetProperty("joinCode").ValueKind);
+        Assert.Equal(2, groups[1].GetProperty("members").GetArrayLength());
+    }
+
     [Theory]
     [InlineData(false, HttpStatusCode.InternalServerError)]
     [InlineData(true, HttpStatusCode.ServiceUnavailable)]

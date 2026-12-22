@@ -62,9 +62,15 @@ enum TheaterSchemaV1: VersionedSchema {
         var membershipId: String
         var data: Data
         var updatedAt: Date
-        init(item: FeedItem, group: Group) throws {
-            id = item.id; groupId = group.id; membershipId = group.membershipId
+        init(item: FeedItem, group: Group, identityId: String? = nil) throws {
+            id = identityId.map { "\($0)/\(group.id)/\(group.membershipId)/\(item.identityId)/\(item.id)" } ?? item.id
+            groupId = group.id; membershipId = group.membershipId
             data = try Wire.encoder().encode(item); updatedAt = item.updatedAt
+        }
+        func matches(_ group: Group, identityId: String?) -> Bool {
+            guard groupId == group.id, membershipId == group.membershipId, let identityId else { return false }
+            // Legacy ids were unqualified UUIDs in the same account store.
+            return !id.contains("/") || id.hasPrefix("\(identityId)/\(groupId)/\(membershipId)/")
         }
         func value() throws -> FeedItem { try Wire.decoder().decode(FeedItem.self, from: data) }
     }
@@ -208,22 +214,34 @@ typealias AccountState = TheaterSchemaV1.AccountState
     func removeWishlistMovie(_ id: Int) throws {
         try setWishlistMovies(wishlistMovies().filter { $0.id != id })
     }
-    func sharedWishlist(scope: WishlistScope) throws -> SharedWishlist {
+    func sharedWishlists() throws -> [SharedWishlist] {
         let data: Data?
         if let sharedWishlistURL {
             data = FileManager.default.fileExists(atPath: sharedWishlistURL.path) ?
                 try Data(contentsOf: sharedWishlistURL) : nil
         } else { data = transientSharedWishlist }
-        guard let data else { return SharedWishlist(scope: scope) }
-        let saved = try Wire.decoder().decode(SharedWishlist.self, from: data)
-        guard saved.scope == scope else {
+        guard let data else { return [] }
+        let saved = try (try? Wire.decoder().decode([SharedWishlist].self, from: data))
+            ?? [Wire.decoder().decode(SharedWishlist.self, from: data)]
+        guard saved.allSatisfy({ $0.scope.identityId == state.identityId }) else {
             try clearSharedWishlist()
-            return SharedWishlist(scope: scope)
+            return []
         }
         return saved
     }
+    func sharedWishlist(scope: WishlistScope) throws -> SharedWishlist {
+        try sharedWishlists().first { $0.scope == scope } ?? SharedWishlist(scope: scope)
+    }
     func saveSharedWishlist(_ snapshot: SharedWishlist) throws {
-        let data = try Wire.encoder().encode(snapshot)
+        guard snapshot.scope.identityId == state.identityId else { return }
+        var saved = try sharedWishlists()
+        saved.removeAll { $0.scope == snapshot.scope }
+        saved.append(snapshot)
+        try saveSharedWishlists(saved)
+    }
+    func saveSharedWishlists(_ snapshots: [SharedWishlist]) throws {
+        if snapshots.isEmpty { try clearSharedWishlist(); return }
+        let data = try Wire.encoder().encode(snapshots)
         if let sharedWishlistURL {
             try data.write(to: sharedWishlistURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } else { transientSharedWishlist = data }
@@ -256,9 +274,15 @@ typealias AccountState = TheaterSchemaV1.AccountState
     func entry(_ id: String) throws -> LocalEntry? {
         try context.fetch(FetchDescriptor<LocalEntry>(predicate: #Predicate { $0.id == id })).first
     }
-    func group() throws -> Group? {
-        try state.groupData.map { try Wire.decoder().decode(Group.self, from: $0) }
+    func directory() throws -> CircleDirectory {
+        guard let data = state.groupData else { return CircleDirectory() }
+        if let saved = try? Wire.decoder().decode(CircleDirectory.self, from: data) { return saved }
+        return CircleDirectory(legacy: try Wire.decoder().decode(Group.self, from: data))
     }
+    func setDirectory(_ directory: CircleDirectory) throws {
+        state.groupData = try Wire.encoder().encode(directory)
+    }
+    func group() throws -> Group? { try directory().active }
     func setGroup(_ group: Group?) throws {
         state.groupData = try group.map { try Wire.encoder().encode($0) }
     }
@@ -273,8 +297,7 @@ typealias AccountState = TheaterSchemaV1.AccountState
     func pruneMetadata(limit: Int = MetadataCachePolicy.nonDiaryLimit) throws {
         var protected = Set(try entries().filter { !$0.deleted }.map(\.movieId))
         for pendingRow in try pending() { protected.insert(try pendingRow.value().write.movieId) }
-        if let identityId = state.identityId, let group = try group() {
-            let snapshot = try sharedWishlist(scope: WishlistScope(identityId: identityId, group: group))
+        for snapshot in try sharedWishlists() {
             protected.formUnion(snapshot.outbox.map(\.movieId))
         }
         protected.formUnion(try favoriteMovieIDs())
@@ -296,8 +319,10 @@ typealias AccountState = TheaterSchemaV1.AccountState
             throw error
         }
     }
-    func clearFeed() throws {
-        for row in try feed() { context.delete(row) }
+    func clearFeed(for group: Group? = nil) throws {
+        for row in try feed() where group.map({ row.matches($0, identityId: state.identityId) }) ?? true {
+            context.delete(row)
+        }
     }
     func clearPrivateData(preservingWishlist: Bool = false) throws {
         do {

@@ -57,6 +57,21 @@ public struct PushPreferences: Codable, Equatable, Sendable {
     }
 }
 
+public struct PushSubscription: Encodable, Equatable, Sendable {
+    public let groupId: String
+    public let membershipId: String
+    public let logs: Bool
+    public let wishlist: Bool
+    public let replies: Bool
+    public let reactions: Bool
+
+    init(_ preferences: PushPreferences) {
+        groupId = preferences.groupId; membershipId = preferences.membershipId
+        logs = preferences.logs; wishlist = preferences.wishlist
+        replies = preferences.replies; reactions = preferences.reactions
+    }
+}
+
 public struct PutPushDevice: Encodable, Equatable, Sendable {
     public let platform: String
     public let token: String
@@ -66,9 +81,12 @@ public struct PutPushDevice: Encodable, Equatable, Sendable {
     public let wishlist: Bool
     public let replies: Bool
     public let reactions: Bool
+    public let subscriptions: [PushSubscription]?
 
-    public init(platform: String, token: String, preferences: PushPreferences?) {
+    public init(platform: String, token: String, preferences: PushPreferences?, subscriptions: [PushPreferences]? = nil) {
         self.platform = platform; self.token = token
+        self.subscriptions = subscriptions?.filter(\.hasEnabledAlerts).map(PushSubscription.init)
+        let preferences = subscriptions == nil ? preferences : nil
         let enabled = preferences?.hasEnabledAlerts == true
         groupId = enabled ? preferences?.groupId : nil
         membershipId = enabled ? preferences?.membershipId : nil
@@ -77,7 +95,7 @@ public struct PutPushDevice: Encodable, Equatable, Sendable {
         reactions = preferences?.reactions ?? false
     }
 
-    enum CodingKeys: String, CodingKey { case platform, token, groupId, membershipId, logs, wishlist, replies, reactions }
+    enum CodingKeys: String, CodingKey { case platform, token, groupId, membershipId, logs, wishlist, replies, reactions, subscriptions }
     public func encode(to encoder: any Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(platform, forKey: .platform)
@@ -88,5 +106,6 @@ public struct PutPushDevice: Encodable, Equatable, Sendable {
         try values.encode(wishlist, forKey: .wishlist)
         try values.encode(replies, forKey: .replies)
         try values.encode(reactions, forKey: .reactions)
+        try values.encodeIfPresent(subscriptions, forKey: .subscriptions)
     }
 }

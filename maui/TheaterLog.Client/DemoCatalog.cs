@@ -14,6 +14,10 @@ public static class DemoCatalog
             new Member("demo-jordan", "Jordan")
         ]);
 
+    public static readonly Group Family = new("demo-family", "Family Matinees", "demo-lee", null,
+        "demo-family-alex", [new Member(IdentityId, "Alex"), new Member("demo-lee", "Lee")]);
+    public static readonly IReadOnlyList<Group> Groups = [Group, Family];
+
     public static readonly IReadOnlyList<Movie> Movies =
     [
         new(329865, "Arrival", "A linguist searches for understanding when mysterious visitors arrive on Earth.",
@@ -104,9 +108,10 @@ public static class DemoCatalog
         return new MoviePage(matches, page, false);
     }
 
-    public static MovieStats Stats(int movieId, IEnumerable<FeedItem> feed)
+    public static MovieStats Stats(int movieId, IEnumerable<FeedItem> feed, Group? group = null)
     {
-        var memberIds = Group.Members.Select(m => m.IdentityId).ToHashSet();
+        group ??= Group;
+        var memberIds = group.Members.Select(m => m.IdentityId).ToHashSet();
         var entries = feed.Where(f => f.Movie.Id == movieId && memberIds.Contains(f.IdentityId))
             .OrderByDescending(f => f.SeenDate).ThenByDescending(f => f.UpdatedAt).ThenBy(f => f.Id, StringComparer.Ordinal)
             .ToList();
@@ -115,10 +120,10 @@ public static class DemoCatalog
         foreach (var entry in entries)
             if (!ratings.ContainsKey(entry.IdentityId) && DiaryMath.Stars(entry.RatingHalfStars) is { } stars)
                 ratings[entry.IdentityId] = stars;
-        var values = Group.Members.Where(m => ratings.ContainsKey(m.IdentityId)).Select(m => ratings[m.IdentityId]).ToList();
+        var values = group.Members.Where(m => ratings.ContainsKey(m.IdentityId)).Select(m => ratings[m.IdentityId]).ToList();
         return new MovieStats(values.Count == 0 ? null : values.Average(),
-            Group.Members.Where(m => seenIds.Contains(m.IdentityId)).ToList(),
-            Group.Members.Where(m => !seenIds.Contains(m.IdentityId)).ToList(),
+            group.Members.Where(m => seenIds.Contains(m.IdentityId)).ToList(),
+            group.Members.Where(m => !seenIds.Contains(m.IdentityId)).ToList(),
             entries.Where(e => !string.IsNullOrWhiteSpace(e.Review)).ToList());
     }
 

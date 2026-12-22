@@ -20,7 +20,18 @@ import CryptoKit
     @ObservationIgnored private var wishlistRetryTask: Task<Void, Never>?
     var favorites: Set<Int> = []
     var feed: [FeedItem] = []
-    var group: Group?
+    private(set) var directory = CircleDirectory()
+    var groups: [Group] { directory.groups }
+    var group: Group? { directory.active }
+    var ownedGroups: [Group] { groups.filter { $0.ownerId == identityId } }
+    private(set) var circleEpoch = UUID()
+    private(set) var isFeedLoading = false
+    private(set) var feedError: String?
+    private(set) var wishlistPendingCount = 0
+    var pendingCount: Int { pending.count + wishlistPendingCount }
+    @ObservationIgnored private var feedRequest = UUID()
+    @ObservationIgnored private var directoryRequest = UUID()
+    @ObservationIgnored private var loadedIdentity: String?
     var pending: [Mutation] = []
     var isAuthenticated = false
     var isOnline = true
@@ -28,7 +39,11 @@ import CryptoKit
     /// Bumps once per successful sync so views can refresh server data without reacting to every sync start/stop.
     private(set) var completedSyncs = 0
     var isBusy = false
-    var pushPreferences: PushPreferences?
+    var pushPreferences: [PushPreferences] = []
+    var pendingPushMembership: String?
+    private(set) var startupComplete = false
+    var openCircleRequest = UUID()
+    var editingVisit = false
     var pushError: String?
     var isPushBusy = false
     @ObservationIgnored var pushCredentialFingerprint: String?
@@ -44,7 +59,6 @@ import CryptoKit
     var revision = 0
     var identityId: String? { store.state.identityId }
     var hasIdentity: Bool { identityId != nil }
-    var isOwner: Bool { group?.ownerId == identityId }
     var liveEntries: [Viewing] { entries.filter { !$0.deleted } }
     var conflicts: [Mutation] { pending.filter { $0.status != .queued } }
     var recentLocations: [String] {
@@ -113,6 +127,7 @@ import CryptoKit
     func start() async {
         guard !started else { return }
         started = true
+        defer { startupComplete = true }
         do {
             if isDemo { isAuthenticated = true }
             if !isolated {
@@ -159,12 +174,27 @@ import CryptoKit
         movies = try Dictionary(uniqueKeysWithValues: store.movies().map { ($0.id, try $0.value()) })
         wishlist = try store.wishlistMovies()
         favorites = Set(try store.favoriteMovieIDs())
-        group = try store.group()
-        if let scope = wishlistScope {
-            sharedWishlist = try store.sharedWishlist(scope: scope)
-        } else { sharedWishlist = nil }
+        let saved = try store.directory()
+        if loadedIdentity != identityId || GroupAccessSignature(group) != GroupAccessSignature(saved.active) {
+            loadedIdentity = identityId
+            circleEpoch = UUID()
+            feedRequest = UUID()
+            isFeedLoading = false
+            feedError = nil
+            wishlistEpoch = UUID()
+            wishlistStateEpochs.removeAll()
+            wishlistError = nil
+        }
+        directory = saved
+        feedCursor = group.flatMap { directory.feedCursors[$0.membershipId] }
+        let snapshots = try store.sharedWishlists()
+        wishlistPendingCount = snapshots.reduce(0) { $0 + $1.outbox.count }
+        sharedWishlist = wishlistScope.map { scope in
+            snapshots.first { $0.scope == scope } ?? SharedWishlist(scope: scope)
+        }
         feed = try store.feed().filter {
-            $0.groupId == group?.id && $0.membershipId == group?.membershipId
+            guard let group else { return false }
+            return $0.matches(group, identityId: identityId)
         }.map { try $0.value() }
         pending = try store.pending().map { try $0.value() }
         revision += 1
@@ -197,6 +227,7 @@ import CryptoKit
                 result = try await api.send("POST", "identity", body: EmptyBody())
             }
             recoveryCode = result.recoveryCode
+            pendingPushMembership = nil
             var record = Credential(identityId: result.identityId, token: result.credential, requiresReset: true)
             try saveCredential(record)
             isAuthenticated = false
@@ -220,127 +251,182 @@ import CryptoKit
         pushCredentialFingerprint = SHA256.hash(data: Data(credential.token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    func createGroup(name: String, displayName: String) async {
-        await groupAction {
+    @discardableResult
+    func createGroup(name: String, displayName: String) async -> Bool {
+        guard directory.canAdd else { return false }
+        return await groupAction {
             let group: Group = try await self.api.send("POST", "groups",
                 body: CreateGroupBody(name: name, displayName: displayName))
-            try self.adopt(group)
+            try self.upsert(group, activate: true)
         }
     }
-    func joinGroup(code: String, displayName: String) async {
-        await groupAction {
+    @discardableResult
+    func joinGroup(code: String, displayName: String) async -> Bool {
+        guard directory.canAdd else { return false }
+        return await groupAction {
             let group: Group = try await self.api.send("POST", "groups/join",
                 body: JoinGroupBody(joinCode: code, displayName: displayName))
-            try self.adopt(group)
+            try self.upsert(group, activate: true)
         }
     }
 
-    private func adopt(_ newGroup: Group?) throws {
-        if GroupAccessSignature(group) != GroupAccessSignature(newGroup) {
-            try store.clearFeed()
-            feedCursor = nil
-            wishlistEpoch = UUID()
-            wishlistRetryTask?.cancel()
-            wishlistError = nil
-            if group?.id != newGroup?.id || group?.membershipId != newGroup?.membershipId {
-                try store.clearSharedWishlist()
-                sharedWishlist = nil
-            } else if var snapshot = sharedWishlist {
-                snapshot.items = []; snapshot.nextCursor = nil; snapshot.fetchedAt = nil
-                try store.saveSharedWishlist(snapshot)
+    @discardableResult
+    func selectCircle(_ target: Group) -> Bool {
+        guard !isBusy, groups.contains(where: { $0.key == target.key }) else { return false }
+        if group?.key == target.key { return true }
+        do {
+            var updated = directory
+            updated.select(target.key)
+            try store.setDirectory(updated)
+            try store.context.save()
+            try reload()
+            if !isolated { Task { await sync() } }
+            return true
+        } catch {
+            store.context.rollback()
+            show(error)
+            return false
+        }
+    }
+
+    func refreshDirectory() async throws {
+        let request = UUID(), epoch = generation
+        directoryRequest = request
+        let me: MeResponse
+        do { me = try await api.get("me") }
+        catch {
+            guard directoryRequest == request, epoch == generation else { throw CancellationError() }
+            throw error
+        }
+        guard directoryRequest == request, epoch == generation else { throw CancellationError() }
+        guard me.identityId == identityId else {
+            throw APIError(status: 401, code: "identity_changed", message: "Recover your identity to continue.")
+        }
+        let circles = me.memberships
+        guard circles.count <= CircleDirectory.limit,
+              Set(circles.map(\.id)).count == circles.count,
+              Set(circles.map(\.membershipId)).count == circles.count else {
+            throw APIError(status: 503, code: "invalid_directory", message: "Couldn’t refresh circles. Please retry.")
+        }
+        var updated = directory
+        updated.reconcile(me)
+        try applyDirectory(updated)
+    }
+
+    private func upsert(_ group: Group, activate: Bool = false) throws {
+        var updated = directory
+        updated.upsert(group, activate: activate)
+        try applyDirectory(updated)
+    }
+
+    private func applyDirectory(_ updated: CircleDirectory) throws {
+        var updated = updated
+        let invalidated = groups.filter { old in
+            GroupAccessSignature(old) != GroupAccessSignature(updated.groups.first { $0.key == old.key })
+        }
+        for old in invalidated {
+            try store.clearFeed(for: old)
+            updated.feedCursors.removeValue(forKey: old.membershipId)
+        }
+        if !invalidated.isEmpty {
+            let snapshots = try store.sharedWishlists().compactMap { saved -> SharedWishlist? in
+                guard let identityId, let live = updated.groups.first(where: {
+                    WishlistScope(identityId: identityId, group: $0) == saved.scope
+                }) else { return nil }
+                var snapshot = saved
+                if invalidated.contains(where: { $0.key == live.key }) {
+                    snapshot.items = []; snapshot.nextCursor = nil; snapshot.fetchedAt = nil
+                }
+                return snapshot
             }
+            try store.saveSharedWishlists(snapshots)
         }
-        if group?.membershipId != newGroup?.membershipId || group?.id != newGroup?.id {
-            try invalidateOldShares(keeping: newGroup)
-        }
-        try store.setGroup(newGroup)
-        try store.context.save()
-        try reload()
-    }
-
-    private func invalidateOldShares(keeping newGroup: Group?) throws {
         // Prepared requests may already have reached the server. Never silently rewrite their payload.
         for row in try store.pending() {
             var mutation = try row.value()
-            if !mutation.shares(with: newGroup) {
+            if !mutation.hasLiveDestination(in: updated.groups) {
                 mutation.status = .blocked
-                mutation.error = "This share belongs to a previous membership. Keep it private using Resolve; it will not be shared with a new group."
+                mutation.error = "This share belongs to a previous membership. Keep it private using Resolve; it will not be shared with a new circle."
                 try row.set(mutation)
             }
         }
         for row in try store.entries() {
             var viewing = try row.value()
-            if viewing.groupId != nil && (viewing.groupId != newGroup?.id || viewing.membershipId != newGroup?.membershipId) {
+            if viewing.groupId != nil && updated.audience(of: viewing) == nil {
                 viewing.groupId = nil; viewing.membershipId = nil
                 try row.set(viewing)
             }
         }
+        try store.setDirectory(updated)
+        try store.context.save()
+        try reload()
     }
 
-    func renameGroup(to name: String) async {
-        guard let group else { return }
+    private func managed(_ target: Group?, owner: Bool = false) -> Group? {
+        guard let target = target ?? group, groups.contains(target), !owner || target.ownerId == identityId else {
+            errorMessage = "This circle has changed. Review its details and try again."
+            return nil
+        }
+        return target
+    }
+
+    func renameGroup(to name: String, in target: Group? = nil) async {
+        guard let group = managed(target, owner: true) else { return }
         await groupAction {
-            do {
-                let updated: Group = try await self.api.send("PUT", "groups/\(group.id)/name", body: GroupNameBody(name: name))
-                try self.adopt(updated)
-            } catch let error as APIError where error.status == 403 {
-                self.show(error)
-            }
+            let updated: Group = try await self.api.send("PUT", "groups/\(group.id)/name", body: GroupNameBody(name: name))
+            try self.upsert(updated)
         }
     }
-    func rotateInvite(enabled: Bool) async {
-        guard let group else { return }
+    func rotateInvite(enabled: Bool, in target: Group? = nil) async {
+        guard let group = managed(target, owner: true) else { return }
         await groupAction {
             let updated: Group = try await self.api.send("PUT", "groups/\(group.id)/invite", body: InviteBody(enabled: enabled))
-            try self.adopt(updated)
+            try self.upsert(updated)
         }
     }
-    func transfer(to identity: String) async {
-        guard let group else { return }
+    func transfer(to identity: String, in target: Group? = nil) async {
+        guard let group = managed(target, owner: true), identity != identityId,
+              group.members.contains(where: { $0.id == identity }) else { return }
         await groupAction {
             let updated: Group = try await self.api.send("PUT", "groups/\(group.id)/owner", body: OwnerBody(identityId: identity))
-            try self.adopt(updated)
+            try self.upsert(updated)
         }
     }
-    func removeMember(_ member: Member) async {
-        guard let group else { return }
+    func removeMember(_ member: Member, from target: Group? = nil) async {
+        guard let group = managed(target, owner: true), group.members.contains(member), member.id != identityId else { return }
         await groupAction {
             try await self.api.delete("groups/\(group.id)/members/\(member.identityId)")
             var localGroup = group
             localGroup.members.removeAll { $0.identityId == member.identityId }
-            try self.adopt(localGroup)
+            try self.upsert(localGroup)
             let updated: Group = try await self.api.get("groups/\(group.id)")
-            try self.adopt(updated)
+            try self.upsert(updated)
         }
     }
-    func leaveGroup(delete: Bool = false) async {
-        guard let group else { return }
+    func leaveGroup(delete: Bool = false, target: Group? = nil) async {
+        guard let group = managed(target, owner: delete), delete == (group.ownerId == identityId) else { return }
         await groupAction {
             try await self.api.delete(delete ? "groups/\(group.id)" : "groups/\(group.id)/membership")
-            try self.adopt(nil)
+            var updated = self.directory
+            updated.retire(group.key)
+            try self.applyDirectory(updated)
         }
     }
-    func withdrawShares() async {
-        guard let group else { return }
+    func withdrawShares(in target: Group? = nil) async {
+        guard let group = managed(target) else { return }
         await groupAction {
             try await self.api.delete("groups/\(group.id)/shares")
-            try self.invalidateOldShares(keeping: nil)
-            try self.store.clearFeed()
-            self.wishlistEpoch = UUID()
-            self.wishlistRetryTask?.cancel()
-            try self.store.clearSharedWishlist()
-            self.sharedWishlist = nil
-            try self.store.setGroup(nil)
-            try self.store.context.save()
-            try self.reload()
-            let me: MeResponse = try await self.api.get("me")
-            guard me.identityId == self.identityId else {
-                throw APIError(status: 401, code: "identity_changed", message: "Recover your identity to continue.")
-            }
-            try self.adopt(me.group)
+            var updated = self.directory
+            updated.retire(group.key, rotating: true)
+            try self.applyDirectory(updated)
+            try await self.refreshDirectory()
         }
     }
     func deleteIdentity() async {
+        guard ownedGroups.isEmpty || isDemo else {
+            errorMessage = "Transfer ownership or delete these circles first: \(ownedGroups.map(directory.name).joined(separator: ", "))."
+            return
+        }
         await groupAction {
             try await self.api.delete("me")
             self.generation = UUID()
@@ -355,34 +441,44 @@ import CryptoKit
             self.recoveryCode = nil
             self.isAuthenticated = false
             try KeychainVault.remove("circlePushPreferences")
-            self.pushPreferences = nil
+            self.pushPreferences = []
+            self.pendingPushMembership = nil
             self.lastPushRequest = nil
             self.pushCredentialFingerprint = nil
             self.syncError = nil
             try self.reload()
         }
     }
-    private func groupAction(_ action: @MainActor () async throws -> Void) async {
+    @discardableResult
+    private func groupAction(_ action: @MainActor () async throws -> Void) async -> Bool {
         guard !isDemo else {
             errorMessage = "Group and identity changes are unavailable in demo mode."
-            return
+            return false
         }
         guard !isBusy, !isSyncing, !isPushBusy, isAuthenticated else {
             errorMessage = "Wait for sync or notification setup to finish, or recover your identity before changing group settings."
-            return
+            return false
         }
         isBusy = true
         generation = UUID()
         hydrationTask?.cancel()
         defer { isBusy = false; Task { await sync() } }
-        do { try await action() } catch {
+        do { try await action(); return true } catch {
             store.context.rollback()
             await handle(error)
+            return false
         }
     }
 
     func save(_ viewing: Viewing, movie: Movie) throws {
         guard !isBusy else { throw APIError(status: 0, code: "busy", message: "Please wait for the account change to finish.") }
+        if viewing.groupId != nil {
+            let original = try store.entry(viewing.id)?.value()
+            let destination = original?.groupId == nil ? group : original.flatMap(directory.audience)
+            guard let destination, viewing.groupId == destination.id, viewing.membershipId == destination.membershipId else {
+                throw APIError(status: 409, code: "audience_changed", message: "The sharing audience changed. Review this visit before saving.")
+            }
+        }
         guard !(try store.entry(viewing.id)?.remote()?.deleted ?? false) else {
             throw APIError(status: 409, code: "deleted", message: "This visit was deleted. Log a new visit instead.")
         }
@@ -423,12 +519,8 @@ import CryptoKit
             if epoch == generation { scheduleRetry() }
         }
         do {
-            let me: MeResponse = try await api.get("me")
+            try await refreshDirectory()
             guard epoch == generation else { return }
-            guard me.identityId == identityId else {
-                throw APIError(status: 401, code: "identity_changed", message: "The active identity changed. Recover to continue.")
-            }
-            try adopt(me.group)
             await syncWishlist()
             guard epoch == generation else { return }
             try await pull(epoch: epoch)
@@ -438,7 +530,8 @@ import CryptoKit
             try await pull(epoch: epoch)
             guard epoch == generation else { return }
             startMetadataHydration(epoch: epoch)
-            try await refreshFeed(epoch: epoch)
+            try await refreshFeed()
+            guard epoch == generation else { return }
             try reload()
             syncFailures = 0
             syncError = nil
@@ -459,7 +552,10 @@ import CryptoKit
             if let cursor = store.state.cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
             let page: SyncPage = try await api.get("sync", query: query)
             guard epoch == generation else { return }
-            for remote in page.items {
+            for var remote in page.items {
+                if directory.audience(of: remote) == nil {
+                    remote.groupId = nil; remote.membershipId = nil
+                }
                 let row = try store.entry(remote.id)
                 let writes = try store.pending().filter { $0.entryId == remote.id }
                 if let row {
@@ -501,7 +597,7 @@ import CryptoKit
             guard mutation.status == .queued, mutation.nextAttempt <= .now else {
                 blockedEntries.insert(mutation.entryId); continue
             }
-            guard mutation.shares(with: group) else {
+            guard mutation.hasLiveDestination(in: groups) else {
                 mutation.status = .blocked
                 mutation.error = "Your group membership changed. Resolve this visit as private."
                 try pendingRow.set(mutation); try store.context.save()
@@ -521,7 +617,7 @@ import CryptoKit
                 } else {
                     result = try await api.send("PUT", "viewings/\(mutation.entryId)", body: mutation.write)
                 }
-                guard epoch == generation else { return }
+                guard epoch == generation, mutation.hasLiveDestination(in: groups) else { return }
                 entry.server = try Wire.encoder().encode(result)
                 let remaining = try store.pending().filter { $0.entryId == mutation.entryId && $0.id != mutation.id }
                 if remaining.isEmpty { try entry.set(result) }
@@ -536,14 +632,17 @@ import CryptoKit
                 try store.pruneMetadata()
                 try store.context.save()
             } catch let error as APIError where error.status == 409 {
+                guard epoch == generation else { return }
                 mutation.conflict(error.message)
                 try pendingRow.set(mutation); try store.context.save()
                 blockedEntries.insert(mutation.entryId)
             } catch let error as APIError where error.status == 400 || error.status == 404 || error.status == 422 {
+                guard epoch == generation else { return }
                 mutation.status = .blocked; mutation.error = error.message
                 try pendingRow.set(mutation); try store.context.save()
                 blockedEntries.insert(mutation.entryId)
             } catch {
+                guard epoch == generation else { return }
                 mutation.retry()
                 try pendingRow.set(mutation); try store.context.save()
                 throw error
@@ -597,7 +696,8 @@ import CryptoKit
                     try row.set(draft)
                 }
                 store.context.insert(try PendingWrite(mutation: Mutation(viewing: draft, isDelete: draft.deleted)))
-            } else if let remote {
+            } else if var remote {
+                if directory.audience(of: remote) == nil { remote.groupId = nil; remote.membershipId = nil }
                 try row.set(remote)
             } else {
                 store.context.delete(row)
@@ -609,36 +709,45 @@ import CryptoKit
         } catch { store.context.rollback(); show(error) }
     }
 
-    private func refreshFeed(epoch: UUID) async throws {
-        guard let group else { return }
-        let signature = GroupAccessSignature(group)
-        let page: FeedPage = try await api.get("groups/\(group.id)/feed", query: [URLQueryItem(name: "limit", value: "50")])
-        guard epoch == generation, GroupAccessSignature(self.group) == signature else { return }
-        try store.clearFeed()
-        for item in page.items {
-            store.context.insert(try CachedFeed(item: item, group: group))
-            try store.cache(item.movie)
+    func refreshFeed(cursor: String? = nil) async throws {
+        guard let group, let identityId, !isDemo, isOnline, !isBusy, isAuthenticated else { return }
+        let request = UUID(), epoch = generation
+        feedRequest = request
+        isFeedLoading = true
+        feedError = nil
+        defer { if feedRequest == request { isFeedLoading = false } }
+        do {
+            var query = [URLQueryItem(name: "limit", value: "50")]
+            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+            let page: FeedPage = try await api.get("groups/\(group.id)/feed", query: query)
+            guard epoch == generation, request == feedRequest else { return }
+            if cursor == nil { try store.clearFeed(for: group) }
+            let existing = Set(cursor == nil ? [] : feed.map(\.id))
+            for item in page.items where !existing.contains(item.id) {
+                store.context.insert(try CachedFeed(item: item, group: group, identityId: identityId))
+                try store.cache(item.movie)
+            }
+            var updated = directory
+            updated.feedCursors[group.membershipId] = page.nextCursor
+            try store.setDirectory(updated)
+            try store.context.save(); try reload()
+        } catch {
+            guard epoch == generation, request == feedRequest else { return }
+            store.context.rollback()
+            feedError = error.localizedDescription
+            throw error
         }
-        feedCursor = page.nextCursor
-        try store.context.save()
     }
 
     func loadMoreFeed() async {
-        guard let group, let cursor = feedCursor, !isBusy else { return }
-        let signature = GroupAccessSignature(group)
-        let epoch = generation
-        do {
-            let page: FeedPage = try await api.get("groups/\(group.id)/feed",
-                query: [URLQueryItem(name: "cursor", value: cursor), URLQueryItem(name: "limit", value: "50")])
-            guard epoch == generation, GroupAccessSignature(self.group) == signature else { return }
-            let existing = Set(try store.feed().map(\.id))
-            for item in page.items where !existing.contains(item.id) {
-                store.context.insert(try CachedFeed(item: item, group: group))
-                try store.cache(item.movie)
-            }
-            feedCursor = page.nextCursor
-            try store.context.save(); try reload()
-        } catch { await handle(error) }
+        guard let cursor = feedCursor, !isFeedLoading else { return }
+        do { try await refreshFeed(cursor: cursor) }
+        catch { await handle(error) }
+    }
+
+    func retryFeed() async {
+        do { try await refreshFeed() }
+        catch { await handle(error) }
     }
 
     func search(_ query: String, page: Int = 1) async throws -> SearchPage {
@@ -827,19 +936,19 @@ import CryptoKit
     }
     func stats(for movie: Movie) async throws -> MovieStats? {
         guard let group, let requester = identityId, isAuthenticated else { return nil }
-        if isDemo { return DemoCatalog.stats(movieId: movie.id, feed: feed) }
+        if isDemo { return DemoCatalog.stats(movieId: movie.id, feed: feed, group: group) }
         guard isOnline else { return nil }
-        let signature = GroupAccessSignature(group)
+        let signature = circleEpoch
         let epoch = generation
         do {
             let stats: MovieStats = try await api.get("groups/\(group.id)/movies/\(movie.id)/stats")
             try Task.checkCancellation()
             guard epoch == generation, identityId == requester,
-                  GroupAccessSignature(self.group) == signature else { return nil }
+                  circleEpoch == signature else { return nil }
             return stats
         } catch {
             guard epoch == generation, identityId == requester,
-                  GroupAccessSignature(self.group) == signature else { return nil }
+                  circleEpoch == signature else { return nil }
             if let error = error as? APIError, error.status == 401 || error.status == 403 {
                 await handle(error)
             }
@@ -856,7 +965,7 @@ import CryptoKit
             return CircleMatchPage(items: CircleMatches.from(feed: feed, excluding: logged, me: requester))
         }
         guard isOnline else { throw APIError(status: 0, code: "offline", message: "Connect to see circle matches.") }
-        let signature = GroupAccessSignature(group)
+        let signature = circleEpoch
         let epoch = generation
         var query = [URLQueryItem(name: "membershipId", value: group.membershipId), URLQueryItem(name: "limit", value: "30")]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
@@ -864,11 +973,11 @@ import CryptoKit
             let page: CircleMatchPage = try await api.get("groups/\(group.id)/matches", query: query)
             try Task.checkCancellation()
             guard epoch == generation, identityId == requester,
-                  GroupAccessSignature(self.group) == signature else { throw CancellationError() }
+                  circleEpoch == signature else { throw CancellationError() }
             return page
         } catch {
             guard epoch == generation, identityId == requester,
-                  GroupAccessSignature(self.group) == signature else { throw CancellationError() }
+                  circleEpoch == signature else { throw CancellationError() }
             if let error = error as? APIError, error.status == 401 || error.status == 403 {
                 await handle(error)
             }
@@ -890,9 +999,12 @@ import CryptoKit
         let name = group.members.first { $0.identityId == me }?.displayName ?? "You"
         let next = FeedReactions.toggle(item.reactions, me: me, kind: kind)
         let optimistic = FeedReactions.applying(next, to: item.reactions, me: me, displayName: name)
-        let epoch = generation
-        do { try cacheReactions(optimistic, for: item.id) } catch { show(error); return nil }
-        if isDemo { return optimistic }
+        let epoch = generation, audience = circleEpoch
+        if isDemo {
+            do { try cacheReactions(optimistic, for: item.id); return optimistic }
+            catch { show(error); return nil }
+        }
+        if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].reactions = optimistic }
         let path = "groups/\(group.id)/viewings/\(item.identityId)/\(item.id)/reaction"
         do {
             let result: ReactionsResult
@@ -901,12 +1013,12 @@ import CryptoKit
             } else {
                 result = try await api.remove(path)
             }
-            guard epoch == generation else { return nil }
+            guard epoch == generation, circleEpoch == audience else { return nil }
             try cacheReactions(result.reactions, for: item.id)
             return result.reactions
         } catch {
-            guard epoch == generation else { return nil }
-            try? cacheReactions(item.reactions, for: item.id)
+            guard epoch == generation, circleEpoch == audience else { return nil }
+            if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].reactions = item.reactions }
             if let apiError = error as? APIError, apiError.status == 404 {
                 errorMessage = "This visit is no longer shared with your circle. Pull to refresh the feed."
             } else if error is URLError {
@@ -919,12 +1031,20 @@ import CryptoKit
     }
 
     private func cacheReactions(_ reactions: [FeedReaction], for itemId: String) throws {
-        guard let row = try store.feed().first(where: { $0.id == itemId }) else { return }
+        guard let row = try cachedVisit(itemId) else { return }
         var item = try row.value()
         item.reactions = reactions
         row.data = try Wire.encoder().encode(item)
         try store.context.save()
         try reload()
+    }
+
+    private func cachedVisit(_ itemId: String) throws -> CachedFeed? {
+        guard let group else { return nil }
+        return try store.feed().first { row in
+            guard row.matches(group, identityId: identityId) else { return false }
+            return try row.value().id == itemId
+        }
     }
 
     /// Replies to a shared visit in your circle, including your own. The reply shows in the cached feed immediately and is
@@ -966,10 +1086,13 @@ import CryptoKit
     private func changeComments(on item: FeedItem, group: Group, commentId: String, change: CommentChange,
                                 apply: ([FeedComment]) -> [FeedComment],
                                 revert: ([FeedComment]) -> [FeedComment]) async -> [FeedComment]? {
-        let epoch = generation
+        let epoch = generation, audience = circleEpoch
         let optimistic = apply(item.comments)
-        do { try cacheComments(for: item.id, apply) } catch { show(error); return nil }
-        if isDemo { return optimistic }
+        if isDemo {
+            do { try cacheComments(for: item.id, apply); return optimistic }
+            catch { show(error); return nil }
+        }
+        if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].comments = optimistic }
         let path = "groups/\(group.id)/viewings/\(item.identityId)/\(item.id)/comments/\(commentId)"
         do {
             let result: CommentsResult
@@ -977,13 +1100,13 @@ import CryptoKit
             case .post(let body): result = try await api.send("PUT", path, body: body)
             case .delete: result = try await api.remove(path)
             }
-            guard epoch == generation else { return nil }
+            guard epoch == generation, circleEpoch == audience else { return nil }
             try cacheComments(for: item.id) { _ in result.comments }
             return result.comments
         } catch {
-            guard epoch == generation else { return nil }
+            guard epoch == generation, circleEpoch == audience else { return nil }
             // Undo only this change, so another reply sent meanwhile on the same visit stays visible.
-            try? cacheComments(for: item.id, revert)
+            if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].comments = revert(feed[index].comments) }
             if let apiError = error as? APIError, apiError.status == 404 {
                 errorMessage = "This visit is no longer shared with your circle. Pull to refresh the feed."
             } else if error is URLError {
@@ -1000,7 +1123,7 @@ import CryptoKit
     }
 
     private func cacheComments(for itemId: String, _ change: ([FeedComment]) -> [FeedComment]) throws {
-        guard let row = try store.feed().first(where: { $0.id == itemId }) else { return }
+        guard let row = try cachedVisit(itemId) else { return }
         var item = try row.value()
         item.comments = change(item.comments)
         row.data = try Wire.encoder().encode(item)
@@ -1026,12 +1149,16 @@ import CryptoKit
                     isAuthenticated = false
                     syncError = nil
                     if !isolated { try KeychainVault.remove("credential") }
-                    try adopt(nil)
+                    try applyDirectory(CircleDirectory())
                     errorMessage = Self.revokedCredentialMessage
                     return
                 }
                 if apiError.status == 403 {
-                    try adopt(nil)
+                    do { try await refreshDirectory() }
+                    catch let failure as APIError where failure.status == 401 {
+                        await handle(failure)
+                        return
+                    } catch is CancellationError { return }
                 }
             } catch { show(error); return }
         }
@@ -1052,8 +1179,10 @@ import CryptoKit
     }
 
     private func persistWishlist(_ snapshot: SharedWishlist) throws {
-        guard snapshot.scope == wishlistScope else { return }
+        guard liveScope(snapshot.scope) else { return }
         try store.saveSharedWishlist(snapshot)
+        wishlistPendingCount = try store.sharedWishlists().reduce(0) { $0 + $1.outbox.count }
+        guard snapshot.scope == wishlistScope else { return }
         let movieIds = Set((sharedWishlist?.states.map(\.movieId) ?? []) + snapshot.states.map(\.movieId)
             + (sharedWishlist?.outbox.map(\.movieId) ?? []) + snapshot.outbox.map(\.movieId))
         for movieId in movieIds {
@@ -1063,6 +1192,10 @@ import CryptoKit
             }
         }
         sharedWishlist = snapshot
+    }
+
+    private func liveScope(_ scope: WishlistScope) -> Bool {
+        scope.identityId == identityId && groups.contains { $0.id == scope.groupId && $0.membershipId == scope.membershipId }
     }
 
     func setWishlistShare(_ movie: Movie, shared: Bool, expectedScope: WishlistScope? = nil) async {
@@ -1095,7 +1228,7 @@ import CryptoKit
             try store.cache(movie)
             try store.context.save()
             await syncWishlist()
-        } catch { wishlistError = error.localizedDescription }
+        } catch { if scope == wishlistScope { wishlistError = error.localizedDescription } }
     }
 
     func retryWishlistShare(_ movieId: Int) async {
@@ -1150,36 +1283,38 @@ import CryptoKit
     // Both 403 and 409 can be stale membership responses. Recheck /me before retaining any work.
     private func reconcileWishlistMembership(scope: WishlistScope, epoch: UUID, accountEpoch: UUID) async {
         do {
-            let me: MeResponse = try await api.get("me")
-            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
-            guard me.identityId == scope.identityId else {
-                await handle(APIError(status: 401, code: "identity_changed", message: "Recover your identity to continue."))
-                return
-            }
-            try adopt(me.group)
+            try await refreshDirectory()
         } catch {
-            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+            guard generation == accountEpoch, wishlistEpoch == epoch, liveScope(scope) else { return }
             if let apiError = error as? APIError, apiError.status == 401 { await handle(error) }
-            else { wishlistError = error.localizedDescription }
+            else if scope == wishlistScope { wishlistError = error.localizedDescription }
         }
     }
 
     func syncWishlist(loadMore: Bool = false) async {
         guard !isDemo, !isBusy, isOnline, isAuthenticated, !isWishlistSyncing,
-              let scope = wishlistScope else { return }
+              let identityId, !groups.isEmpty else { return }
+        let activeScope = wishlistScope
         isWishlistSyncing = true
         wishlistError = nil
         let epoch = wishlistEpoch, accountEpoch = generation
         defer {
             isWishlistSyncing = false
-            if wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) { scheduleWishlistRetry() }
-            else if !isolated, wishlistScope?.identityId == scope.identityId {
+            if wishlistEpoch == epoch, generation == accountEpoch { scheduleWishlistRetry() }
+            else if !isolated, self.identityId == identityId {
                 Task { [weak self] in await self?.syncWishlist() }
             }
         }
+        if !loadMore {
+            for group in groups {
+                let scope = WishlistScope(identityId: identityId, group: group)
+                guard generation == accountEpoch, wishlistEpoch == epoch else { return }
+                do { try await drainWishlist(scope: scope, epoch: epoch, accountEpoch: accountEpoch) }
+                catch { if scope == wishlistScope && wishlistEpoch == epoch { wishlistError = error.localizedDescription } }
+            }
+        }
+        guard let scope = activeScope, wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
         do {
-            if !loadMore { try await drainWishlist(scope: scope, epoch: epoch, accountEpoch: accountEpoch) }
-            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
             var query = [URLQueryItem(name: "membershipId", value: scope.membershipId),
                          URLQueryItem(name: "limit", value: "30")]
             if loadMore {
@@ -1204,11 +1339,15 @@ import CryptoKit
     }
 
     private func drainWishlist(scope: WishlistScope, epoch: UUID, accountEpoch: UUID) async throws {
+        let signature = GroupAccessSignature(groups.first { $0.id == scope.groupId })
+        func current() -> Bool {
+            generation == accountEpoch && wishlistEpoch == epoch && liveScope(scope) &&
+                GroupAccessSignature(groups.first { $0.id == scope.groupId }) == signature
+        }
         var blocked = Set<Int>()
-        let ids = sharedWishlist?.outbox.map(\.id) ?? []
+        let ids = try store.sharedWishlist(scope: scope).outbox.map(\.id)
         for id in ids {
-            guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
-                  let initial = sharedWishlist?.outbox.first(where: { $0.id == id }) else { return }
+            guard current(), let initial = try store.sharedWishlist(scope: scope).outbox.first(where: { $0.id == id }) else { return }
             guard !blocked.contains(initial.movieId) else { continue }
             blocked.insert(initial.movieId)
             guard initial.status != .conflict, initial.nextAttempt <= .now else { continue }
@@ -1216,25 +1355,25 @@ import CryptoKit
             do {
                 if intent.write == nil {
                     let state = try await fetchWishlistState(intent.movieId, scope: scope)
-                    guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
-                          var snapshot = sharedWishlist else { return }
+                    guard current() else { return }
+                    var snapshot = try store.sharedWishlist(scope: scope)
                     intent.prepare(state: state)
                     snapshot.remember(state)
                     guard let index = snapshot.outbox.firstIndex(where: { $0.id == id }) else { continue }
                     snapshot.outbox[index] = intent
                     try persistWishlist(snapshot)
                 }
-                guard let write = intent.write else { continue }
+                guard let write = intent.write, write.membershipId == scope.membershipId else { continue }
                 let _: WishlistState = try await api.send("PUT",
                     "groups/\(scope.groupId)/wishlist/\(intent.movieId)", body: write)
-                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+                guard current() else { return }
                 // Idempotent replay may return an old success superseded on another device.
                 // Confirm current state before declaring success or preparing a successor.
-                let current = try await fetchWishlistState(intent.movieId, scope: scope)
-                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
-                      var snapshot = sharedWishlist else { return }
-                snapshot.remember(current)
-                if current.shared == intent.shared {
+                let confirmed = try await fetchWishlistState(intent.movieId, scope: scope)
+                guard current() else { return }
+                var snapshot = try store.sharedWishlist(scope: scope)
+                snapshot.remember(confirmed)
+                if confirmed.shared == intent.shared {
                     snapshot.outbox.removeAll { $0.id == id }
                     blocked.remove(intent.movieId)
                 } else if let index = snapshot.outbox.firstIndex(where: { $0.id == id }) {
@@ -1244,26 +1383,26 @@ import CryptoKit
                 }
                 try persistWishlist(snapshot)
             } catch {
-                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
+                guard current() else { return }
                 let apiError = error as? APIError
                 if let apiError, [403, 409].contains(apiError.status) {
                     await reconcileWishlistMembership(scope: scope, epoch: epoch, accountEpoch: accountEpoch)
                 } else if apiError?.status == 401 { await handle(error); return }
-                guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch),
-                      var snapshot = sharedWishlist,
-                      let index = snapshot.outbox.firstIndex(where: { $0.id == id }) else { return }
+                guard current() else { return }
+                var snapshot = try store.sharedWishlist(scope: scope)
+                guard let index = snapshot.outbox.firstIndex(where: { $0.id == id }) else { return }
                 if apiError?.status == 409 {
                     intent.status = .conflict
                     intent.error = "Changed on another device. Refresh, then retry explicitly to apply your choice."
                     snapshot.states.removeAll { $0.movieId == intent.movieId }
                 } else {
-                    intent.failed(error.localizedDescription, retryable: apiError?.retryable ?? true)
+                    intent.failed(error.localizedDescription, retryable: apiError?.status == 403 || (apiError?.retryable ?? true))
                 }
                 snapshot.outbox[index] = intent
                 try persistWishlist(snapshot)
-                wishlistError = error.localizedDescription
-                if apiError?.status == 409 {
-                    await loadWishlistState(intent.movieId)
+                if scope == wishlistScope {
+                    wishlistError = error.localizedDescription
+                    if apiError?.status == 409 { await loadWishlistState(intent.movieId) }
                 }
             }
         }
@@ -1272,8 +1411,10 @@ import CryptoKit
     private func scheduleWishlistRetry() {
         wishlistRetryTask?.cancel()
         guard !isolated, isOnline, isAuthenticated, !isBusy else { return }
-        var seen = Set<Int>()
-        let heads = (sharedWishlist?.outbox ?? []).filter { seen.insert($0.movieId).inserted }
+        let heads = ((try? store.sharedWishlists()) ?? []).flatMap { snapshot in
+            var seen = Set<Int>()
+            return snapshot.outbox.filter { seen.insert($0.movieId).inserted }
+        }
         let dates = heads.filter { $0.status != .conflict && $0.nextAttempt != .distantFuture }.map(\.nextAttempt)
         guard let next = dates.min() else { return }
         wishlistRetryTask = Task { [weak self] in

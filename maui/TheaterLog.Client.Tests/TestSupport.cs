@@ -67,6 +67,7 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
     public IdentityResult Identity { get; set; } = TestData.User;
     public bool ValidCredential { get; set; } = true;
     public Group? Group { get; set; }
+    public IReadOnlyList<Group>? Groups { get; set; }
     public Dictionary<int, Movie> Movies { get; } = new() { [TestData.Film.Id] = TestData.Film, [TestData.SecondFilm.Id] = TestData.SecondFilm };
     public List<FeedItem> Feed { get; } = [];
     public List<WishlistItem> Wishlist { get; } = [];
@@ -135,7 +136,7 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
         if (!ValidCredential || request.Authorization != "Bearer " + Identity.Credential)
             return TestData.Error(HttpStatusCode.Unauthorized, "unauthorized", "Credential rejected.");
         if (method == HttpMethod.Get && route is ["me"])
-            return TestData.Json(new Me(Identity.IdentityId, Group), ClientJson.Default.Me);
+            return TestData.Json(new Me(Identity.IdentityId, Group, Groups), ClientJson.Default.Me);
         if (method == HttpMethod.Delete && route is ["me"])
         {
             if (Group?.OwnerId == Identity.IdentityId)
@@ -274,9 +275,10 @@ internal sealed class FakeServer(ManualClock clock) : HttpMessageHandler
     {
         var write = JsonSerializer.Deserialize(body, ClientJson.Default.PutViewing)!;
         if (Replay(write.MutationId, body) is { } replay) return replay;
-        if (write.GroupId is not null && (Group is null || Group.Id != write.GroupId))
+        var target = Groups is null ? Group : Groups.SingleOrDefault(g => g.Id == write.GroupId);
+        if (write.GroupId is not null && (target is null || target.Id != write.GroupId))
             return TestData.Error(HttpStatusCode.Forbidden, "forbidden");
-        if (write.GroupId is not null && Group!.MembershipId != write.MembershipId)
+        if (write.GroupId is not null && target!.MembershipId != write.MembershipId)
             return TestData.Error(HttpStatusCode.Conflict, "conflict", "Membership changed.");
         Viewings.TryGetValue(id, out var existing);
         if (existing?.Deleted == true || existing?.Version != write.ExpectedVersion)

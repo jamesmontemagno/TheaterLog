@@ -153,6 +153,8 @@ public sealed class RecoverPage : AppPage
 
     private Task Recover() => Run(async () =>
     {
+        if (State.HasUnsyncedWork && !await Confirm("Unsynced changes",
+            "This diary has unsynced visits or wishlist actions. Switching identities pauses them in this diary until you recover it. Continue?", "Continue")) return;
         var value = code.Text?.Trim() ?? "";
         var identity = await Session.AuthenticateAsync(value);
         code.Text = "";

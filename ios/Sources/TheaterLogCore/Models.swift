@@ -84,6 +84,13 @@ public struct Group: Codable, Sendable, Identifiable, Hashable {
     public var joinCode: String?
     public var membershipId: String
     public var members: [Member]
+
+    public var key: CircleKey { CircleKey(groupId: id, membershipId: membershipId) }
+}
+
+public struct CircleKey: Codable, Sendable, Hashable {
+    public let groupId: String
+    public let membershipId: String
 }
 
 public struct GroupAccessSignature: Hashable, Sendable {
@@ -109,6 +116,87 @@ public struct IdentityResponse: Codable, Sendable {
 public struct MeResponse: Codable, Sendable {
     public var identityId: String
     public var group: Group?
+    public var groups: [Group]?
+
+    public var memberships: [Group] { groups ?? [group].compactMap { $0 } }
+}
+
+/// Device-local selection. After losing access, even a single remaining circle
+/// requires an explicit choice. A fresh recovery has no such prior selection.
+public struct CircleDirectory: Codable, Sendable, Equatable {
+    public static let limit = 5
+    public private(set) var groups: [Group] = []
+    public private(set) var supportsMultiple = false
+    public private(set) var needsSelection = false
+    private var selection: CircleKey?
+    private var withdrawing: CircleKey?
+    public var feedCursors: [String: String] = [:]
+
+    public init(legacy: Group? = nil) {
+        if let legacy { upsert(legacy, activate: true) }
+    }
+
+    public var active: Group? { groups.first { $0.key == selection } }
+    public var canAdd: Bool { groups.count < (supportsMultiple ? Self.limit : 1) }
+
+    public func name(for group: Group) -> String {
+        guard groups.filter({ $0.name == group.name }).count > 1 else { return group.name }
+        let people = group.members.prefix(3).map(\.displayName).joined(separator: ", ")
+        let index = groups.firstIndex { $0.id == group.id } ?? 0
+        return "\(group.name) (\(index + 1): \(people))"
+    }
+
+    public func audience(of entry: Viewing) -> Group? {
+        groups.first { $0.id == entry.groupId && $0.membershipId == entry.membershipId }
+    }
+
+    public mutating func select(_ key: CircleKey) {
+        guard groups.contains(where: { $0.key == key }) else { return }
+        selection = key
+        withdrawing = nil
+        needsSelection = false
+    }
+
+    public mutating func reconcile(_ me: MeResponse) {
+        supportsMultiple = me.groups != nil
+        groups = me.memberships
+        if let withdrawing {
+            groups.removeAll { $0.key == withdrawing }
+            if let rotated = groups.first(where: { $0.id == withdrawing.groupId }) {
+                select(rotated.key)
+            } else if !me.memberships.contains(where: { $0.key == withdrawing }) {
+                self.withdrawing = nil
+            }
+        }
+        if selection != nil && active == nil {
+            selection = nil
+            needsSelection = true
+        }
+        if selection == nil && !needsSelection {
+            if groups.count == 1 { selection = groups.first?.key }
+            else if groups.count > 1 { needsSelection = true }
+        }
+    }
+
+    public mutating func upsert(_ group: Group, activate: Bool = false) {
+        if let index = groups.firstIndex(where: { $0.id == group.id }) {
+            if selection == groups[index].key && selection != group.key {
+                selection = nil
+                needsSelection = true
+            }
+            groups[index] = group
+        } else { groups.append(group) }
+        if activate { select(group.key) }
+    }
+
+    public mutating func retire(_ key: CircleKey, rotating: Bool = false) {
+        groups.removeAll { $0.key == key }
+        if selection == key {
+            selection = nil
+            needsSelection = true
+            withdrawing = rotating ? key : nil
+        }
+    }
 }
 
 public struct Viewing: Codable, Sendable, Identifiable, Equatable {

@@ -64,6 +64,25 @@ struct ExtendedMovieAppTests {
         #expect(await transport.paths().count == 1)
     }
 
+    @Test func previouslySavedWireDetailsKeepAnExactUnavailableDeadlineAfterUpdate() throws {
+        let model = try makeModel(ExtendedDetailsTransport())
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let details = MovieDetails(movieId: 42, fetchedAt: start)
+        let saved = CachedMovieDetails(details: details)
+        let row = try CachedExtendedDetails(identityId: "viewer", movieId: 42, value: saved, now: start)
+        row.data = try Wire.encoder().encode(saved)
+        model.store.context.insert(row)
+        try model.store.context.save()
+
+        let missingAt = start.addingTimeInterval(MovieDetailsCachePolicy.retention - 0.000_25)
+        let deadline = missingAt.addingTimeInterval(MovieDetailsCachePolicy.unavailableLifetime)
+        try model.store.cacheMovieDetails(nil, movieId: 42, now: missingAt)
+        let cached = try model.store.cachedMovieDetails(42, now: missingAt)
+        #expect(cached == CachedMovieDetails(details: details, unavailableUntil: deadline))
+        try model.store.pruneMovieDetails(now: start.addingTimeInterval(MovieDetailsCachePolicy.retention))
+        #expect(try row.value() == CachedMovieDetails(details: nil, unavailableUntil: deadline))
+    }
+
     @Test func concurrentCallersShareRequestAndChangedIdentityCannotReceiveResult() async throws {
         let transport = ExtendedDetailsTransport(held: true)
         let model = try makeModel(transport)
@@ -116,13 +135,15 @@ struct ExtendedMovieAppTests {
     @Test func protectedMoviesStillExpireAtTheTermsRetentionLimitWithoutNetwork() async throws {
         let transport = ExtendedDetailsTransport()
         let model = try makeModel(transport)
-        let start = Date.now
+        let start = Date(timeIntervalSince1970: 1_800_000_000.123_75)
+        let details = MovieDetails(movieId: 42, fetchedAt: start)
         try model.store.setFavoriteMovieIDs([42])
-        try model.store.cacheMovieDetails(MovieDetails(movieId: 42, fetchedAt: start), movieId: 42, now: start)
+        try model.store.cacheMovieDetails(details, movieId: 42, now: start)
         #expect(try model.store.cachedMovieDetails(42,
-            now: start.addingTimeInterval(MovieDetailsCachePolicy.retention - 1)) != nil)
+            now: start.addingTimeInterval(MovieDetailsCachePolicy.retention - 1))?.details == details)
         try model.store.pruneMovieDetails(now: start.addingTimeInterval(MovieDetailsCachePolicy.retention))
         try model.store.context.save()
+        #expect(try model.store.context.fetch(FetchDescriptor<CachedExtendedDetails>()).isEmpty)
         #expect(try model.cachedDetails(42) == nil)
         #expect(await transport.paths().isEmpty)
         #expect(try model.store.favoriteMovieIDs() == [42])

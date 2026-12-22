@@ -325,6 +325,14 @@ Circle owners can share a `https://theaterlog.app/join/#code=…` invite link. O
 
 `website/` is the static site for [theaterlog.app](https://theaterlog.app): the landing page, privacy policy, support page, and the credential association files in `website/.well-known/`. It has no build step; preview it with `python3 -m http.server 8765` from `website/`.
 
+Homepage images in `website/images/` use the demo UI from [`store-assets/`](store-assets/README.md) and the [marketing workspace](https://github.com/jamesmontemagno/theaterlog-marketing), **not the real films in the raw captures**. When refreshing them, remove status and demo bars, keep the original controls and use only fictional titles, posters, backdrops, synopses and sample activity:
+
+- `ios/source-captures/iphone-circle-detail.png`: *Tideglass* on the detail screen and matching review ticket.
+- `ios/source-captures/ipad-circle.png`: Priya’s *The Ninth Landing* and Sam’s *Bramblewick* review rows.
+- `android/source-captures/phone-diary.png`: the year and entries for *Tideglass*, *Bramblewick* and *Last Stop, Saturn*.
+
+Keep artwork consistent across screens. Export WebP at roughly twice the display width and update the HTML dimensions and alt text. For `share.png`, resize the store generator’s `marketing_art((2400, 1260))` to 1200 × 630. Retain the app’s TMDB attribution; never publish personal data or invite codes.
+
 The **Deploy Website** workflow (`.github/workflows/pages.yml`) validates the association JSON and publishes `website/` to GitHub Pages on pushes to `main` that touch it. One-time setup: **Settings → Pages → Source: GitHub Actions**, custom domain `theaterlog.app`, then **Enforce HTTPS**. DNS already points the apex and `www` at GitHub Pages.
 
 - `apple-app-site-association` lists `8P95D2238B.com.refractored.theaterlog` under `webcredentials` and restricts Universal Links to `/join/`. Apple fetches it through its CDN; confirm with `curl https://app-site-association.cdn-apple.com/a/v1/theaterlog.app` after deploying.

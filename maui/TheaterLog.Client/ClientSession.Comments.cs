@@ -21,7 +21,6 @@ public sealed partial class ClientSession
         var pending = new FeedComment(id, identityId, me, body, clock.GetUtcNow());
         return await SendCommentAsync(item, group, id,
             comments => CommentPresentation.Insert(comments, pending),
-            comments => CommentPresentation.Remove(comments, id),
             (path, token) => api.PutAsync(path, new CommentInput(body), ClientJson.Default.CommentInput, ClientJson.Default.CommentsResult, token),
             "You can only reply to visits from your circle.", "Couldn't send your reply. Check your connection and try again.", cancellation);
     }
@@ -35,36 +34,39 @@ public sealed partial class ClientSession
         if (State.Group is not { } group) throw new InvalidOperationException("Join a circle to manage replies.");
         return await SendCommentAsync(item, group, comment.Id,
             comments => CommentPresentation.Remove(comments, comment.Id),
-            comments => CommentPresentation.Insert(comments, comment),
             (path, token) => api.DeleteAsync(path, ClientJson.Default.CommentsResult, token),
             "You can delete your own replies and replies on your visits.", "Couldn't delete the reply. Check your connection and try again.",
             cancellation);
     }
 
     private async Task<IReadOnlyList<FeedComment>> SendCommentAsync(FeedItem item, Group group, string commentId,
-        Func<IReadOnlyList<FeedComment>, IReadOnlyList<FeedComment>> apply, Func<IReadOnlyList<FeedComment>, IReadOnlyList<FeedComment>> revert,
+        Func<IReadOnlyList<FeedComment>, IReadOnlyList<FeedComment>> apply,
         Func<string, CancellationToken, Task<CommentsResult>> send, string forbidden, string offline, CancellationToken cancellation)
     {
         var identityId = RequireActive();
         var epoch = Interlocked.Read(ref generation);
-        await store.UpdateFeedCommentsAsync(identityId, item.IdentityId, item.Id, apply);
-        await PublishAsync();
+        var expected = CheckItem(item);
+        var signature = DiaryMath.SharingSignature(group);
+        var key = new PreviewKey(identityId, expected.CircleRevision, item.IdentityId, item.Id, true);
+        if (!previews.TryAdd(key, f => f with { Comments = apply(f.Comments) }))
+            throw new InvalidOperationException("Wait for the previous reply to finish.");
         var path = $"groups/{Uri.EscapeDataString(group.Id)}/viewings/{Uri.EscapeDataString(item.IdentityId)}/" +
             $"{Uri.EscapeDataString(item.Id)}/comments/{Uri.EscapeDataString(commentId)}";
         try
         {
+            await PublishAsync();
+            GuardSelection(expected);
+            Guard(epoch);
             var result = await send(path, cancellation);
             Guard(epoch);
-            await store.UpdateFeedCommentsAsync(identityId, item.IdentityId, item.Id, _ => result.Comments);
-            await PublishAsync();
+            GuardSelection(expected);
+            await store.UpdateFeedCommentsAsync(identityId, signature, expected.CircleRevision, item.IdentityId, item.Id, result.Comments);
             return result.Comments;
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
+        catch (Exception error)
         {
-            if (Interlocked.Read(ref generation) != epoch) throw;
-            // Undo only this change, so a concurrent reply on the same visit stays visible.
-            await store.UpdateFeedCommentsAsync(identityId, item.IdentityId, item.Id, revert);
-            await PublishAsync();
+            Guard(epoch);
+            GuardSelection(expected);
             switch (error)
             {
                 case ApiException { Status: HttpStatusCode.Unauthorized }:
@@ -73,6 +75,7 @@ public sealed partial class ClientSession
                 case ApiException { Status: HttpStatusCode.NotFound }:
                     throw new InvalidOperationException("This visit is no longer shared with your circle. Refresh to update the feed.", error);
                 case ApiException { Status: HttpStatusCode.Forbidden }:
+                    await RefreshDirectoryAsync(identityId, epoch, cancellation);
                     throw new InvalidOperationException(forbidden, error);
                 case ApiException api:
                     throw new InvalidOperationException(api.Message, error);
@@ -80,6 +83,11 @@ public sealed partial class ClientSession
                     if (ApiClient.IsTransient(error)) throw new InvalidOperationException(offline, error);
                     throw;
             }
+        }
+        finally
+        {
+            previews.TryRemove(key, out _);
+            await PublishSafelyAsync();
         }
     }
 }

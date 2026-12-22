@@ -52,6 +52,8 @@ public static class MauiProgram
         Route<MovieDetailPage>(builder, Routes.Movie);
         Route<EditorPage>(builder, Routes.Editor);
         Route<SettingsPage>(builder, Routes.Settings);
+        Route<ManageCirclesPage>(builder, Routes.ManageCircles);
+        Route<CircleDetailsPage>(builder, Routes.CircleDetails);
         Route<GroupSetupPage>(builder, Routes.GroupSetup);
         Route<ConflictsPage>(builder, Routes.Conflicts);
         Route<RecoverPage>(builder, Routes.Recover);

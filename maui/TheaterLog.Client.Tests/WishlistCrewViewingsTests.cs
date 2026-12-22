@@ -326,7 +326,13 @@ public sealed class WishlistCrewViewingsTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
 
         Assert.Equal(AccountStatus.Active, h.State.Status);
-        Assert.Equal(DiaryMath.SharingSignature(h.Server.Group), DiaryMath.SharingSignature(h.State.Group));
+        Assert.Equal(DiaryMath.SharingSignature(h.Server.Group), DiaryMath.SharingSignature(Assert.Single(h.State.Groups)));
+        if (change is "group" or "membership")
+        {
+            Assert.Null(h.State.Group);
+            Assert.True(h.State.NeedsSelection);
+        }
+        else Assert.NotNull(h.State.Group);
         Assert.Equal(change == "identity" ? TestData.OtherUser.IdentityId : TestData.User.IdentityId, h.State.IdentityId);
     }
 
@@ -385,6 +391,12 @@ public sealed class WishlistCrewViewingsTests
         h.Server.Group = incarnation ? Crew with { MembershipId = "rejoined" }
             : Crew with { Members = [Crew.Members[0], Jo] };
         await h.Session.SyncAsync();
+        if (incarnation)
+        {
+            await radar.UpdateAsync(h.State, []);
+            Assert.Null(radar.For(TestData.Film.Id));
+            await h.Session.SelectGroupAsync(h.Server.Group);
+        }
         await radar.UpdateAsync(h.State, []);
         Assert.Null(radar.For(TestData.Film.Id)!.Viewers);
         Assert.DoesNotContain("Sam", radar.For(TestData.Film.Id)!.AccessibilityText);
@@ -431,7 +443,7 @@ public sealed class WishlistCrewViewingsTests
     [Theory]
     [InlineData(401)]
     [InlineData(403)]
-    public async Task CurrentAuthorizationFailuresFollowExistingRevocationAndMembershipLoss(int response)
+    public async Task CurrentAuthorizationFailuresRevokeCredentialOrRefreshMembership(int response)
     {
         await using var h = await Open();
         h.Server.Intercept = request => IsStats(request) ? TestData.Error((HttpStatusCode)response) : null;
@@ -445,7 +457,8 @@ public sealed class WishlistCrewViewingsTests
         else
         {
             Assert.Null(await h.Session.StatsAsync(TestData.Film.Id));
-            Assert.Null(h.State.Group);
+            Assert.Equal(Crew.MembershipId, h.State.Group?.MembershipId);
+            Assert.Equal("me", h.Server.Log.Last().Path);
         }
         Assert.Contains(TestData.Film.Id, h.State.Wishlist);
     }

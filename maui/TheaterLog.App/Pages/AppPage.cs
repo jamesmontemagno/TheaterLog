@@ -10,6 +10,8 @@ public static class Routes
     public const string Movie = "movie";
     public const string Editor = "editor";
     public const string Settings = "settings";
+    public const string ManageCircles = "managecircles";
+    public const string CircleDetails = "circledetails";
     public const string GroupSetup = "groupsetup";
     public const string Conflicts = "conflicts";
     public const string Recover = "recover";
@@ -147,6 +149,7 @@ public abstract class AppPage : ContentPage
             await work();
             return true;
         }
+        catch (OperationCanceledException error) when (error is not TaskCanceledException) { return false; }
         catch (Exception error)
         {
             await ShowError(error);

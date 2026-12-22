@@ -13,9 +13,12 @@ public sealed class GroupSetupPage : AppPage
     private readonly Entry value = new() { MaxLength = ClientSession.MaxGroupNameLength, AutomationId = "GroupValue" };
     private readonly Field valueField;
     private readonly Button submit;
+    private readonly Label explanation = Ui.Secondary(null, TextRole.BodyMedium);
+    private readonly string? identity;
 
     public GroupSetupPage(SessionHost host) : base(host, "Your circle")
     {
+        identity = State.IdentityId;
         Shell.SetTabBarIsVisible(this, false);
         Root.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container,
             SafeAreaRegions.Container | SafeAreaRegions.SoftInput);
@@ -44,7 +47,7 @@ public sealed class GroupSetupPage : AppPage
                     mode,
                     new Field("Your display name", displayName),
                     valueField,
-                    Ui.Secondary("You can belong to one circle at a time. Existing private visits stay private; only visits you choose to share are visible.", TextRole.BodyMedium),
+                    explanation,
                     submit
                 }
             }
@@ -67,9 +70,13 @@ public sealed class GroupSetupPage : AppPage
         Update();
     }
 
-    private void Update() =>
-        submit.IsEnabled = State.Status == AccountStatus.Active && !State.IsDemo && State.Group is null &&
+    private void Update()
+    {
+        explanation.Text = State.Groups.Count >= 5 ? "5 of 5 circles. Leave one before adding another." :
+            "This will become your active circle. New visits default to sharing here; you can switch sharing off. Existing visits won’t move. Up to 20 people per circle.";
+        submit.IsEnabled = State.IdentityId == identity && State.CanAddCircle &&
             !string.IsNullOrWhiteSpace(displayName.Text) && !string.IsNullOrWhiteSpace(value.Text);
+    }
 
     private async Task Submit()
     {
@@ -84,7 +91,7 @@ public sealed class GroupSetupPage : AppPage
         {
             page.Toast(joining ? "Welcome to the circle" : "Your circle is ready");
             // Circle handles its own appearance check; Settings needs the same final setup step.
-            if (page is SettingsPage) await PushIntroPage.TryShowAsync(page, Host);
+            if (page is ManageCirclesPage) await PushIntroPage.TryShowAsync(page, Host);
         }
     }
 }

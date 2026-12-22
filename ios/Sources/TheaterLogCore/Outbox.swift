@@ -46,6 +46,9 @@ public struct Mutation: Codable, Sendable, Identifiable, Equatable {
         guard let groupId = write.groupId else { return true }
         return groupId == group?.id && write.membershipId == group?.membershipId
     }
+    public func hasLiveDestination(in groups: [Group]) -> Bool {
+        isDelete || write.groupId == nil || groups.contains { shares(with: $0) }
+    }
     public func canResolveWithoutRemote(confirmedAbsent: Bool) -> Bool {
         !prepared || confirmedAbsent
     }

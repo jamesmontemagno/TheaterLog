@@ -81,18 +81,18 @@ public sealed class NotificationHubSender : IPushSender, IDisposable
             request.Headers.Add("apns-collapse-id", notification.Id);
             request.Headers.Add("apns-expiration", notification.CreatedAt.AddHours(24).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         }
-        request.Content = new StringContent(Payload(device.Platform, notification, body, clock.GetUtcNow()), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(Payload(device.Platform, notification, body, clock.GetUtcNow(), device.MembershipId), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request);
         if (!response.IsSuccessStatusCode) throw new PushDeliveryException((int)response.StatusCode);
     }
 
-    public static string Payload(string platform, PushEvent notification, string body, DateTimeOffset now)
+    public static string Payload(string platform, PushEvent notification, string body, DateTimeOffset now, string? membershipId = null)
     {
         if (platform == "apple")
             return JsonSerializer.Serialize(new
             {
                 aps = new { alert = new { title = "TheaterLog", body }, sound = "default" },
-                eventId = notification.Id, kind = notification.Kind
+                eventId = notification.Id, kind = notification.Kind, membershipId
             }, Json.Options);
         var seconds = Math.Clamp((int)(notification.CreatedAt.AddHours(24) - now).TotalSeconds, 0, 86400);
         return JsonSerializer.Serialize(new
@@ -100,7 +100,7 @@ public sealed class NotificationHubSender : IPushSender, IDisposable
             message = new
             {
                 notification = new { title = "TheaterLog", body },
-                data = new { eventId = notification.Id, kind = notification.Kind },
+                data = new { eventId = notification.Id, kind = notification.Kind, membershipId },
                 android = new
                 {
                     ttl = seconds.ToString(CultureInfo.InvariantCulture) + "s",

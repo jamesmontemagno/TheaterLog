@@ -17,6 +17,8 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
     private ClientSession? session;
     private int dispatchQueued;
     private PushCoordinator? notifications;
+    private string? notificationScope;
+    private DateTimeOffset? notificationSync;
     public PushCoordinator Notifications => notifications ?? throw new InvalidOperationException("Notifications have not initialized.");
 
     /// <summary>Raised on the main thread with the latest committed state.</summary>
@@ -127,7 +129,17 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
         {
             Volatile.Write(ref dispatchQueued, 0);
             Changed?.Invoke(State);
-            if (notifications is not null) _ = notifications.RefreshAsync();
+            if (notifications is null || IsDemo) return;
+            // Refresh on membership/credential changes and after sync for retries, not for every
+            // feed or diary publication. Local circle selection is not a consent change.
+            var current = State;
+            var key = string.Join('|', current.Status, current.SupportsCircles,
+                Session.Identity is { } identity ? PushPreferences.Fingerprint(identity) : null,
+                string.Join(',', current.Groups.Select(g => $"{g.Id}:{g.MembershipId}").Order(StringComparer.Ordinal)));
+            if (key == notificationScope && current.Sync.LastSyncedAt == notificationSync) return;
+            notificationScope = key;
+            notificationSync = current.Sync.LastSyncedAt;
+            _ = notifications.RefreshAsync();
         });
     }
 }

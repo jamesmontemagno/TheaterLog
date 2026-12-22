@@ -88,11 +88,15 @@ struct TheaterLogApp: App {
                     .preferredColorScheme(theme.preferredColorScheme)
                     .font(.system(.body, design: theme.isRetro ? .serif : .default))
                     .tint(.cinemaGold)
-                    .task {
+                    .task { [model] in
                         pushDelegate.onToken = { [weak model] token in Task { await model?.receivePushToken(token) } }
                         pushDelegate.onFailure = { [weak model] in
                             guard model?.canUsePush == true else { return }
                             model?.pushError = "Device notification registration failed. Retry in Settings."
+                        }
+                        pushDelegate.onOpen = { [weak model] membership in
+                            guard model?.canUsePush == true else { return }
+                            model?.pendingPushMembership = membership
                         }
                         await model.start()
                     }
@@ -177,6 +181,12 @@ struct RootView: View {
     @Environment(\.appTheme) private var theme
     @State private var settings = false
     @State private var selectedTab = 0
+    @State private var proposedCircle: TheaterLogCore.Group?
+    private var readyToOpen: String? {
+        guard model.startupComplete, scenePhase == .active, !model.editingVisit, !model.isSyncing, !model.isBusy,
+              model.recoveryCode == nil, model.errorMessage == nil, proposedCircle == nil else { return nil }
+        return model.pendingPushMembership
+    }
     var body: some View {
         @Bindable var model = model
         Group {
@@ -216,8 +226,8 @@ struct RootView: View {
                         .font(.caption).foregroundStyle(theme.accent)
                         .padding(.horizontal, 12).background(.ultraThinMaterial)
                         .accessibilityIdentifier("syncRetryStatus")
-                    } else if model.isAuthenticated && (!model.pending.isEmpty || model.sharedWishlist?.outbox.isEmpty == false) {
-                        let count = model.pending.count + (model.sharedWishlist?.outbox.count ?? 0)
+                    } else if model.isAuthenticated && model.pendingCount > 0 {
+                        let count = model.pendingCount
                         let syncing = model.isSyncing || model.isWishlistSyncing
                         StatusStrip(text: "\(count) changes \(syncing ? "syncing" : "saved on device")",
                                     icon: syncing ? "arrow.triangle.2.circlepath" : "externaldrive")
@@ -244,10 +254,38 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.sync() } }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .circlePushOpened)) { _ in
-            selectedTab = 0
-            settings = false
-            Task { await model.sync() }
+        .task(id: readyToOpen) {
+            guard let membership = readyToOpen else { return }
+            // Never dismiss an existing draft, recovery sheet or confirmation to open a notification.
+            // Keep the tap pending and continue once that presentation closes.
+            while true {
+                while isPresentingModal {
+                    do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                }
+                let target = await model.verifiedPushTarget(membership)
+                guard !Task.isCancelled, readyToOpen == membership else { return }
+                if isPresentingModal { continue }
+                model.pendingPushMembership = nil
+                guard let target else { return }
+                if target.key == model.group?.key { openCircle() }
+                else { proposedCircle = target }
+                return
+            }
+        }
+        .alert("Switch to \(proposedCircle.map(model.directory.name) ?? "")?",
+               isPresented: Binding(get: { proposedCircle != nil }, set: { if !$0 { proposedCircle = nil } }),
+               presenting: proposedCircle) { target in
+            Button("Cancel", role: .cancel) {}
+            Button("Switch") {
+                Task {
+                    guard let verified = await model.verifiedPushTarget(target.membershipId),
+                          verified.key == target.key, verified.name == target.name,
+                          !model.editingVisit, model.selectCircle(verified) else { return }
+                    openCircle()
+                }
+            }
+        } message: { target in
+            Text("New shares will go to \(model.directory.name(for: target)).")
         }
         .overlay {
             if scenePhase != .active {
@@ -256,5 +294,16 @@ struct RootView: View {
                     .accessibilityLabel("TheaterLog privacy screen")
             }
         }
+    }
+
+    private var isPresentingModal: Bool {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
+    private func openCircle() {
+        settings = false
+        selectedTab = 0
+        model.openCircleRequest = UUID()
     }
 }

@@ -4,37 +4,55 @@ namespace TheaterLog.Client;
 
 public sealed partial class LocalStore
 {
-    public Task<SharedWishlistData> SharedWishlistAsync(string identityId) => ReadAsync(db =>
-        ReadShared(db, identityId));
-
-    public Task ClearSharedWishlistAsync(string identityId) => WriteAsync("clear-shared-wishlist",
-        db => db.Delete<SharedWishlistRow>(identityId));
+    public Task<SharedWishlistData> SharedWishlistAsync(string identityId, Group? group = null) => ReadAsync(db =>
+        Account(db) is { Revoked: false } account && account.ActiveIdentityId == identityId
+            ? ReadShared(db, identityId, group ?? Scope(db, identityId).Group) : new SharedWishlistData());
 
     public Task ChangeSharedWishlistAsync(string identityId, Group group, Func<SharedWishlistData, SharedWishlistData> change,
-        bool requireCurrentRoster = false) =>
+        bool requireCurrentRoster = false, long? revision = null) =>
         WriteAsync("shared-wishlist", db =>
         {
             var account = Account(db);
             if (account.ActiveIdentityId != identityId || account.Revoked)
                 throw new OperationCanceledException("The identity changed.");
-            var current = Scope(db, identityId).Group;
+            var directory = Scope(db, identityId).Directory;
+            if (revision.HasValue && (directory.Revision != revision || directory.Selected != group.MembershipId))
+                throw new OperationCanceledException("The selected circle changed.");
+            var current = directory.Groups.FirstOrDefault(g => g.Id == group.Id);
             if (current?.Id != group.Id || current.MembershipId != group.MembershipId)
                 throw new OperationCanceledException("Circle membership changed.");
             if (requireCurrentRoster && DiaryMath.SharingSignature(current) != DiaryMath.SharingSignature(group))
                 throw new OperationCanceledException("The circle roster changed.");
-            var data = ReadShared(db, identityId);
-            if (data.GroupId != group.Id || data.MembershipId != group.MembershipId)
-                data = new SharedWishlistData { GroupId = group.Id, MembershipId = group.MembershipId };
-            db.InsertOrReplace(new SharedWishlistRow
-            {
-                IdentityId = identityId,
-                Json = Json(change(data), ClientJson.Default.SharedWishlistData)
-            });
+            SaveShared(db, identityId, group, change(ReadShared(db, identityId, group)));
         });
 
-    private static SharedWishlistData ReadShared(SQLiteConnection db, string identityId) =>
-        db.Find<SharedWishlistRow>(identityId) is { } row
-            ? Read(row.Json, ClientJson.Default.SharedWishlistData) : new();
+    private static int PendingShares(SQLiteConnection db, string id) =>
+        db.ExecuteScalar<int>("SELECT COALESCE(SUM(Pending), 0) FROM circle_wishlist WHERE IdentityId = ?", id);
+
+    private static string WishlistKey(string id, Group group) => Key(id, group.Id + "/" + group.MembershipId);
+
+    private static void SaveShared(SQLiteConnection db, string id, Group group, SharedWishlistData data) =>
+        db.InsertOrReplace(new CircleWishlistRow { Key = WishlistKey(id, group), IdentityId = id, Pending = data.Pending.Count,
+            Json = Json(data, ClientJson.Default.SharedWishlistData) });
+
+    private static SharedWishlistData ReadShared(SQLiteConnection db, string id, Group? group) =>
+        ReadShared(db, id, group, out _);
+
+    private static SharedWishlistData ReadShared(SQLiteConnection db, string id, Group? group, out string? json)
+    {
+        json = group is null ? null : db.Find<CircleWishlistRow>(WishlistKey(id, group))?.Json;
+        return json is not null ? Read(json, ClientJson.Default.SharedWishlistData)
+            : new() { GroupId = group?.Id, MembershipId = group?.MembershipId };
+    }
+}
+
+[Table("circle_wishlist")]
+internal sealed class CircleWishlistRow
+{
+    [PrimaryKey] public string Key { get; set; } = "";
+    [Indexed] public string IdentityId { get; set; } = "";
+    public int Pending { get; set; }
+    public string Json { get; set; } = "";
 }
 
 [Table("shared_wishlist")]

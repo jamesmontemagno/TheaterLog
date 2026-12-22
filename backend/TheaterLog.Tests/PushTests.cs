@@ -500,6 +500,74 @@ public sealed class PushTests
     }
 
     [Fact]
+    public async Task OneDeviceReceivesIndependentCircleAlertsAndRetainsOtherConsentOnRemoval()
+    {
+        var h = await Setup();
+        var second = await h.F.Directory.CreateGroup(h.Owner.IdentityId, "Second", "Owner");
+        var joined = await h.F.Directory.JoinGroup(h.Member.IdentityId, second.JoinCode!, "Member");
+        var user = await h.F.Directory.Authenticate("Bearer " + h.Member.Credential);
+        var firstScope = new PushSubscription(h.Group.Id, h.Joined.MembershipId, true, false, false, false);
+        var secondScope = new PushSubscription(second.Id, joined.MembershipId, true, false, false, false);
+        var request = new PutPushDevice("apple", new string('a', 64), null, null, false, false,
+            Subscriptions: [firstScope, secondScope]);
+        var legacyInput = new PutPushDevice("apple", request.Token, h.Group.Id, h.Joined.MembershipId, true, false);
+        var key = PushService.DevicePrefix(user.Id) + PushService.TokenHash(legacyInput);
+        await h.F.Store.Commit("directory", [
+            Write.Put(key, new { Input = legacyInput, user.CredentialHash, LogsSince = h.F.Clock.Now,
+                ExpiresAt = h.F.Clock.Now.AddDays(30) }),
+            Write.Put(PushService.ClaimKey(legacyInput), key)
+        ]);
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(second));
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.Devices.Register(user, request);
+        var prefix = PushService.DevicePrefix(user.Id);
+        Assert.Single(await h.F.Store.Query("directory", prefix, prefix + "~", 10));
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Equal(h.Joined.MembershipId, Assert.Single(h.Sender.Accepted).Device.MembershipId);
+        h.Sender.Accepted.Clear();
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(second));
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Equal(2, h.Sender.Accepted.Count);
+        Assert.Contains(h.Sender.Accepted, n => n.Device.MembershipId == joined.MembershipId && n.Event.GroupId == second.Id);
+
+        await h.F.Directory.Leave(user.Id, h.Group.Id);
+        await h.Devices.CleanupDevices(user.Id);
+        var remaining = Assert.Single(await h.F.Store.Query("directory", prefix, prefix + "~", 10)).As<PushDevice>();
+        Assert.Equal(joined.MembershipId, Assert.Single(remaining.ActiveConsents()).MembershipId);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => h.Devices.Register(user, request))).Status);
+        await h.Devices.Register(user, request with { Subscriptions = [] });
+        Assert.Empty(await h.F.Store.Query("directory", prefix, prefix + "~", 10));
+        Assert.Null(await h.F.Store.Get("directory", PushService.ClaimKey(request)));
+    }
+
+    [Fact]
+    public async Task OptingOutOfOneCircleDoesNotCancelTheOtherCirclesQueuedAlert()
+    {
+        var h = await Setup();
+        var second = await h.F.Directory.CreateGroup(h.Owner.IdentityId, "Second", "Owner");
+        var joined = await h.F.Directory.JoinGroup(h.Member.IdentityId, second.JoinCode!, "Member");
+        var user = await h.F.Directory.Authenticate("Bearer " + h.Member.Credential);
+        var firstScope = new PushSubscription(h.Group.Id, h.Joined.MembershipId, true, false, false, false);
+        var secondScope = new PushSubscription(second.Id, joined.MembershipId, true, false, false, false);
+        var request = new PutPushDevice("fcmV1", "example-device", null, null, false, false,
+            Subscriptions: [firstScope, secondScope]);
+        await h.Devices.Register(user, request);
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => h.Devices.Register(user,
+            request with { Subscriptions = [firstScope, firstScope] }))).Status);
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(h.Group));
+        await h.F.Diary.Put(h.Owner.IdentityId, Security.Id(), h.F.Input(second));
+        h.F.Clock.Now = h.F.Clock.Now.AddSeconds(1);
+        await h.Devices.Register(user, request with { Subscriptions = [secondScope] });
+        await h.Worker.Deliver(h.Owner.IdentityId);
+        Assert.Equal(joined.MembershipId, Assert.Single(h.Sender.Accepted).Device.MembershipId);
+    }
+
+    [Fact]
     public async Task ProviderUsesSignedDirectSendAndKeepsPersonalizedCopyInsideNativeAlerts()
     {
         var h = await Setup();
@@ -511,7 +579,7 @@ public sealed class PushTests
         using var sender = new NotificationHubSender(http, h.F.Clock, true,
             "Endpoint=sb://example.servicebus.windows.net/;SharedAccessKeyName=SendOnly;SharedAccessKey=" + secret, "crew");
         const string logBody = "Owner just logged Movie 42.";
-        await sender.Send(new("apple", new string('a', 64), null, null, true, false), notification, logBody);
+        await sender.Send(new("apple", new string('a', 64), h.Group.Id, h.Joined.MembershipId, true, false), notification, logBody);
         Assert.Equal("https://example.servicebus.windows.net/crew/messages?api-version=2020-06&direct", handler.Url);
         Assert.Equal("apple", handler.Format);
         Assert.Equal(new string('a', 64), handler.DeviceHandle);
@@ -521,11 +589,13 @@ public sealed class PushTests
             Encoding.UTF8.GetBytes(resource + "\n" + expiry))));
         Assert.Equal($"SharedAccessSignature sr={resource}&sig={signature}&se={expiry}&skn=SendOnly", handler.Authorization);
         using var apple = JsonDocument.Parse(handler.Body!);
+        Assert.Equal(h.Joined.MembershipId, apple.RootElement.GetProperty("membershipId").GetString());
         Assert.Equal(logBody, apple.RootElement.GetProperty("aps").GetProperty("alert").GetProperty("body").GetString());
         Assert.DoesNotContain(h.Owner.IdentityId, handler.Body);
         Assert.DoesNotContain(h.Group.Id, handler.Body);
         Assert.DoesNotContain("Good movie", handler.Body);
-        using var fcm = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", notification, logBody, h.F.Clock.Now.AddHours(1)));
+        using var fcm = JsonDocument.Parse(NotificationHubSender.Payload("fcmV1", notification, logBody, h.F.Clock.Now.AddHours(1), h.Joined.MembershipId));
+        Assert.Equal(h.Joined.MembershipId, fcm.RootElement.GetProperty("message").GetProperty("data").GetProperty("membershipId").GetString());
         Assert.Equal("82800s", fcm.RootElement.GetProperty("message").GetProperty("android").GetProperty("ttl").GetString());
         Assert.Equal("circle_activity", fcm.RootElement.GetProperty("message").GetProperty("android").GetProperty("notification").GetProperty("channel_id").GetString());
 

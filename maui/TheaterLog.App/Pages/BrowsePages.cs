@@ -351,7 +351,8 @@ public abstract class BrowsePage : DestinationPage
         matchError = null;
         message.Text = null;
         UpdateChrome();
-        bool Stale() => cancel.IsCancellationRequested || scope != matchScope || !ShowingMatches || Term.Length > 0;
+        bool Stale() => cancel.IsCancellationRequested || scope != matchScope || scope != CircleMatchPresentation.Scope(State) ||
+            !ShowingMatches || Term.Length > 0;
         try
         {
             var page = await Session.CircleMatchesAsync(matchCursor, cancel.Token);

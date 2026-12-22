@@ -95,7 +95,11 @@ struct DiaryView: View {
                     if let deleting { model.deleteViewing(deleting) }
                     deleting = nil
                 }
-            } message: { Text("It will be removed from your diary and your circle after syncing. Deletion cannot be undone.") }
+            } message: {
+                if let deleting, let group = model.directory.audience(of: deleting) {
+                    Text("It will be removed from your diary and \(model.directory.name(for: group)) after syncing. Deletion cannot be undone.")
+                } else { Text("It will be removed from your diary. Deletion cannot be undone.") }
+            }
         }
     }
     private func diaryRows(_ entries: [Viewing]) -> some View {
@@ -160,6 +164,7 @@ struct FavoritesView: View {
 }
 
 struct DiaryRow: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
     let entry: Viewing
     let movie: Movie?
@@ -185,9 +190,14 @@ struct DiaryRow: View {
                             .accessibilityLabel("Favorite")
                     }
                     if let location = entry.location { Text(location).lineLimit(1) }
-                    Image(systemName: entry.groupId == nil ? "lock.fill" : "person.3.fill")
                     if pending { Image(systemName: "arrow.triangle.2.circlepath").accessibilityLabel("Waiting to sync") }
                 }.font(.caption2).foregroundStyle(.secondary)
+                if let circle = model.directory.audience(of: entry) {
+                    Label("Shared with \(model.directory.name(for: circle))", systemImage: "person.3.fill")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Label("Private", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
         }.padding(.vertical, 6)
@@ -207,6 +217,16 @@ struct LogVisitView: View {
     @State private var location = ""
     @State private var atHome = false
     @State private var sharing = true
+    @State private var audience: TheaterLogCore.Group?
+    @State private var reviewedEpoch: UUID?
+    @State private var draftIdentity: String?
+    /// The circle this visit is shared with now; a visit from a retired membership is private.
+    private var liveAudience: TheaterLogCore.Group? { editing.flatMap(model.directory.audience) }
+    private var intendedAudience: TheaterLogCore.Group? { liveAudience ?? model.group }
+    private var needsReview: Bool {
+        audience?.key != intendedAudience?.key || audience?.name != intendedAudience?.name ||
+            (liveAudience == nil && reviewedEpoch != model.circleEpoch)
+    }
     @State private var savingError: String?
 
     init(movie: Movie, editing: Viewing? = nil) {
@@ -300,8 +320,17 @@ struct LogVisitView: View {
                         .accessibilityIdentifier("visitReviewLimit")
                 }
                 Section {
-                    if let group = model.group {
-                        Toggle("Share with \(group.name)", isOn: $sharing)
+                    if needsReview {
+                        Label("Your circle changed. Review who can see this visit before saving.", systemImage: "exclamationmark.triangle")
+                        Button("Review sharing") {
+                            audience = intendedAudience
+                            reviewedEpoch = model.circleEpoch
+                            sharing = false
+                        }
+                    } else if let audience {
+                        let name = model.directory.name(for: audience)
+                        Toggle(liveAudience != nil && sharing ? "Shared with \(name)" : "Share with \(name)", isOn: $sharing)
+                            .accessibilityIdentifier("visitSharing")
                     } else {
                         Label("Private · only in your diary", systemImage: "lock.fill")
                     }
@@ -317,19 +346,33 @@ struct LogVisitView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") { save() }
-                        .disabled(model.isBusy || review.count > 4_000 || location.count > 200)
+                        .disabled(model.isBusy || needsReview || review.count > 4_000 || location.count > 200)
                         .accessibilityIdentifier("saveVisit")
                 }
             }
+            .onAppear {
+                model.editingVisit = true
+                if reviewedEpoch == nil {
+                    draftIdentity = model.identityId
+                    audience = intendedAudience
+                    reviewedEpoch = model.circleEpoch
+                    if audience == nil || (editing != nil && liveAudience == nil) { sharing = false }
+                }
+            }
+            .onDisappear { model.editingVisit = false }
         }
     }
     private func save() {
+        guard !needsReview, draftIdentity == model.identityId else {
+            savingError = "The audience changed. Review the visit before saving."
+            return
+        }
         var entry = editing ?? Viewing(movieId: movie.id)
         entry.reaction = reaction; entry.ratingHalfStars = rating == 0 ? nil : rating
         entry.seenDate = seenDate; entry.review = review.nilIfEmpty
         entry.location = atHome ? "Home" : location.nilIfEmpty
-        entry.groupId = sharing ? model.group?.id : nil
-        entry.membershipId = sharing ? model.group?.membershipId : nil
+        entry.groupId = sharing ? audience?.id : nil
+        entry.membershipId = sharing ? audience?.membershipId : nil
         entry.updatedAt = .now
         do { try model.save(entry, movie: movie); dismiss() }
         catch { savingError = error.localizedDescription }

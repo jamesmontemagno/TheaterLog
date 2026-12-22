@@ -67,4 +67,21 @@ struct PushTests {
         #expect(!decoded.replies)
         #expect(!decoded.reactions)
     }
+
+    @Test func completeRegistrationOmitsDisabledPairsAndLegacyScope() throws {
+        let second = PushPreferences(identityId: "me", groupId: "family", membershipId: "other",
+                                     credentialFingerprint: "generation", wishlist: true)
+        var disabled = preferences
+        disabled.logs = false; disabled.replies = false
+        for desired in [[preferences, second, disabled], [disabled], []] {
+            let request = PutPushDevice(platform: "apple", token: "token", preferences: preferences,
+                                        subscriptions: desired)
+            let body = try #require(try JSONSerialization.jsonObject(with: Wire.encoder().encode(request)) as? [String: Any])
+            #expect(body["groupId"] is NSNull && body["membershipId"] is NSNull)
+            #expect(body["logs"] as? Bool == false)
+            let pairs = try #require(body["subscriptions"] as? [[String: Any]])
+            #expect(pairs.compactMap { $0["membershipId"] as? String } == desired.filter(\.hasEnabledAlerts).map(\.membershipId))
+            #expect(pairs.allSatisfy { $0.count == 6 && $0["credentialFingerprint"] == nil })
+        }
+    }
 }

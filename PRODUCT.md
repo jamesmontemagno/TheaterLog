@@ -12,11 +12,11 @@ Small groups of friends who want to remember the movies they watched together an
 
 ## Product Purpose
 
-TheaterLog lets people record individual movie visits, reactions, ratings, reviews, dates, and venues. People can keep entries private or share them with one private friend group, making it easy to revisit personal memories and see what the group has watched.
+TheaterLog lets people record individual movie visits, reactions, ratings, reviews, dates, and venues. Each visit stays private or is shared with one of the person's private circles.
 
 ## Positioning
 
-A private, account-free movie diary that supports both solo record-keeping and a small shared circle. People join with an invite code; the app has no public profiles or follower network.
+A private, account-free movie diary for solo record-keeping and small circles of friends. People join with an invite code; the app has no public profiles or follower network.
 
 ## Operating Context
 
@@ -28,7 +28,7 @@ People discover films, log a cinema or at-home visit, and optionally share it wi
 - Supports repeat visits, optional half-star ratings and reviews, reactions, dates, venues, offline logging, and diary export.
 - No streaming integration, public profiles, followers, ads, GPS tracking, or algorithmic recommendations. Discover's Circle Matches only filters the private circle's shared 4+ star ratings to films you haven't logged. Replies to shared visits stay inside the private circle.
 - Movie metadata and artwork use TMDB and require current attribution and licensing review before distribution.
-- Group sharing is limited to the current private group; the personal diary remains usable independently.
+- One identity can own or join five circles combined, each with up to 20 members. The active circle on this device is the named default for new visits, with a private option. Switching never redirects existing or queued shares. Wishlist sharing and notification consent are independent per circle.
 
 ## Evidence on Hand
 

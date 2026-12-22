@@ -13,11 +13,21 @@ public sealed record PushPreferences(string IdentityId, string GroupId, string M
         CredentialFingerprint == Fingerprint(identity);
     public PutPushDevice Request(string platform, string token) => new(platform, token,
         HasEnabledAlerts() ? GroupId : null, HasEnabledAlerts() ? MembershipId : null, Logs, Wishlist, Replies, Reactions);
+
+    internal static PutPushDevice Device(string platform, string token, bool multi, IReadOnlyList<PushPreferences> preferences)
+    {
+        var enabled = preferences.Where(p => p.HasEnabledAlerts()).OrderBy(p => p.GroupId, StringComparer.Ordinal);
+        if (!multi) return enabled.SingleOrDefault()?.Request(platform, token) ?? new(platform, token, null, null, false, false);
+        return new(platform, token, null, null, false, false, false, false,
+            enabled.Select(p => new PushSubscription(p.GroupId, p.MembershipId, p.Logs, p.Wishlist, p.Replies, p.Reactions)).ToArray());
+    }
 }
 
-public sealed record PushLocalState(PushPreferences? Preferences, string? Token, IReadOnlyList<string> RetiredTokens)
+public sealed record PushLocalState(PushPreferences? Preferences, string? Token, IReadOnlyList<string> RetiredTokens,
+    IReadOnlyList<PushPreferences>? Circles = null)
 {
     public static PushLocalState Empty => new(null, null, []);
+    internal IReadOnlyList<PushPreferences> All => Circles ?? (Preferences is null ? [] : [Preferences]);
 }
 
 public sealed record PushUiState(bool Logs, bool Wishlist, bool Replies, bool Busy, string Status, bool Reactions = false);
@@ -81,14 +91,24 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
         if (loaded) await RefreshAsync();
     }
 
-    public async Task SetAsync(bool logs, bool wishlist, bool replies = false, bool reactions = false)
+    public PushUiState For(Group group)
+    {
+        var p = local.All.FirstOrDefault(p => p.Matches(session.Identity, group));
+        var snapshot = State;
+        var status = snapshot.Status == "Enabled on this device." && p?.HasEnabledAlerts() != true
+            ? "Off for this circle." : snapshot.Status;
+        return new(p?.Logs ?? false, p?.Wishlist ?? false, p?.Replies ?? false, snapshot.Busy, status, p?.Reactions ?? false);
+    }
+
+    public async Task SetAsync(bool logs, bool wishlist, bool replies = false, bool reactions = false, Group? target = null)
     {
         if (session.IsDemo || !loaded || !await gate.WaitAsync(0)) return;
         Publish(true, "Updating this device...");
         try
         {
             var identity = session.Identity ?? throw new InvalidOperationException("Recover your identity first.");
-            var group = session.State.Group ?? throw new InvalidOperationException("Join a circle first.");
+            var group = target ?? session.State.Group ?? throw new InvalidOperationException("Join a circle first.");
+            if (!Live(identity, group)) throw new InvalidOperationException("This circle changed. Refresh settings.");
             var preferences = new PushPreferences(identity.IdentityId, group.Id, group.MembershipId,
                 PushPreferences.Fingerprint(identity), logs, wishlist, replies, reactions);
             var token = local.Token;
@@ -98,8 +118,10 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
                     throw new InvalidOperationException("Circle notifications are not configured on this server.");
                 token = await platform.TokenAsync(requestPermission: true);
             }
-            if (!preferences.Matches(session.Identity, session.State.Group)) return;
-            await SaveAsync(WithToken(local with { Preferences = preferences }, token));
+            if (!Live(identity, group)) return;
+            var desired = local.All.Where(p => p.GroupId != group.Id &&
+                session.State.Groups.Any(g => p.Matches(identity, g))).Append(preferences).ToArray();
+            await SaveAsync(WithToken(WithPreferences(desired), token));
             confirmed = null;
             await RefreshCoreAsync();
         }
@@ -136,18 +158,18 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
             Publish(false, "Recover your identity to manage notifications.");
             return;
         }
-        var group = session.State.Group;
-        if (local.Preferences is { } old && !old.Matches(identity, group))
+        var scope = session.State;
+        var valid = local.All.Where(p => scope.Groups.Any(g => p.Matches(identity, g))).DistinctBy(p => p.GroupId).ToArray();
+        if (valid.Length != local.All.Count || scope.SupportsCircles != (local.Circles is not null) && local.All.Count > 0)
         {
-            await SaveAsync(local with { Preferences = null });
+            await SaveAsync(WithPreferences(valid));
             confirmed = null;
         }
-        var enabled = local.Preferences?.HasEnabledAlerts() == true;
+        var enabled = valid.Any(p => p.HasEnabledAlerts());
         var permissionRevoked = false;
         if (enabled && !await platform.HasPermissionAsync())
         {
-            await SaveAsync(local with { Preferences = local.Preferences! with
-                { Logs = false, Wishlist = false, Replies = false, Reactions = false } });
+            await SaveAsync(WithPreferences([]));
             confirmed = null;
             enabled = false;
             permissionRevoked = true;
@@ -155,15 +177,15 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
         if (enabled)
         {
             var token = await platform.TokenAsync(requestPermission: false);
-            if (!SameScope(identity, group)) return;
+            if (!Current()) return;
             if (token != local.Token) await SaveAsync(WithToken(local, token));
         }
         else await platform.StopAsync();
         foreach (var token in local.RetiredTokens.ToArray())
         {
-            if (!SameScope(identity, group)) return;
-            await session.RegisterPushAsync(new(platform.Platform, token, null, null, false, false), null, identity);
-            if (!SameScope(identity, group)) return;
+            if (!Current()) return;
+            await session.RegisterSubscriptionsAsync(PushPreferences.Device(platform.Platform, token, scope.SupportsCircles, []), [], identity);
+            if (!Current()) return;
             await SaveAsync(local with { RetiredTokens = local.RetiredTokens.Where(t => t != token).ToArray() });
         }
         if (local.Token is not { } current)
@@ -171,15 +193,14 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
             Publish(false, "Off on this device.");
             return;
         }
-        var request = local.Preferences?.Request(platform.Platform, current) ??
-            new PutPushDevice(platform.Platform, current, null, null, false, false);
+        var request = PushPreferences.Device(platform.Platform, current, scope.SupportsCircles, local.All);
         var now = (clock ?? TimeProvider.System).GetUtcNow();
-        if (!SameScope(identity, group)) return;
-        if (request != confirmed || confirmedIdentity != identity.IdentityId ||
+        if (!Current()) return;
+        if (!Equivalent(request, confirmed) || confirmedIdentity != identity.IdentityId ||
             confirmedFingerprint != PushPreferences.Fingerprint(identity) || now - confirmedAt >= TimeSpan.FromDays(1))
         {
-            await session.RegisterPushAsync(request, local.Preferences, identity);
-            if (!SameScope(identity, group)) return;
+            await session.RegisterSubscriptionsAsync(request, local.All, identity);
+            if (!Current()) return;
             confirmed = request;
             confirmedIdentity = identity.IdentityId;
             confirmedFingerprint = PushPreferences.Fingerprint(identity);
@@ -187,7 +208,23 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
         }
         Publish(false, permissionRevoked ? "Notifications were disabled in Android Settings." :
             request.HasEnabledAlerts() ? "Enabled on this device." : "Off on this device.");
+
+        bool Current() => session.Identity == identity && session.State.CanEdit &&
+            session.State.SupportsCircles == scope.SupportsCircles &&
+            local.All.All(p => session.State.Groups.Any(g => p.Matches(identity, g)));
     }
+
+    internal static bool Equivalent(PutPushDevice request, PutPushDevice? other) =>
+        other is not null && request with { Subscriptions = other.Subscriptions } == other &&
+        (request.Subscriptions is null ? other.Subscriptions is null :
+            other.Subscriptions is not null && request.Subscriptions.SequenceEqual(other.Subscriptions));
+
+    private PushLocalState WithPreferences(IReadOnlyList<PushPreferences> values) => session.State.SupportsCircles
+        ? local with { Preferences = null, Circles = values }
+        : local with { Preferences = values.FirstOrDefault(), Circles = null };
+
+    private bool Live(IdentityResult identity, Group group) => session.Identity == identity && session.State.CanEdit &&
+        session.State.Groups.Any(g => g.Id == group.Id && g.MembershipId == group.MembershipId && g.Name == group.Name);
 
     private bool SameScope(IdentityResult identity, Group? group) =>
         session.Identity == identity && session.State.Group?.Id == group?.Id &&
@@ -201,7 +238,7 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
 
     private static PushLocalState WithToken(PushLocalState value, string? token) =>
         value.Token is { } old && token is not null && old != token
-            ? value with { Token = token, RetiredTokens = value.RetiredTokens.Append(old).Distinct().ToArray() }
+            ? value with { Token = token, RetiredTokens = value.RetiredTokens.Append(old).Where(t => t != token).Distinct().ToArray() }
             : value with { Token = token };
 
     private void Publish(bool busy, string status)
@@ -214,6 +251,5 @@ public sealed class PushCoordinator(ClientSession session, IPushSettingsVault va
     }
 
     private PushPreferences? CurrentPreferences =>
-        local.Preferences is { } preferences && preferences.Matches(session.Identity, session.State.Group)
-            ? preferences : null;
+        local.All.FirstOrDefault(p => p.Matches(session.Identity, session.State.Group));
 }

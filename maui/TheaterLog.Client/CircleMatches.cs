@@ -7,7 +7,7 @@ public static class CircleMatchPresentation
 {
     /// <summary>Identity and circle access that loaded matches belong to; empty when matches are unavailable.</summary>
     public static string Scope(SessionState state) => state.CanEdit && state.Group is { } group
-        ? $"{state.IdentityId}|{state.IsDemo}|{DiaryMath.SharingSignature(group)}" : "";
+        ? $"{state.IdentityId}|{state.IsDemo}|{state.CircleRevision}|{DiaryMath.SharingSignature(group)}" : "";
 
     /// <summary>
     /// Hides movies with any local visit, including private and unsynced ones, before the server learns about them.

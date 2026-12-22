@@ -145,6 +145,7 @@ public sealed partial class ClientSession
         try
         {
             Guard(epoch);
+            GuardSelection(expected);
             identityId = RequireActive();
             group = (await store.ScopeAsync(identityId)).Group;
             if (expected.IdentityId != identityId || DiaryMath.SharingSignature(expected.Group) != DiaryMath.SharingSignature(group))
@@ -167,18 +168,19 @@ public sealed partial class ClientSession
         try
         {
             Guard(epoch);
+            GuardSelection(expected);
             if (scopeIdentityId != identityId || status != AccountStatus.Active ||
                 DiaryMath.SharingSignature((await store.ScopeAsync(identityId)).Group) != signature)
                 throw new OperationCanceledException("Your circle changed.");
-            if (failure is ApiException { Status: HttpStatusCode.Forbidden })
+            if (failure is ApiException { Status: HttpStatusCode.Forbidden or HttpStatusCode.Conflict })
             {
-                await store.AdoptGroupAsync(identityId, null);
-                await PublishAsync();
+                await RefreshDirectoryAsync(identityId, epoch, cancellation);
                 return null;
             }
             if (failure is ApiException { Status: HttpStatusCode.Unauthorized })
                 await RevokeAndPublishAsync();
             if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+            if (result is MovieStats stats) TagItems(stats.Reviews, expected);
             return result;
         }
         finally { operation.Release(); }
@@ -199,16 +201,21 @@ public sealed partial class ClientSession
         await PublishAsync();
     }
 
+    private long feedRequest;
+
     public async Task RefreshFeedAsync(CancellationToken cancellation = default)
     {
         var identityId = RequireActive();
-        if (State.Group is not { } group) return;
+        var expected = State;
+        if (expected.Group is not { } group) return;
         var epoch = Interlocked.Read(ref generation);
         try
         {
-            await RefreshFeedCoreAsync(identityId, group, epoch, cancellation);
+            await RefreshFeedCoreAsync(identityId, group, epoch, expected.CircleRevision, cancellation);
+            if (!SameSelection(expected)) return;
             sync = sync with { FeedError = null };
         }
+        catch (Exception) when (!SameSelection(expected)) { throw new OperationCanceledException("Circle changed."); }
         catch (ApiException error) when (error.Status == HttpStatusCode.Unauthorized)
         {
             await RevokeAndPublishAsync();
@@ -220,46 +227,54 @@ public sealed partial class ClientSession
     public async Task LoadMoreFeedAsync(CancellationToken cancellation = default)
     {
         var identityId = RequireActive();
-        if (State.Group is not { } group) return;
+        var expected = State;
+        if (expected.Group is not { } group) return;
         var scope = await store.ScopeAsync(identityId);
+        GuardSelection(expected);
         if (scope.FeedCursor is not { } cursor) return;
         var epoch = Interlocked.Read(ref generation);
         var signature = DiaryMath.SharingSignature(group);
-        var page = await FeedPageAsync(identityId, group, cursor, epoch, cancellation);
+        var page = await FeedPageAsync(identityId, group, cursor, epoch, expected.CircleRevision, cancellation);
         if (page is null) return;
         if (DiaryMath.SharingSignature(State.Group) != signature) return;
-        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: true);
+        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: true, expected.CircleRevision);
         await PublishAsync();
     }
 
-    private async Task RefreshFeedCoreAsync(string identityId, Group group, long epoch, CancellationToken cancellation)
+    private async Task RefreshFeedCoreAsync(string identityId, Group group, long epoch, long revision, CancellationToken cancellation)
     {
         var signature = DiaryMath.SharingSignature(group);
-        var page = await FeedPageAsync(identityId, group, null, epoch, cancellation);
+        var page = await FeedPageAsync(identityId, group, null, epoch, revision, cancellation);
         if (page is null) return;
         var current = await store.ScopeAsync(identityId);
         if (DiaryMath.SharingSignature(current.Group) != signature) return;
-        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: false);
+        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: false, revision);
     }
 
-    private async Task<Page<FeedItem>?> FeedPageAsync(string identityId, Group group, string? cursor, long epoch,
+    private async Task<Page<FeedItem>?> FeedPageAsync(string identityId, Group group, string? cursor, long epoch, long revision,
         CancellationToken cancellation)
     {
+        var request = Interlocked.Increment(ref feedRequest);
         var path = $"groups/{Uri.EscapeDataString(group.Id)}/feed?limit={FeedPageSize.ToString(CultureInfo.InvariantCulture)}";
         if (cursor is not null) path += "&cursor=" + Uri.EscapeDataString(cursor);
         try
         {
             var page = await api.GetAsync(path, ClientJson.Default.FeedPage, cancellation);
             Guard(epoch);
+            if (Stale()) throw new OperationCanceledException();
             return page;
         }
+        catch (Exception) when (Stale()) { throw new OperationCanceledException("Circle changed."); }
         catch (ApiException error) when (error.Status == HttpStatusCode.Forbidden)
         {
             Guard(epoch);
-            await store.AdoptGroupAsync(identityId, null);
-            await PublishAsync();
+            await RefreshDirectoryAsync(identityId, epoch, cancellation);
+            if (State.CircleRevision == revision) throw;
             return null;
         }
+
+        bool Stale() => Interlocked.Read(ref generation) != epoch || State.CircleRevision != revision ||
+            request != Interlocked.Read(ref feedRequest);
     }
 
     /// <summary>

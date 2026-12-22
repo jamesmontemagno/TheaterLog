@@ -24,7 +24,7 @@ public sealed class DemoBackend : HttpMessageHandler
     private readonly Dictionary<string, List<FeedReaction>> reactions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<FeedComment>> comments = new(StringComparer.Ordinal);
     private IReadOnlyList<FeedItem> friends = [];
-    private readonly Dictionary<int, WishlistState> wishlist = [];
+    private readonly Dictionary<(string, int), WishlistState> wishlist = [];
     private readonly Dictionary<string, WishlistState> wishlistMutations = [];
 
     public DemoBackend(TimeProvider? clock = null)
@@ -85,7 +85,7 @@ public sealed class DemoBackend : HttpMessageHandler
     private HttpResponseMessage Dispatch(HttpMethod method, string[] path, Dictionary<string, string> query, string body)
     {
         var get = method == HttpMethod.Get;
-        if (get && path is ["me"]) return Ok(new Me(DemoCatalog.IdentityId, DemoCatalog.Group), ClientJson.Default.Me);
+        if (get && path is ["me"]) return Ok(new Me(DemoCatalog.IdentityId, DemoCatalog.Group, DemoCatalog.Groups), ClientJson.Default.Me);
         if (get && path is ["sync"]) return Ok(Sync(query), ClientJson.Default.SyncPage);
         if (get && path is ["movies", "search"])
             return Ok(DemoCatalog.Search(query.GetValueOrDefault("q", ""), Number(query, "page", 1)), ClientJson.Default.MoviePage);
@@ -108,27 +108,25 @@ public sealed class DemoBackend : HttpMessageHandler
         }
         if (get && path is ["groups", var groupId])
         {
-            RequireGroup(groupId);
-            return Ok(DemoCatalog.Group, ClientJson.Default.Group);
+            return Ok(RequireGroup(groupId), ClientJson.Default.Group);
         }
         if (get && path is ["groups", var feedGroup, "feed"])
         {
-            RequireGroup(feedGroup);
-            return Ok(Feed(query), ClientJson.Default.FeedPage);
+            return Ok(Feed(RequireGroup(feedGroup), query), ClientJson.Default.FeedPage);
         }
         if (get && path is ["groups", var statsGroup, "movies", var statsMovie, "stats"])
         {
-            RequireGroup(statsGroup);
+            var group = RequireGroup(statsGroup);
             var id = int.TryParse(statsMovie, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
-            return Ok(DemoCatalog.Stats(id, AllFeed()), ClientJson.Default.MovieStats);
+            return Ok(DemoCatalog.Stats(id, AllFeed(group), group), ClientJson.Default.MovieStats);
         }
         if (get && path is ["groups", var matchGroup, "matches"])
         {
-            RequireGroup(matchGroup);
-            if (query.GetValueOrDefault("membershipId") != DemoCatalog.Group.MembershipId)
+            var group = RequireGroup(matchGroup);
+            if (query.GetValueOrDefault("membershipId") != group.MembershipId)
                 throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed.");
             var logged = viewings.Values.Where(v => !v.Deleted).Select(v => v.MovieId).ToHashSet();
-            var all = AllFeed()
+            var all = AllFeed(group)
                 .Where(f => f.IdentityId != DemoCatalog.IdentityId && !logged.Contains(f.Movie.Id) &&
                     f.RatingHalfStars >= CircleMatchRules.MinimumRatingHalfStars)
                 .GroupBy(f => f.Movie.Id)
@@ -146,16 +144,16 @@ public sealed class DemoBackend : HttpMessageHandler
         }
         if (path is ["groups", var wishlistGroup, "wishlist", ..])
         {
-            RequireGroup(wishlistGroup);
-            if (query.GetValueOrDefault("membershipId") is { } membership && membership != DemoCatalog.Group.MembershipId)
+            var group = RequireGroup(wishlistGroup);
+            if (query.GetValueOrDefault("membershipId") is { } membership && membership != group.MembershipId)
                 throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed.");
             if (get && path.Length == 3)
             {
-                var all = DemoCatalog.Movies.Take(3).Select(movie => new WishlistItem(movie,
-                    DemoCatalog.Group.Members.Where(m => m.IdentityId != DemoCatalog.IdentityId).ToList()))
-                    .Concat(wishlist.Values.Where(s => s.Shared).Select(s => new WishlistItem(
+                var all = DemoCatalog.Movies.Skip(group == DemoCatalog.Group ? 0 : 3).Take(3).Select(movie => new WishlistItem(movie,
+                    group.Members.Where(m => m.IdentityId != DemoCatalog.IdentityId).ToList()))
+                    .Concat(wishlist.Values.Where(s => s.Shared && s.MembershipId == group.MembershipId).Select(s => new WishlistItem(
                         DemoCatalog.Movies.FirstOrDefault(m => m.Id == s.MovieId) ?? MoviePresentation.Placeholder(s.MovieId),
-                        DemoCatalog.Group.Members.Where(m => m.IdentityId == DemoCatalog.IdentityId).ToList())))
+                        group.Members.Where(m => m.IdentityId == DemoCatalog.IdentityId).ToList())))
                     .GroupBy(i => i.Movie.Id).OrderBy(g => g.Key)
                     .Select(g => new WishlistItem(g.First().Movie, g.SelectMany(i => i.Members).ToList())).ToList();
                 var offset = Number(query, "cursor", 0);
@@ -167,18 +165,18 @@ public sealed class DemoBackend : HttpMessageHandler
             }
             if (path.Length == 4 && int.TryParse(path[3], out var id))
             {
-                var own = wishlist.GetValueOrDefault(id) ?? new WishlistState(id, DemoCatalog.Group.MembershipId, false, null);
+                var own = wishlist.GetValueOrDefault((wishlistGroup, id)) ?? new WishlistState(id, group.MembershipId, false, null);
                 if (get) return Ok(own, ClientJson.Default.WishlistState);
                 if (method == HttpMethod.Put)
                 {
                     var write = JsonSerializer.Deserialize(body, ClientJson.Default.PutWishlist)!;
-                    if (write.MembershipId != DemoCatalog.Group.MembershipId)
+                    if (write.MembershipId != group.MembershipId)
                         throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed.");
                     if (wishlistMutations.TryGetValue(write.MutationId, out var replay)) return Ok(replay, ClientJson.Default.WishlistState);
                     if (write.ExpectedVersion != own.Version)
                         throw new DemoError(HttpStatusCode.Conflict, "conflict", "This share changed elsewhere.");
                     var result = own with { Shared = write.Shared, Version = NewVersion() };
-                    wishlist[id] = result;
+                    wishlist[(wishlistGroup, id)] = result;
                     wishlistMutations[write.MutationId] = result;
                     return Ok(result, ClientJson.Default.WishlistState);
                 }
@@ -191,16 +189,16 @@ public sealed class DemoBackend : HttpMessageHandler
         if (path is ["groups", var reactGroup, "viewings", var owner, var logId, "reaction"] &&
             (method == HttpMethod.Put || method == HttpMethod.Delete))
         {
-            RequireGroup(reactGroup);
+            var group = RequireGroup(reactGroup);
             var kind = method == HttpMethod.Put ? JsonSerializer.Deserialize(body, ClientJson.Default.ReactionInput)!.Kind : null;
-            return Ok(React(owner, logId, kind), ClientJson.Default.ReactionsResult);
+            return Ok(React(group, owner, logId, kind), ClientJson.Default.ReactionsResult);
         }
         if (path is ["groups", var commentGroup, "viewings", var logOwner, var repliedLog, "comments", var commentId] &&
             (method == HttpMethod.Put || method == HttpMethod.Delete))
         {
-            RequireGroup(commentGroup);
+            var group = RequireGroup(commentGroup);
             var text = method == HttpMethod.Put ? JsonSerializer.Deserialize(body, ClientJson.Default.CommentInput)!.Text : null;
-            return Ok(Comment(logOwner, repliedLog, commentId, text), ClientJson.Default.CommentsResult);
+            return Ok(Comment(group, logOwner, repliedLog, commentId, text), ClientJson.Default.CommentsResult);
         }
         if (path is ["identity", ..] or ["me"] or ["groups", ..])
             throw new DemoError(HttpStatusCode.Forbidden, "demo_mode", AdministrationMessage);
@@ -221,7 +219,7 @@ public sealed class DemoBackend : HttpMessageHandler
     private Viewing Put(string id, PutViewing write)
     {
         if (mutations.TryGetValue(write.MutationId, out var replay)) return replay;
-        if (write.GroupId is not null && (write.GroupId != DemoCatalog.Group.Id || write.MembershipId != DemoCatalog.Group.MembershipId))
+        if (write.GroupId is not null && !DemoCatalog.Groups.Any(g => g.Id == write.GroupId && g.MembershipId == write.MembershipId))
             throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed. Save this visit privately or share it again.");
         viewings.TryGetValue(id, out var existing);
         if (existing?.Deleted == true)
@@ -262,13 +260,13 @@ public sealed class DemoBackend : HttpMessageHandler
         return viewing;
     }
 
-    private ReactionsResult React(string owner, string logId, string? kind)
+    private ReactionsResult React(Group group, string owner, string logId, string? kind)
     {
         if (kind is not null && !ReactionKinds.All.Contains(kind))
             throw new DemoError(HttpStatusCode.BadRequest, "invalid_request", "Invalid reaction.");
         if (owner == DemoCatalog.IdentityId)
             throw new DemoError(HttpStatusCode.Forbidden, "forbidden", "This operation is not permitted.");
-        if (!AllFeed().Any(f => f.Id == logId && f.IdentityId == owner))
+        if (!AllFeed(group).Any(f => f.Id == logId && f.IdentityId == owner))
             throw new DemoError(HttpStatusCode.NotFound, "not_found", "Resource not found.");
         var list = reactions.TryGetValue(logId, out var existing) ? existing : reactions[logId] = [];
         list.RemoveAll(r => r.IdentityId == DemoCatalog.IdentityId);
@@ -277,9 +275,9 @@ public sealed class DemoBackend : HttpMessageHandler
     }
 
     /// <summary>Adds the demo identity's reply (<paramref name="text"/>) or deletes a reply (null).</summary>
-    private CommentsResult Comment(string owner, string logId, string commentId, string? text)
+    private CommentsResult Comment(Group group, string owner, string logId, string commentId, string? text)
     {
-        if (!AllFeed().Any(f => f.Id == logId && f.IdentityId == owner))
+        if (!AllFeed(group).Any(f => f.Id == logId && f.IdentityId == owner))
             throw new DemoError(HttpStatusCode.NotFound, "not_found", "Resource not found.");
         var list = comments.TryGetValue(logId, out var existing) ? existing : comments[logId] = [];
         var current = list.FirstOrDefault(c => c.Id == commentId);
@@ -304,31 +302,29 @@ public sealed class DemoBackend : HttpMessageHandler
         return new CommentsResult([.. list]);
     }
 
-    private Page<FeedItem> Feed(Dictionary<string, string> query)
+    private Page<FeedItem> Feed(Group group, Dictionary<string, string> query)
     {
         var offset = query.TryGetValue("cursor", out var cursor) && int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
             ? parsed : 0;
         var limit = Math.Clamp(Number(query, "limit", 30), 1, 100);
-        var all = AllFeed();
+        var all = AllFeed(group);
         var page = all.Skip(offset).Take(limit).ToList();
         var next = offset + page.Count;
         return new Page<FeedItem>(page, next < all.Count ? next.ToString(CultureInfo.InvariantCulture) : null);
     }
 
-    private List<FeedItem> AllFeed() => viewings.Values
-        .Where(v => !v.Deleted && v.GroupId == DemoCatalog.Group.Id && v.MembershipId == DemoCatalog.Group.MembershipId)
+    private List<FeedItem> AllFeed(Group group) => viewings.Values
+        .Where(v => !v.Deleted && v.IsShared(group))
         .Select(v => DemoCatalog.FeedItem(v, DemoCatalog.Movies.FirstOrDefault(m => m.Id == v.MovieId) ?? MoviePresentation.Placeholder(v.MovieId)))
-        .Concat(friends)
+        .Concat(group == DemoCatalog.Group ? friends : [new FeedItem("demo-family-1", "demo-lee", "Lee",
+            DemoCatalog.Movies[5], friends[0].SeenDate, 9, "liked", "Perfect Sunday matinee!", null, friends[0].UpdatedAt)])
         .Select(f => reactions.TryGetValue(f.Id, out var list) ? f with { Reactions = [.. list] } : f)
         .Select(f => comments.TryGetValue(f.Id, out var list) ? f with { Comments = [.. list] } : f)
         .OrderByDescending(f => f.UpdatedAt).ThenBy(f => f.Id, StringComparer.Ordinal)
         .ToList();
 
-    private static void RequireGroup(string groupId)
-    {
-        if (groupId != DemoCatalog.Group.Id)
-            throw new DemoError(HttpStatusCode.Forbidden, "forbidden", "You are not a member of this circle.");
-    }
+    private static Group RequireGroup(string groupId) => DemoCatalog.Groups.FirstOrDefault(g => g.Id == groupId)
+        ?? throw new DemoError(HttpStatusCode.Forbidden, "forbidden", "You are not a member of this circle.");
 
     private static string NewVersion() => "demo-" + Guid.NewGuid().ToString("N");
 

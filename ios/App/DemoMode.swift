@@ -10,7 +10,7 @@ enum AppConfiguration {
     static func seed(_ store: LocalStore) throws {
         try store.clearPrivateData()
         store.state.identityId = DemoCatalog.identityId
-        try store.setGroup(DemoCatalog.group)
+        try store.setDirectory(DemoCatalog.directory)
         try store.setFavoriteMovieIDs([329865, 129])
         for movie in DemoCatalog.movies { try store.cache(movie) }
         for viewing in DemoCatalog.viewings() {
@@ -19,8 +19,17 @@ enum AppConfiguration {
             store.context.insert(row)
         }
         for item in DemoCatalog.friendFeed() {
-            store.context.insert(try CachedFeed(item: item, group: DemoCatalog.group))
+            store.context.insert(try CachedFeed(item: item, group: DemoCatalog.group, identityId: DemoCatalog.identityId))
         }
+        let family = DemoCatalog.family
+        store.context.insert(try CachedFeed(item: DemoCatalog.familyVisit, group: family, identityId: DemoCatalog.identityId))
+        var snapshot = SharedWishlist(scope: WishlistScope(identityId: DemoCatalog.identityId, group: family))
+        snapshot.apply(WishlistPage(items: [WishlistItem(movie: DemoCatalog.movies[5], members: [family.members[0]])]),
+                       replacing: true)
+        for movie in DemoCatalog.movies {
+            snapshot.remember(WishlistState(movieId: movie.id, membershipId: family.membershipId, shared: false))
+        }
+        try store.saveSharedWishlist(snapshot)
         try seedWishlist(store)
         for movie in DemoCatalog.movies {
             try store.cacheMovieDetails(MovieDetails(movieId: movie.id, tagline: "A story worth sharing.",
@@ -83,11 +92,11 @@ enum AppConfiguration {
         let movies = try Dictionary(uniqueKeysWithValues: store.movies().map { ($0.id, try $0.value()) })
         for row in try store.entries() {
             let viewing = try row.value()
-            guard !viewing.deleted, viewing.groupId == DemoCatalog.group.id,
-                  viewing.membershipId == DemoCatalog.group.membershipId,
+            guard !viewing.deleted, let group = DemoCatalog.directory.audience(of: viewing),
                   let movie = movies[viewing.movieId] else { continue }
-            let item = DemoCatalog.feedItem(for: viewing, movie: movie)
-            store.context.insert(try CachedFeed(item: item, group: DemoCatalog.group))
+            var item = DemoCatalog.feedItem(for: viewing, movie: movie)
+            item.displayName = group.members.first { $0.id == DemoCatalog.identityId }?.displayName ?? "You"
+            store.context.insert(try CachedFeed(item: item, group: group, identityId: DemoCatalog.identityId))
         }
     }
 }

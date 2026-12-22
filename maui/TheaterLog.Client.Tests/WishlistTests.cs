@@ -22,7 +22,7 @@ public sealed class WishlistTests
         Assert.Empty(h.State.Feed);
         Assert.Empty(h.State.Diary);
         Assert.Contains(TestData.Film.Id, h.State.Wishlist);
-        Assert.Equal("Private wishlist", h.State.SharedWishlist.Status(TestData.Film.Id));
+        Assert.Equal("Not shared with this circle", h.State.SharedWishlist.Status(TestData.Film.Id));
     }
 
     [Fact]
@@ -347,6 +347,7 @@ public sealed class WishlistTests
     public async Task LeavingOrDeletingCircleClearsPendingButPreservesPrivateWishlist(bool delete)
     {
         await using var h = await Open();
+        if (!delete) h.Server.Group = TestData.Circle with { OwnerId = "friend", JoinCode = null };
         await h.Session.SyncAsync();
         await h.Session.ToggleWishlistAsync(TestData.Film);
         await h.Session.ShareWishlistAsync(TestData.Film, true);
@@ -571,7 +572,7 @@ public sealed class WishlistTests
     public void SharingStatusNeverImpliesSuccessBeforeAcknowledgement()
     {
         var data = new SharedWishlistData();
-        Assert.Equal("Private wishlist", data.Status(1));
+        Assert.Equal("Not shared with this circle", data.Status(1));
         data.Pending.Add(new(1, true, "add"));
         Assert.Equal("Waiting to share", data.Status(1));
         data.Pending.Add(new(1, false, "remove"));
@@ -580,8 +581,8 @@ public sealed class WishlistTests
         Assert.Equal("Waiting to remove · Failed — retry", data.Status(1));
         data.Pending.Clear();
         data.Own[1] = new(1, "membership", true, "v1");
-        Assert.Equal("Shared with your circle", data.Status(1));
-        Assert.Equal("Nothing shared yet. Your wishlist stays private until you share a movie.", SharedWishlistData.EmptyText);
+        Assert.Equal("Shared with this circle", data.Status(1));
+        Assert.Equal("Nobody has shared a movie with this circle yet.", SharedWishlistData.EmptyText);
     }
 
     [Fact]

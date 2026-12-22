@@ -4,6 +4,270 @@ import Testing
 import TheaterLogCore
 @testable import TheaterLog
 
+@Suite("Multiple circles on one device") @MainActor
+struct CirclePersistenceTests {
+    let a = DemoCatalog.group
+    let b = DemoCatalog.family
+    let movie = DemoCatalog.movies[0]
+
+    private func model(_ transport: any HTTPTransport) throws -> AppModel {
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = DemoCatalog.identityId
+        try store.setDirectory(DemoCatalog.directory)
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isAuthenticated = true
+        try model.reload()
+        return model
+    }
+
+    @Test func inactiveWritesSurviveRestartAndUseOriginalMembershipOnReconnect() async throws {
+        let transport = MultiCircleTransport()
+        let model = try model(transport)
+        model.isOnline = false
+        let entry = Viewing(movieId: movie.id, groupId: a.id, membershipId: a.membershipId)
+        try model.save(entry, movie: movie)
+        let pending = try #require(model.pending.first)
+        await model.setWishlistShare(movie, shared: true)
+        let firstIntent = try #require(model.sharedWishlist?.intent(for: movie.id))
+        #expect(model.selectCircle(b))
+        #expect(model.sharedWishlist?.outbox.isEmpty == true)
+        await model.setWishlistShare(movie, shared: true)
+        let secondIntent = try #require(model.sharedWishlist?.intent(for: movie.id))
+        #expect(model.pendingCount == 3)
+        #expect(model.pending == [pending])
+        #expect(await transport.requests.isEmpty)
+
+        // Run the real sync loop against the fixture without starting Keychain or path monitoring.
+        let reopened = AppModel(store: model.store, apiClient: model.api)
+        reopened.isAuthenticated = true
+        try reopened.reload()
+        #expect(reopened.group == b)
+        await reopened.sync()
+        #expect(reopened.pendingCount == 0)
+        #expect(reopened.group == b)
+        #expect(reopened.liveEntries.first?.membershipId == a.membershipId)
+        #expect(await transport.visitWrites == [pending.write])
+        let wishlist = await transport.wishlistWrites
+        #expect(wishlist.map(\.membershipId) == [a.membershipId, b.membershipId])
+        #expect(wishlist.map(\.mutationId) == [firstIntent.id, secondIntent.id])
+        #expect(await transport.requests.contains("/api/v1/groups/\(b.id)/feed"))
+        #expect(await !transport.requests.contains("/api/v1/groups/\(a.id)/feed"))
+    }
+
+    @Test func legacyUpgradeAndRemovalKeepUnrelatedPendingWorkAndRequireSelection() async throws {
+        let transport = MultiCircleTransport()
+        let model = try model(transport)
+        try model.store.setGroup(a)
+        try model.reload()
+        #expect(!model.directory.canAdd)
+        try await model.refreshDirectory()
+        #expect(model.group == a)
+        model.isOnline = false
+        for circle in [a, b] {
+            model.selectCircle(circle)
+            try model.save(Viewing(movieId: movie.id, groupId: circle.id, membershipId: circle.membershipId), movie: movie)
+            await model.setWishlistShare(movie, shared: true)
+        }
+        model.selectCircle(a)
+        await transport.removeCrew()
+        try await model.refreshDirectory()
+        try model.reload()
+        try await model.refreshDirectory()
+        #expect(model.group == nil && model.directory.needsSelection)
+        #expect(model.liveEntries.count == 2)
+        #expect(model.pending.first(where: { $0.write.groupId == a.id })?.status == .blocked)
+        #expect(model.pending.first(where: { $0.write.groupId == b.id })?.status == .queued)
+        #expect(model.wishlistPendingCount == 1)
+        #expect(!model.selectCircle(a))
+        #expect(model.selectCircle(b))
+        #expect(model.sharedWishlist?.outbox.count == 1)
+    }
+
+    @Test(arguments: [200, 403])
+    func switchingBackRejectsStaleStats(_ status: Int) async throws {
+        let transport = CrewStatsTransport(status: status, held: true)
+        let model = try model(transport)
+        let request = Task { try await model.stats(for: movie) }
+        await transport.waitForHeldRequest()
+        model.selectCircle(b)
+        model.selectCircle(a)
+        await transport.releaseRequest()
+        #expect(try await request.value == nil)
+        #expect(model.errorMessage == nil)
+        #expect(await transport.paths().count == 1)
+    }
+
+    @Test func independentConsentAndInactiveManagementNeverSelectTheTarget() async throws {
+        let transport = MultiCircleTransport()
+        let model = try model(transport)
+        model.pushCredentialFingerprint = "original"
+        model.pushPreferences = [a, b].map { circle in
+            PushPreferences(identityId: DemoCatalog.identityId, groupId: circle.id, membershipId: circle.membershipId,
+                            credentialFingerprint: "original", logs: circle == a, replies: circle == b)
+        }
+        let registration = model.registration(token: "token")
+        #expect(registration.subscriptions?.map(\.logs) == [true, false])
+        #expect(registration.subscriptions?.map(\.replies) == [false, true])
+        #expect(await model.verifiedPushTarget(b.membershipId) == b)
+        #expect(model.group == a)
+        model.selectCircle(b)
+        #expect(model.registration(token: "token") == registration)
+        await model.leaveGroup(delete: true, target: a)
+        #expect(await transport.requests.contains("/api/v1/groups/\(a.id)"))
+        #expect(model.group == b)
+        #expect(await model.verifiedPushTarget(a.membershipId) == nil)
+        #expect(model.registration(token: "token").subscriptions?.map(\.membershipId) == [b.membershipId])
+        model.pushCredentialFingerprint = "recovered"
+        #expect(model.registration(token: "token").subscriptions == [])
+    }
+
+    @Test func pulledVisitForMembershipAddedAfterDirectoryReadKeepsItsAudience() async throws {
+        let transport = DirectoryTransport(groups: [a], afterSync: [a, b],
+            visit: Viewing(movieId: movie.id, groupId: b.id, membershipId: b.membershipId, version: "server"))
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = DemoCatalog.identityId
+        try store.setDirectory(CircleDirectory(legacy: a))
+        try store.context.save()
+        let model = AppModel(store: store, apiClient: APIClient(baseURL: URL(string: "https://example.com/api/v1")!,
+                                                                transport: transport))
+        model.isAuthenticated = true
+        try model.reload()
+
+        await model.sync()
+
+        let visit = try #require(model.liveEntries.first)
+        #expect(visit.groupId == b.id && visit.membershipId == b.membershipId)
+        #expect(model.directory.audience(of: visit) == b)
+        #expect(model.group == a)
+        #expect(await transport.requests.filter { $0.hasSuffix("/me") }.count == 2)
+    }
+
+    @Test func retiredAudienceStaysStoredButIsPrivateAndCanOnlyJoinTheActiveCircle() async throws {
+        let model = try model(DirectoryTransport(groups: [a]))
+        let shared = Viewing(movieId: movie.id, groupId: b.id, membershipId: b.membershipId, version: "server")
+        model.store.context.insert(try LocalEntry(viewing: shared))
+        try model.store.context.save()
+        try model.reload()
+        try await model.refreshDirectory()
+
+        let stored = try #require(model.liveEntries.first)
+        #expect(stored.groupId == b.id && stored.membershipId == b.membershipId)
+        #expect(model.directory.audience(of: stored) == nil)
+        #expect(throws: APIError.self) { try model.save(stored, movie: movie) }
+        var reshared = stored
+        reshared.groupId = a.id; reshared.membershipId = a.membershipId
+        try model.save(reshared, movie: movie)
+        #expect(model.pending.first?.write.groupId == a.id)
+    }
+
+    @Test func notificationTargetSurvivesRosterRefreshButNotExplicitSelection() async throws {
+        var grown = a
+        grown.members.append(try Wire.decoder().decode(Member.self, from: Data(#"{"identityId":"riley","displayName":"Riley"}"#.utf8)))
+        let transport = DirectoryTransport(groups: [grown, b])
+        let model = try model(transport)
+        let epoch = model.circleEpoch
+        #expect(await model.verifiedPushTarget(b.membershipId) == b)
+        #expect(model.circleEpoch != epoch)
+        #expect(model.group == grown)
+
+        await transport.holdDirectoryReads()
+        let tap = Task { await model.verifiedPushTarget(b.membershipId) }
+        await transport.waitForHeldRequest()
+        #expect(model.selectCircle(b))
+        await transport.releaseRequest()
+        #expect(await tap.value == nil)
+    }
+}
+
+/// Serves `/me` and one sync page. `afterSync` replaces the directory once the sync page was read,
+/// as if another device joined a circle in between.
+private actor DirectoryTransport: HTTPTransport {
+    private(set) var requests: [String] = []
+    private var groups: [Group]
+    private let afterSync: [Group]?
+    private let visit: Viewing?
+    private var holding = false
+    private var gate: CheckedContinuation<Void, Never>?
+    private var observer: CheckedContinuation<Void, Never>?
+
+    init(groups: [Group], afterSync: [Group]? = nil, visit: Viewing? = nil) {
+        self.groups = groups; self.afterSync = afterSync; self.visit = visit
+    }
+    func holdDirectoryReads() { holding = true }
+    func waitForHeldRequest() async {
+        if gate != nil { return }
+        await withCheckedContinuation { observer = $0 }
+    }
+    func releaseRequest() { holding = false; gate?.resume(); gate = nil }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        requests.append(url.path)
+        var status = 200
+        let data: Data
+        if url.lastPathComponent == "me" {
+            if holding {
+                await withCheckedContinuation { continuation in
+                    gate = continuation
+                    observer?.resume(); observer = nil
+                }
+            }
+            let list = String(decoding: try Wire.encoder().encode(groups), as: UTF8.self)
+            data = Data("{\"identityId\":\"\(DemoCatalog.identityId)\",\"group\":null,\"groups\":\(list)}".utf8)
+        } else if url.lastPathComponent == "sync" {
+            let first = !(url.query ?? "").contains("cursor=")
+            let items = first ? visit.map { [$0] } ?? [] : []
+            let list = String(decoding: try Wire.encoder().encode(items), as: UTF8.self)
+            data = Data("{\"items\":\(list),\"nextCursor\":\"sync-1\",\"hasMore\":false}".utf8)
+            if first, let afterSync { groups = afterSync }
+        } else if url.lastPathComponent == "feed" || url.lastPathComponent == "wishlist" {
+            data = Data(#"{"items":[],"nextCursor":null}"#.utf8)
+        } else {
+            status = 404
+            data = Data(#"{"code":"not_found","message":"Not in this fixture."}"#.utf8)
+        }
+        return (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+private actor MultiCircleTransport: HTTPTransport {
+    private(set) var requests: [String] = []
+    private(set) var visitWrites: [ViewingWrite] = []
+    private(set) var wishlistWrites: [WishlistWrite] = []
+    private var groups = DemoCatalog.directory.groups
+    func removeCrew() { groups.removeAll { $0.id == DemoCatalog.group.id } }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        requests.append(url.path)
+        var data = Data()
+        if request.httpMethod == "DELETE" {
+            removeCrew()
+        } else if url.lastPathComponent == "me" {
+            let list = String(decoding: try Wire.encoder().encode(groups), as: UTF8.self)
+            data = Data("{\"identityId\":\"demo-alex\",\"group\":null,\"groups\":\(list)}".utf8)
+        } else if url.lastPathComponent == "sync" {
+            data = Data(#"{"items":[],"nextCursor":"sync-1","hasMore":false}"#.utf8)
+        } else if url.lastPathComponent == "feed" || url.lastPathComponent == "wishlist" {
+            data = Data(#"{"items":[],"nextCursor":null}"#.utf8)
+        } else if url.path.contains("/viewings/") {
+            let write = try Wire.decoder().decode(ViewingWrite.self, from: #require(request.httpBody))
+            visitWrites.append(write)
+            data = try Wire.encoder().encode(Viewing(id: url.lastPathComponent, movieId: write.movieId,
+                groupId: write.groupId, membershipId: write.membershipId, version: "synced"))
+        } else {
+            let circle = try #require(groups.first { url.path.contains("/groups/\($0.id)/wishlist/") })
+            if let body = request.httpBody { wishlistWrites.append(try Wire.decoder().decode(WishlistWrite.self, from: body)) }
+            let shared = wishlistWrites.last { $0.membershipId == circle.membershipId }?.shared ?? false
+            data = try Wire.encoder().encode(WishlistState(movieId: try #require(Int(url.lastPathComponent)),
+                membershipId: circle.membershipId, shared: shared))
+        }
+        return (data, HTTPURLResponse(url: url, statusCode: data.isEmpty ? 204 : 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 @Suite("Background sync error presentation") @MainActor
 struct BackgroundSyncErrorTests {
     private func makeModel() throws -> AppModel {
@@ -148,13 +412,13 @@ struct CrewStatisticsTests {
     }
 
     @Test(arguments: [401, 403])
-    func currentAuthorizationFailureStillInvalidatesAccess(_ status: Int) async throws {
+    func onlyRevocationDropsAccessWhenMembershipRefreshFails(_ status: Int) async throws {
         let model = try makeModel(CrewStatsTransport(status: status))
         do {
             _ = try await model.stats(for: movie)
             Issue.record("Expected an authorization failure")
         } catch { #expect(error is APIError) }
-        #expect(model.group == nil)
+        #expect((model.group == nil) == (status == 401))
         #expect(model.isAuthenticated == (status != 401))
         #expect(model.errorMessage != nil)
         #expect(model.wishlist == [movie])
@@ -392,7 +656,9 @@ struct PersistenceTests {
         await model.withdrawShares()
         #expect(model.group?.membershipId == "new-membership")
         #expect(model.pending.first?.status == .blocked)
-        #expect(model.liveEntries.first?.groupId == nil)
+        let withdrawn = try #require(model.liveEntries.first)
+        #expect(withdrawn.membershipId == original.membershipId)
+        #expect(model.directory.audience(of: withdrawn) == nil)
         #expect(await transport.paths() == ["/api/v1/groups/circle/shares", "/api/v1/me"])
     }
 
@@ -684,8 +950,12 @@ struct SharedWishlistAppTests {
         var intent = WishlistIntent(movieId: 42, shared: true)
         intent.prepare(state: WishlistState(movieId: 42, membershipId: scope.membershipId, shared: false))
         snapshot.outbox.append(intent)
-        try first.store.saveSharedWishlist(snapshot)
+        // Upgrade a legacy single snapshot without rewriting its prepared mutation.
+        try Wire.encoder().encode(snapshot).write(to: url, options: .atomic)
+        let secondScope = WishlistScope(identityId: "viewer", group: DemoCatalog.family)
+        try first.store.saveSharedWishlist(SharedWishlist(scope: secondScope))
         let reopened = try makeModel(wishlistURL: url)
+        #expect(try reopened.store.sharedWishlists().count == 2)
         #expect(try Wire.encoder().encode(reopened.sharedWishlist) == Wire.encoder().encode(snapshot))
         reopened.store.state.identityId = "other-viewer"
         try reopened.reload()
@@ -726,6 +996,12 @@ struct SharedWishlistAppTests {
     @Test(arguments: [false, true])
     func leavingOrDeletingCircleDropsOldSharingButKeepsPrivateWishlist(delete: Bool) async throws {
         let model = try makeModel()
+        if !delete {
+            var member = try #require(model.group)
+            member.ownerId = "friend"
+            try model.store.setGroup(member)
+            try model.reload()
+        }
         model.isOnline = false
         model.toggleWishlist(movie)
         await model.setWishlistShare(movie, shared: true)

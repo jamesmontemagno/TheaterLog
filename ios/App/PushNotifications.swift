@@ -1,6 +1,5 @@
 import Foundation
 import OSLog
-import SwiftUI
 import UIKit
 import UserNotifications
 import TheaterLogCore
@@ -10,13 +9,18 @@ struct PushTokenState: Codable {
     var retired: [String] = []
 }
 
-extension Notification.Name {
-    static let circlePushOpened = Notification.Name("theaterlog.circlePushOpened")
-}
-
 @MainActor final class PushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     var onToken: (@MainActor (String) -> Void)?
     var onFailure: (@MainActor () -> Void)?
+    private var pendingMembership: String?
+    var onOpen: (@MainActor (String) -> Void)? {
+        didSet {
+            if let pendingMembership, let onOpen {
+                self.pendingMembership = nil
+                onOpen(pendingMembership)
+            }
+        }
+    }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -38,31 +42,51 @@ extension Notification.Name {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void) {
-        let kind = response.notification.request.content.userInfo["kind"] as? String
-        if kind == "log" || kind == "wishlist" || kind == "reply" || kind == "reaction" {
-            Task { @MainActor in NotificationCenter.default.post(name: .circlePushOpened, object: nil) }
+        let data = response.notification.request.content.userInfo
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let kind = data["kind"] as? String, ["log", "wishlist", "reply", "reaction"].contains(kind),
+           let membership = data["membershipId"] as? String, !membership.isEmpty {
+            Task { @MainActor in
+                if let onOpen = self.onOpen { onOpen(membership) }
+                else { self.pendingMembership = membership }
+            }
         }
         completionHandler()
     }
 }
 
 extension AppModel {
-    private static let pushIntroSeenKey = "circlePushIntroSeen"
+    func verifiedPushTarget(_ membership: String) async -> Group? {
+        guard !membership.isEmpty, isAuthenticated, !isBusy, isOnline, !isDemo, let identityId else { return nil }
+        // Roster changes found by this refresh keep the tap; only an explicit selection change cancels it.
+        let selection = selectionRevision
+        do {
+            try await refreshDirectory()
+            guard !Task.isCancelled, self.identityId == identityId, isAuthenticated, isOnline,
+                  !isBusy, selection == selectionRevision else { return nil }
+            return groups.first { $0.membershipId == membership }
+        } catch {
+            if let failure = error as? APIError, failure.status == 401 { await handle(failure) }
+            return nil
+        }
+    }
 
-    var hasSeenPushIntro: Bool { UserDefaults.standard.bool(forKey: Self.pushIntroSeenKey) }
+    private var pushIntroSeenKey: String { "circlePushIntroSeen.\(identityId ?? "").\(group?.membershipId ?? "")" }
+
+    var hasSeenPushIntro: Bool { UserDefaults.standard.bool(forKey: pushIntroSeenKey) }
 
     func markPushIntroSeen() {
-        UserDefaults.standard.set(true, forKey: Self.pushIntroSeenKey)
+        UserDefaults.standard.set(true, forKey: pushIntroSeenKey)
     }
 
     func pushIntroMode() async -> PushIntroMode? {
         guard canUsePush, isAuthenticated, isOnline, !hasSeenPushIntro, let group else { return nil }
-        let identity = identityId
+        let identity = identityId, epoch = circleEpoch
         let fingerprint = pushCredentialFingerprint
         do {
             try loadPushSettings()
             let configuration: PushConfiguration = try await api.get("notifications/configuration")
-            guard !Task.isCancelled, isAuthenticated, isOnline, identity == identityId,
+            guard !Task.isCancelled, epoch == circleEpoch, isAuthenticated, isOnline, identity == identityId,
                   fingerprint == pushCredentialFingerprint, self.group?.id == group.id,
                   self.group?.membershipId == group.membershipId else { return nil }
             return configuration.introMode(hasSeen: hasSeenPushIntro, preferences: currentPushPreferences)
@@ -76,30 +100,46 @@ extension AppModel {
     }
 
     var currentPushPreferences: PushPreferences? {
-        guard pushPreferences?.matches(identityId: identityId, group: group,
-            credentialFingerprint: pushCredentialFingerprint) == true else { return nil }
-        return pushPreferences
+        group.flatMap { preferences(for: $0) }
     }
 
-    var pushStatus: String {
+    func preferences(for circle: Group) -> PushPreferences? {
+        guard groups.contains(where: { $0.key == circle.key }) else { return nil }
+        return pushPreferences.first {
+            $0.matches(identityId: identityId, group: circle, credentialFingerprint: pushCredentialFingerprint)
+        }
+    }
+
+    func registration(token: String, disable: Bool = false) -> PutPushDevice {
+        let selected = disable ? [] : groups.compactMap { preferences(for: $0) }
+        return PutPushDevice(platform: "apple", token: token, preferences: selected.first,
+                             subscriptions: directory.supportsMultiple ? selected : nil)
+    }
+
+    var pushStatus: String { pushStatus(for: group) }
+
+    func pushStatus(for circle: Group?) -> String {
+        let enabled = circle.flatMap { preferences(for: $0) }?.hasEnabledAlerts == true
         if let pushError { return pushError }
         if isDemo { return "Notifications are unavailable in demo mode." }
         if isPushBusy { return "Updating this device..." }
         guard let token = pushTokens.current else {
-            return currentPushPreferences?.hasEnabledAlerts == true
+            return enabled
                 ? "Waiting for a device token. Reopen Settings to retry." : "Off on this device."
         }
-        let desired = PutPushDevice(platform: "apple", token: token, preferences: currentPushPreferences)
+        let desired = registration(token: token)
         if desired != lastPushRequest { return "Waiting for server confirmation. Changes retry when connected." }
-        return currentPushPreferences?.hasEnabledAlerts == true ? "Enabled on this device." : "Off on this device."
+        return enabled ? "Enabled on this device." : "Off on this device."
     }
 
     func loadPushSettings() throws {
         guard canUsePush, !pushSettingsLoaded else { return }
-        var preferences: PushPreferences?
+        var preferences: [PushPreferences] = []
         var tokens = PushTokenState()
         if let saved = try KeychainVault.read("circlePushPreferences") {
-            preferences = try Wire.decoder().decode(PushPreferences.self, from: Data(saved.utf8))
+            let data = Data(saved.utf8)
+            preferences = try (try? Wire.decoder().decode([PushPreferences].self, from: data))
+                ?? [Wire.decoder().decode(PushPreferences.self, from: data)]
         }
         if let saved = try KeychainVault.read("pushTokens") {
             tokens = try Wire.decoder().decode(PushTokenState.self, from: Data(saved.utf8))
@@ -107,7 +147,7 @@ extension AppModel {
         pushPreferences = preferences
         pushTokens = tokens
         pushSettingsLoaded = true
-        if pushPreferences?.hasEnabledAlerts == true {
+        if pushPreferences.contains(where: \.hasEnabledAlerts) {
             UIApplication.shared.registerForRemoteNotifications()
         }
     }
@@ -126,14 +166,18 @@ extension AppModel {
         } catch { pushError = error.localizedDescription }
     }
 
-    func setCircleNotifications(logs: Bool, wishlist: Bool, replies: Bool, reactions: Bool) async {
-        guard canUsePush, isAuthenticated, !isPushBusy, let group, let identityId,
+    func setCircleNotifications(logs: Bool, wishlist: Bool, replies: Bool, reactions: Bool, in target: Group? = nil) async {
+        guard canUsePush, isAuthenticated, !isPushBusy, !isBusy, let group = target ?? group, let identityId,
+              groups.contains(where: { $0.key == group.key }),
               let fingerprint = pushCredentialFingerprint else { return }
         let scope = PushPreferences(identityId: identityId, groupId: group.id, membershipId: group.membershipId,
             credentialFingerprint: fingerprint, logs: logs, wishlist: wishlist, replies: replies, reactions: reactions)
         do {
             try loadPushSettings()
-            if scope.hasEnabledAlerts {
+            let saved = preferences(for: group)
+            let enabling = (logs && saved?.logs != true) || (wishlist && saved?.wishlist != true) ||
+                (replies && saved?.replies != true) || (reactions && saved?.reactions != true)
+            if enabling || (scope.hasEnabledAlerts && scope == saved) {
                 isPushBusy = true
                 defer { isPushBusy = false }
                 let configuration: PushConfiguration = try await api.get("notifications/configuration")
@@ -146,13 +190,15 @@ extension AppModel {
                     pushError = "Allow notifications in iOS Settings before enabling circle alerts."
                     return
                 }
-                guard scope.matches(identityId: self.identityId, group: self.group,
+                guard scope.matches(identityId: self.identityId, group: groups.first { $0.key == group.key },
                     credentialFingerprint: pushCredentialFingerprint) else { return }
                 UIApplication.shared.registerForRemoteNotifications()
             }
-            guard scope.matches(identityId: self.identityId, group: self.group,
+            guard scope.matches(identityId: self.identityId, group: groups.first { $0.key == group.key },
                 credentialFingerprint: pushCredentialFingerprint) else { return }
-            try savePushPreferences(scope)
+            var updated = pushPreferences.filter { $0.groupId != group.id }
+            if scope.hasEnabledAlerts { updated.append(scope) }
+            try savePushPreferences(updated)
             pushError = nil
             lastPushRequest = nil
             await refreshPushRegistration()
@@ -162,31 +208,36 @@ extension AppModel {
     func refreshPushRegistration() async {
         guard canUsePush, pushSettingsLoaded, isAuthenticated, isOnline, !isPushBusy, let identity = identityId else { return }
         isPushBusy = true
-        defer { isPushBusy = false }
         let fingerprint = pushCredentialFingerprint
-        let circleId = group?.id
-        let membershipId = group?.membershipId
+        let memberships = groups.map(\.key)
+        let initialToken = pushTokens.current
+        defer {
+            isPushBusy = false
+            if isAuthenticated, identityId == identity, pushCredentialFingerprint == fingerprint,
+               memberships != groups.map(\.key) || initialToken != pushTokens.current {
+                Task { await refreshPushRegistration() }
+            }
+        }
         do {
-            if pushPreferences != nil && currentPushPreferences == nil {
-                try savePushPreferences(nil)
+            let live = groups.compactMap { preferences(for: $0) }
+            if live != pushPreferences {
+                try savePushPreferences(live)
                 lastPushRequest = nil
             }
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             guard isAuthenticated, self.identityId == identity, pushCredentialFingerprint == fingerprint,
-                  group?.id == circleId, group?.membershipId == membershipId else { return }
+                  memberships == groups.map(\.key) else { return }
             if settings.authorizationStatus != .authorized && settings.authorizationStatus != .provisional &&
-                settings.authorizationStatus != .ephemeral, var preferences = currentPushPreferences,
-                preferences.hasEnabledAlerts {
-                preferences.logs = false; preferences.wishlist = false; preferences.replies = false; preferences.reactions = false
-                try savePushPreferences(preferences)
+                settings.authorizationStatus != .ephemeral, !live.isEmpty {
+                try savePushPreferences([])
                 lastPushRequest = nil
                 pushError = "Notifications were disabled in iOS Settings."
             }
             for token in pushTokens.retired {
                 guard isAuthenticated, self.identityId == identity, pushCredentialFingerprint == fingerprint,
-                      group?.id == circleId, group?.membershipId == membershipId else { return }
+                      memberships == groups.map(\.key) else { return }
                 let _: PushConfiguration = try await api.send("PUT", "notifications/device",
-                    body: PutPushDevice(platform: "apple", token: token, preferences: nil))
+                    body: registration(token: token, disable: true))
                 guard self.identityId == identity, pushCredentialFingerprint == fingerprint else { return }
                 var next = pushTokens
                 next.retired.removeAll { $0 == token }
@@ -194,17 +245,24 @@ extension AppModel {
             }
             guard let token = pushTokens.current else { return }
             guard isAuthenticated, self.identityId == identity, pushCredentialFingerprint == fingerprint,
-                  group?.id == circleId, group?.membershipId == membershipId else { return }
-            let desired = PutPushDevice(platform: "apple", token: token, preferences: currentPushPreferences)
+                  memberships == groups.map(\.key) else { return }
+            let desired = registration(token: token)
             if desired == lastPushRequest, let refreshed = lastPushRefresh, Date().timeIntervalSince(refreshed) < 86400 { return }
             let _: PushConfiguration = try await api.send("PUT", "notifications/device", body: desired)
             guard self.identityId == identity, pushCredentialFingerprint == fingerprint,
                   pushTokens.current == token,
-                  desired == PutPushDevice(platform: "apple", token: token, preferences: currentPushPreferences) else { return }
+                  desired == registration(token: token) else { return }
             lastPushRequest = desired
             lastPushRefresh = Date()
-            pushError = nil
+            if settings.authorizationStatus != .denied { pushError = nil }
         } catch {
+            guard self.identityId == identity, pushCredentialFingerprint == fingerprint else { return }
+            if let failure = error as? APIError, [403, 409].contains(failure.status) {
+                try? await refreshDirectory()
+            } else if let failure = error as? APIError, failure.status == 401 {
+                await handle(failure)
+                return
+            }
             pushError = SyncFailurePolicy.isTransient(error)
                 ? "Notification changes are not confirmed yet. Reconnect or retry in Settings."
                 : error.localizedDescription
@@ -216,8 +274,8 @@ extension AppModel {
         pushTokens = value
     }
 
-    private func savePushPreferences(_ value: PushPreferences?) throws {
-        if let value {
+    private func savePushPreferences(_ value: [PushPreferences]) throws {
+        if !value.isEmpty {
             try KeychainVault.write(String(decoding: Wire.encoder().encode(value), as: UTF8.self), account: "circlePushPreferences")
         } else {
             try KeychainVault.remove("circlePushPreferences")

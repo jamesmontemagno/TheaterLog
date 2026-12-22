@@ -393,6 +393,7 @@ struct CircleFeedCard<Header: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
     let item: FeedItem
+    let audience: UUID
     var onReactionsChange: (([FeedReaction]) -> Void)? = nil
     /// Set on the movie page, whose reviews live outside the cached feed; it also shows every reply.
     var onCommentsChange: (([FeedComment]) -> Void)? = nil
@@ -410,11 +411,11 @@ struct CircleFeedCard<Header: View>: View {
             if canReply || hasReactions || !item.comments.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 8) {
-                        ReactionBar(item: item, onChange: onReactionsChange)
+                        ReactionBar(item: item, audience: audience, onChange: onReactionsChange)
                         Spacer(minLength: 0)
                         if canReply { replyButton(mine: item.identityId == me) }
                     }
-                    ReplyThread(item: item, showsAll: onCommentsChange != nil, onChange: onCommentsChange)
+                    ReplyThread(item: item, audience: audience, showsAll: onCommentsChange != nil, onChange: onCommentsChange)
                 }
                 .padding(.horizontal, 16).padding(.bottom, 14)
             }
@@ -452,7 +453,7 @@ struct CircleFeedCard<Header: View>: View {
     }
 
     private func sendReply() {
-        guard !isReplying else { return }
+        guard !isReplying, audience == model.circleEpoch else { return }
         guard let body = FeedComments.normalize(draft.text) else {
             if !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 model.errorMessage = "Replies can contain up to \(FeedComments.maxLength) characters."
@@ -468,7 +469,9 @@ struct CircleFeedCard<Header: View>: View {
                 FeedComment(id: commentId, identityId: me, displayName: name, text: body, createdAt: .now), into: original))
         }
         Task {
+            guard audience == model.circleEpoch else { return }
             let result = await model.comment(on: item, text: body, commentId: commentId)
+            guard audience == model.circleEpoch else { return }
             if result != nil { draft.sent(commentId) }
             onCommentsChange?(result ?? original)
             isReplying = false
@@ -482,6 +485,7 @@ struct ReplyThread: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
     let item: FeedItem
+    let audience: UUID
     var showsAll = false
     var onChange: (([FeedComment]) -> Void)? = nil
     @State private var isExpanded = false
@@ -550,12 +554,14 @@ struct ReplyThread: View {
     }
 
     private func delete(_ comment: FeedComment) {
-        guard !isDeleting else { return }
+        guard !isDeleting, audience == model.circleEpoch else { return }
         isDeleting = true
         let original = item.comments
         onChange?(FeedComments.removing(comment.id, from: original))
         Task {
+            guard audience == model.circleEpoch else { return }
             let result = await model.deleteComment(comment, on: item)
+            guard audience == model.circleEpoch else { return }
             onChange?(result ?? original)
             isDeleting = false
         }
@@ -568,6 +574,7 @@ struct ReactionBar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
     let item: FeedItem
+    let audience: UUID
     var onChange: (([FeedReaction]) -> Void)? = nil
     @State private var isSending = false
 
@@ -636,13 +643,15 @@ struct ReactionBar: View {
     }
 
     private func send(_ kind: ReactionKind) {
-        guard !isSending, let me = model.identityId else { return }
+        guard !isSending, let me = model.identityId, audience == model.circleEpoch else { return }
         isSending = true
         let original = item.reactions
         let name = model.group?.members.first { $0.identityId == me }?.displayName ?? "You"
         onChange?(FeedReactions.applying(FeedReactions.toggle(original, me: me, kind: kind), to: original, me: me, displayName: name))
         Task {
+            guard audience == model.circleEpoch else { return }
             let result = await model.react(to: item, with: kind)
+            guard audience == model.circleEpoch else { return }
             onChange?(result ?? original)
             isSending = false
         }

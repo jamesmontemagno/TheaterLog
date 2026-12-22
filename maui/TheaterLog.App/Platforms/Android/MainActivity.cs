@@ -25,7 +25,7 @@ public class MainActivity : MauiAppCompatActivity
         if (Intent?.GetBooleanExtra("demo", false) == true) AppConfig.DemoRequested = true;
 #endif
         base.OnCreate(savedInstanceState);
-        OpenCircleFromNotification(Intent);
+        if (savedInstanceState is null) OpenCircleFromNotification(Intent);
         // Diary entries, reviews and codes stay out of the recents thumbnail, matching the iOS privacy screen.
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) SetRecentsScreenshotEnabled(false);
     }
@@ -50,9 +50,13 @@ public class MainActivity : MauiAppCompatActivity
     private static void OpenCircleFromNotification(Intent? intent)
     {
         if (intent?.GetStringExtra("kind") is not ("log" or "wishlist" or "reply" or "reaction")) return;
+        var membershipId = intent.GetStringExtra("membershipId");
+        intent.RemoveExtra("kind");
+        intent.RemoveExtra("membershipId");
+        if (string.IsNullOrWhiteSpace(membershipId)) return;
         MainThread.BeginInvokeOnMainThread(() =>
         {
-            if (Shell.Current is MainShell shell) shell.ShowCircle();
+            IPlatformApplication.Current?.Services.GetRequiredService<AppNavigator>().NotificationTapped(membershipId);
         });
     }
 

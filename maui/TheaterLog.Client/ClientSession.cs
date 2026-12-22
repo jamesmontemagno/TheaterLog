@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Collections.Concurrent;
 
 namespace TheaterLog.Client;
 
@@ -40,6 +41,10 @@ public sealed partial class ClientSession : IAsyncDisposable
     private SyncStatus sync = SyncStatus.Initial;
     private long generation;
     private SessionState state = SessionState.Empty;
+    private string? publishedWishlist;
+    private IReadOnlyList<string> publishedFeed = [];
+    private bool hadPreview;
+    private readonly ConcurrentDictionary<PreviewKey, Func<FeedItem, FeedItem>> previews = new();
 
     public ClientSession(ApiClient api, IIdentityVault vault, LocalStore store, TimeProvider? clock = null)
         : this(api, vault, store, clock, null) { }
@@ -66,6 +71,7 @@ public sealed partial class ClientSession : IAsyncDisposable
             AutomaticSync = automaticSync
         };
         await session.InitializeAsync();
+        await session.store.UpdateCircleAsync(DemoCatalog.IdentityId, DemoCatalog.Group, activate: true);
         await session.store.SetFavoriteAsync(DemoCatalog.IdentityId, 329865, true);
         await session.store.SetFavoriteAsync(DemoCatalog.IdentityId, 129, true);
         await session.PublishAsync();
@@ -219,6 +225,7 @@ public sealed partial class ClientSession : IAsyncDisposable
             demo.Reset();
             await store.DeleteIdentityDataAsync(DemoCatalog.IdentityId);
             await store.CompleteAdoptionAsync(DemoCatalog.IdentityId);
+            await store.UpdateCircleAsync(DemoCatalog.IdentityId, DemoCatalog.Group, activate: true);
             Adopt(DemoBackend.Identity, AccountStatus.Active);
             await store.SetFavoriteAsync(DemoCatalog.IdentityId, 329865, true);
             await store.SetFavoriteAsync(DemoCatalog.IdentityId, 129, true);
@@ -352,8 +359,14 @@ public sealed partial class ClientSession : IAsyncDisposable
         var currentSync = sync;
         if (id is null)
             return SessionState.Empty with { Status = status, Sync = currentSync, IsDemo = IsDemo };
-        var scope = await store.ScopeAsync(id);
-        var snapshot = await store.SnapshotAsync(id, DiaryMath.SharingSignature(scope.Group));
+        var snapshot = await store.SnapshotAsync(id);
+        var directory = snapshot.Scope.Directory;
+        if (State.IdentityId != id || State.CircleRevision != directory.Revision)
+        {
+            sync = currentSync = sync with { FeedError = null };
+            wishlistError = null;
+            wishlistLoading = false;
+        }
         var byViewing = snapshot.Outbox.ToLookup(m => m.ViewingId);
         var all = snapshot.Entries.Select(entry =>
         {
@@ -365,11 +378,35 @@ public sealed partial class ClientSession : IAsyncDisposable
             return new DiaryEntry(entry.Value, entry.Server, entryStatus, message, mutations.FirstOrDefault()?.MutationId);
         }).ToList();
         var orphans = await store.OrphansAsync(id);
-        return new SessionState
+        // SQLite deserializes fresh lists on every publication. Reuse unchanged lists so a sync status
+        // notification doesn't recycle cards, lose scroll position or replace a reply being edited.
+        var previous = State;
+        var sameScope = previous.IdentityId == id && previous.CircleRevision == directory.Revision && previous.Status == status;
+        var shared = status == AccountStatus.Active ? snapshot.Shared : new();
+        var wishlistJson = snapshot.WishlistJson;
+        var feedJson = snapshot.FeedJson;
+        // Optimistic social actions are presentation-only until confirmed. Never persist a
+        // speculative reaction or roll a stale failure back over a newer feed page.
+        IReadOnlyList<FeedItem> feed = sameScope && !hadPreview && publishedFeed.SequenceEqual(feedJson)
+            ? previous.Feed : snapshot.Feed;
+        hadPreview = false;
+        foreach (var (key, preview) in previews)
+        {
+            if (key.Identity != id || key.Revision != directory.Revision) continue;
+            feed = feed.Select(item => item.IdentityId == key.Owner && item.Id == key.Visit ? preview(item) : item).ToList();
+            hadPreview = true;
+        }
+        var next = new SessionState
         {
             Status = status,
             IdentityId = id,
             Group = snapshot.Scope.Group,
+            Groups = directory.Groups,
+            SupportsCircles = directory.SupportsCircles,
+            NeedsSelection = directory.NeedsSelection,
+            CircleRevision = directory.Revision,
+            FeedLoaded = directory.Selected is { } selected && directory.Cursors.ContainsKey(selected),
+            PendingWishlistCount = snapshot.PendingWishlistCount,
             Diary = all.Where(e => !e.Value.Deleted)
                 .OrderByDescending(e => e.Value.SeenDate).ThenByDescending(e => e.Value.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal)
                 .ToList(),
@@ -377,16 +414,39 @@ public sealed partial class ClientSession : IAsyncDisposable
                 .OrderByDescending(e => e.Value.UpdatedAt).ToList(),
             Outbox = snapshot.Outbox,
             Movies = snapshot.Movies,
-            Feed = snapshot.Feed,
+            Feed = feed,
             FeedHasMore = snapshot.Scope.FeedCursor is not null,
             Wishlist = snapshot.Wishlist,
-            SharedWishlist = status == AccountStatus.Active ? await store.SharedWishlistAsync(id) : new(),
+            SharedWishlist = sameScope && publishedWishlist == wishlistJson ? previous.SharedWishlist : shared,
             Favorites = snapshot.Favorites,
             RecentResults = snapshot.RecentResults,
             OrphanedDiaries = orphans,
             Sync = currentSync,
             IsDemo = IsDemo
         };
+        publishedFeed = feedJson;
+        publishedWishlist = wishlistJson;
+        if (!ReferenceEquals(next.Feed, previous.Feed)) TagItems(next.Feed, next);
+        return next;
+    }
+
+    private sealed record ItemScope(string? IdentityId, long Revision);
+    private sealed record PreviewKey(string Identity, long Revision, string Owner, string Visit, bool Comment);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FeedItem, ItemScope> itemScopes = new();
+
+    private void TagItems(IEnumerable<FeedItem> items, SessionState source)
+    {
+        var tag = new ItemScope(source.IdentityId, source.CircleRevision);
+        foreach (var item in items) itemScopes.AddOrUpdate(item, tag);
+    }
+
+    private SessionState CheckItem(FeedItem item)
+    {
+        var current = State;
+        if (itemScopes.TryGetValue(item, out var tag) &&
+            (tag.IdentityId != current.IdentityId || tag.Revision != current.CircleRevision))
+            throw new InvalidOperationException("The circle changed. Open this visit again.");
+        return current;
     }
 
     private string RequireActive()

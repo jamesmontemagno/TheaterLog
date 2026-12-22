@@ -4,7 +4,7 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 
 ## Features
 
-- Create/join one private group, with separate membership records for future multi-group support.
+- Create or join up to **five private circles** in total, with up to 20 people in each. Tap the circle name on the Circle tab to switch. Use **Settings → Manage Circles** for members, invites, ownership and notifications.
 - Search TMDB, view artwork and movie details, and see who has or has not watched a movie. Available release date, runtime and genres are always shown.
 - Expand **More details** to load tagline, original title/language, US certification, directors, up to 10 cast members and a YouTube trailer. Extended details are saved locally for offline return visits; browsing, opening a movie and background hydration never fetch them.
 - Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle; saving from a movie's toolbar asks whether to share it with your crew, and declining keeps it private. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them and include distinct actual-viewing context. Open a film's details before recording each viewing.
@@ -18,9 +18,13 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
 - Rename groups (owner), rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
-- Opt in per device to circle movie-log, wishlist-addition, and reply push notifications, with separate switches on iOS and Android. Delivery defaults off until APNs/FCM v1 and Azure Notification Hubs are provisioned; see [push policy and setup](docs/push-notifications.md).
+- Opt in per device and per circle to movie-log, wishlist-addition, reaction and reply notifications, even for inactive circles. Delivery defaults off until APNs/FCM v1 and Azure Notification Hubs are provisioned; see [push policy and setup](docs/push-notifications.md).
 
 No streaming integration, public profiles, followers, ads, GPS tracking, or algorithmic recommendations; Circle Matches only lists your own circle's 4+ star shared ratings. Replies stay inside your private circle.
+
+**One diary, one active circle.** Creating or joining selects that circle on this device. New visits default to sharing with the named circle; turn off sharing to keep a visit private. With no selection, visits are private. Switching changes Watched, Wishlist, Circle Matches and movie statistics, not the audience of existing visits or pending saves. A visit has at most one audience. A wishlist movie can be shared separately with different circles.
+
+The app remembers your choice across launches. After recovery with several circles, or if your active circle disappears, choose a circle before sharing again. You can manage another circle without making it active. Tapping an alert for another circle asks before changing where future shares go.
 
 Log's personal wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
 
@@ -264,7 +268,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 | --- | --- | --- |
 | POST | `/identity` | Create anonymous identity; returns credential and recovery code |
 | POST | `/identity/recover` | Recover stable identity and rotate credentials/codes |
-| GET / DELETE | `/me` | Current identity/group or delete personal data |
+| GET / DELETE | `/me` | Current identity and circle memberships, or delete personal data after transferring or deleting all owned circles |
 | POST | `/groups` | Create group and owner membership |
 | POST | `/groups/join` | Join using invite code and display name |
 | GET / DELETE | `/groups/{id}` | Read group / owner deletes group |
@@ -293,6 +297,8 @@ Upcoming pages refresh independently, so adjacent pages can briefly reflect diff
 Extended movie details use a separate version-1 contract (`movieId`, `schemaVersion`, `tagline`, `originalTitle`, `originalLanguage`, `usCertification`, `directors`, `cast`, `youtubeTrailerKey`, `fetchedAt`). Optional fields may be null; cast and directors may be empty. Only expanding **More details** or tapping its retry button can request this endpoint. Both apps show identity-scoped saved details immediately, reuse fresh details without networking for 30 days from `fetchedAt`, and refresh stale data on demand. A failed refresh keeps saved details visible with an inline retry; a 404 is cached as unavailable for one day without automatic retries. Extended data has a hard 180-day retention limit, including saved movies, to remain within TMDB's six-month caching restriction; expired content is removed on startup/cache access without fetching anything. Basic movie lookup, feed/list loading and hydration remain separate.
 
 Recovery requests include `recoveryCode`, `replacementCredential`, and `replacementRecoveryCode`. The client generates and saves the replacement secrets in Keychain before sending the request. Retrying that exact attempt returns the same credentials after a lost response rather than rotating again or locking the person out. Secrets are high-entropy and bound to the existing identity; the server stores only verifiers.
+
+Deploy the API before the multi-circle apps. `GET /me` returns `{ "identityId": "...", "group": null, "groups": [] }` for a solo diary. Each `groups` entry has `id`, `name`, `ownerId`, `membershipId` (the caller's incarnation), `members` (identity ID and display name), and `joinCode` (null unless the caller owns the circle and invites are enabled). `group` is the first surviving entry in join/create order or null for older clients, **not** a server-side selection. New clients prefer `groups`, including an empty list, and use the single `group` when connecting to an older service. Duplicate joins, a full circle and exceeding five memberships return HTTP 409.
 
 Sharing records include both group ID and membership incarnation. Leaving/removal invalidates old sharing even if the same person rejoins. A diary is owned by the identity, not by the group. Group ratings use each member's latest nonempty shared rating (half-stars divided by two), so repeat visits do not overweight that person.
 

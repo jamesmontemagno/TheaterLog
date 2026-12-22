@@ -7,6 +7,29 @@ namespace TheaterLog.Tests;
 public sealed class AzuriteTests
 {
     [AzuriteFact]
+    public async Task ConcurrentCircleChangesPreserveBothDirectoryProjections()
+    {
+        var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";
+        var table = new TableClient(connection, "TheaterLogCircles" + Guid.NewGuid().ToString("N"));
+        await table.CreateIfNotExistsAsync();
+        try
+        {
+            var directory = new Fixture(new TableStore(table)).Directory;
+            var owner = (await directory.CreateIdentity()).IdentityId;
+            var member = (await directory.CreateIdentity()).IdentityId;
+            var first = await directory.CreateGroup(owner, "First", "Owner");
+            var second = await directory.CreateGroup(owner, "Second", "Owner");
+            await Task.WhenAll(directory.JoinGroup(member, first.JoinCode!, "A"), directory.JoinGroup(member, second.JoinCode!, "B"));
+            Assert.Equal(2, (await directory.Me(member)).Groups!.Count);
+            await directory.DeleteGroup(owner, first.Id);
+            Assert.Equal(second.Id, Assert.Single((await directory.Me(member)).Groups!).Id);
+            await directory.DeleteIdentity(member);
+            Assert.Equal(owner, Assert.Single((await directory.GetGroup(owner, second.Id)).Members).IdentityId);
+        }
+        finally { await table.DeleteAsync(); }
+    }
+
+    [AzuriteFact]
     public async Task PushOutboxRegistrationAndDeliveryUseRealConditionalTableTransactions()
     {
         var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";

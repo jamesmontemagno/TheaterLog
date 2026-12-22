@@ -6,6 +6,31 @@ namespace TheaterLog.Tests;
 public sealed class DeletionAndInviteTests
 {
     [Fact]
+    public async Task IdentityDeletionChecksAllOwnershipsBeforeRetiringEveryMembership()
+    {
+        var f = new Fixture();
+        var user = (await f.Directory.CreateIdentity()).IdentityId;
+        var friend = (await f.Directory.CreateIdentity()).IdentityId;
+        var first = await f.Directory.CreateGroup(friend, "First", "Friend");
+        var joined = await f.Directory.JoinGroup(user, first.JoinCode!, "Visitor");
+        var second = await f.Directory.CreateGroup(user, "Second", "Owner");
+        await f.Directory.JoinGroup(friend, second.JoinCode!, "Friend");
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => f.Directory.DeleteIdentity(user))).Status);
+        Assert.Equal(2, (await f.Directory.Me(user)).Groups!.Count);
+        Assert.Empty(await f.Store.Query("directory", "wc_", "wc`", 10));
+        await f.Directory.Transfer(user, second.Id, friend);
+        await f.Directory.DeleteIdentity(user);
+        foreach (var circle in new[] { joined, second })
+        {
+            var remaining = await f.Directory.GetGroup(friend, circle.Id);
+            Assert.Equal(friend, remaining.OwnerId);
+            Assert.Equal(friend, Assert.Single(remaining.Members).IdentityId);
+            Assert.NotNull(await f.Store.Get("directory", $"wc_{user}_{circle.MembershipId}"));
+            Assert.NotNull(await f.Store.Get("directory", $"cc_{user}_{circle.MembershipId}"));
+        }
+    }
+
+    [Fact]
     public async Task ShortInvitesNormalizeAndCollisionsRetryAtomically()
     {
         var f = new Fixture();

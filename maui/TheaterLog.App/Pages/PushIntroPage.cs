@@ -6,8 +6,8 @@ namespace TheaterLog.App.Pages;
 
 internal sealed class PushIntroPage : AppPage
 {
-    private const string SeenKey = "circle_push_intro_seen";
-    internal static bool HasSeen => Preferences.Default.Get(SeenKey, false);
+    private static string SeenKey(string membership) => "circle_push_intro_seen_" + membership;
+    internal static bool HasSeen(string membership) => Preferences.Default.Get(SeenKey(membership), false);
 
     private readonly string membership;
     private readonly Label summary = Ui.Secondary("", TextRole.BodyLarge);
@@ -22,12 +22,13 @@ internal sealed class PushIntroPage : AppPage
 
     internal static async Task TryShowAsync(AppPage source, SessionHost host, CancellationToken cancellation = default)
     {
-        if (HasSeen || cancellation.IsCancellationRequested || source.Window?.Page is not MainShell shell ||
+        if (cancellation.IsCancellationRequested || source.Window?.Page is not MainShell shell ||
             shell.CurrentPage != source || shell.Navigation.ModalStack.Count != 0 ||
-            host.State.Group is not { } group) return;
+            host.State.Group is not { } group || HasSeen(group.MembershipId)) return;
 
-        var intro = await host.CheckPushIntroAsync(HasSeen, cancellation);
-        if (intro is null || HasSeen || cancellation.IsCancellationRequested || source.Window?.Page != shell ||
+        var revision = host.State.CircleRevision;
+        var intro = await host.CheckPushIntroAsync(false, cancellation);
+        if (intro is null || HasSeen(group.MembershipId) || host.State.CircleRevision != revision || cancellation.IsCancellationRequested || source.Window?.Page != shell ||
             shell.CurrentPage != source || shell.Navigation.ModalStack.Count != 0 ||
             host.State.Group?.MembershipId != group.MembershipId) return;
 
@@ -80,7 +81,7 @@ internal sealed class PushIntroPage : AppPage
 
     protected override void OnAppearing()
     {
-        Preferences.Default.Set(SeenKey, true);
+        Preferences.Default.Set(SeenKey(membership), true);
         Host.Notifications.Changed += OnNotificationsChanged;
         base.OnAppearing();
     }
@@ -93,7 +94,8 @@ internal sealed class PushIntroPage : AppPage
 
     protected override bool OnBackButtonPressed() => enabling || base.OnBackButtonPressed();
 
-    protected override void Render(SessionState state) => Update(Host.Notifications.State);
+    protected override void Render(SessionState state) =>
+        Update(state.Group is { } group ? Host.Notifications.For(group) : Host.Notifications.State);
 
     private void OnNotificationsChanged(PushUiState _) => MainThread.BeginInvokeOnMainThread(Refresh);
 
@@ -103,7 +105,7 @@ internal sealed class PushIntroPage : AppPage
         enabling = attempted = true;
         Refresh();
         try { await Host.Notifications.SetAsync(logs.Choice.IsToggled, wishlist.Choice.IsToggled,
-            replies.Choice.IsToggled, reactions.Choice.IsToggled); }
+            replies.Choice.IsToggled, reactions.Choice.IsToggled, State.Group); }
         finally { enabling = false; Refresh(); }
         SemanticScreenReader.Default.Announce(status.Text);
     }
@@ -113,9 +115,10 @@ internal sealed class PushIntroPage : AppPage
         var sameCircle = State.Status == AccountStatus.Active && State.Group?.MembershipId == membership;
         var selected = sameCircle && (push.Logs || push.Wishlist || push.Replies || push.Reactions);
         var canChoose = sameCircle && !selected && !enabling && !push.Busy;
+        var label = sameCircle ? State.CircleLabel(State.Group!) : "this circle";
         summary.Text = selected
-            ? "You're all set. This device already has circle alerts selected."
-            : "Choose what you'd like to hear about from your circle.";
+            ? $"You’ve selected alerts for {label} on this device."
+            : $"Choose what you'd like to hear about from {label}.";
         UpdateOption(logs, push.Logs);
         UpdateOption(wishlist, push.Wishlist);
         UpdateOption(replies, push.Replies);

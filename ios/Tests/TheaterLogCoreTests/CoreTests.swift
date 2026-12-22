@@ -387,3 +387,75 @@ struct GroupAdministrationTests {
         #expect(json == #"{"name":"Friday Crew"}"#)
     }
 }
+
+@Suite("Circle selection")
+struct DirectoryTests {
+    let a = DemoCatalog.group
+    let b = DemoCatalog.family
+
+    @Test func legacyAndAuthoritativeEmptyLists() throws {
+        let encoded = String(decoding: try Wire.encoder().encode(a), as: UTF8.self)
+        for suffix in ["", ",\"groups\":null", ",\"groups\":[]"] {
+            let json = "{\"identityId\":\"me\",\"group\":\(encoded)\(suffix)}"
+            let me = try Wire.decoder().decode(MeResponse.self, from: Data(json.utf8))
+            var directory = CircleDirectory()
+            directory.reconcile(me)
+            #expect(directory.supportsMultiple == suffix.hasSuffix("[]"))
+            #expect(directory.active == (directory.supportsMultiple ? nil : a))
+            #expect(directory.canAdd == directory.supportsMultiple)
+        }
+    }
+
+    @Test func recoveryAndLossRequireDeliberateSelectionEvenAfterRestart() throws {
+        var directory = CircleDirectory()
+        let both = MeResponse(identityId: "me", group: a, groups: [a, b])
+        let onlyB = MeResponse(identityId: "me", group: b, groups: [b])
+        directory.reconcile(both)
+        #expect(directory.active == nil)
+        directory.select(a.key)
+        directory.reconcile(onlyB)
+        var reopened = try Wire.decoder().decode(CircleDirectory.self, from: Wire.encoder().encode(directory))
+        reopened.reconcile(onlyB)
+        #expect(reopened.needsSelection && reopened.active == nil)
+        var fresh = CircleDirectory()
+        fresh.reconcile(onlyB)
+        #expect(fresh.active == b)
+        fresh.reconcile(both)
+        #expect(fresh.active == b)
+        fresh.reconcile(onlyB)
+        #expect(fresh.active == b)
+    }
+
+    @Test func withdrawalOnlySelectsConfirmedNewIncarnation() {
+        var directory = DemoCatalog.directory
+        let write = Mutation(viewing: Viewing(movieId: 1, groupId: a.id, membershipId: a.membershipId))
+        directory.select(b.key)
+        #expect(write.hasLiveDestination(in: directory.groups))
+        directory.select(a.key)
+        directory.retire(a.key, rotating: true)
+        directory.reconcile(MeResponse(identityId: "me", group: a, groups: [a, b]))
+        #expect(directory.active == nil)
+        var rotated = a
+        rotated.membershipId = "rotated"
+        directory.reconcile(MeResponse(identityId: "me", group: rotated, groups: [rotated, b]))
+        #expect(directory.active == rotated)
+        #expect(!write.hasLiveDestination(in: directory.groups))
+    }
+
+    @Test func combinedLimitAndDuplicateNamesUseRosterContext() {
+        var directory = DemoCatalog.directory
+        for index in 3...5 {
+            var duplicate = b
+            duplicate.id = "family-\(index)"
+            duplicate.membershipId = "member-\(index)"
+            duplicate.members[0].displayName = "Guest \(index)"
+            directory.upsert(duplicate)
+        }
+        #expect(!directory.canAdd)
+        #expect(directory.name(for: b).contains("Jo"))
+        #expect(Set(directory.groups.map(directory.name)).count == 5)
+        directory.retire(b.key)
+        #expect(directory.canAdd)
+        #expect(directory.active == a)
+    }
+}

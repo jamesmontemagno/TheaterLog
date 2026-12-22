@@ -30,6 +30,8 @@ import CryptoKit
     private(set) var isFeedLoading = false
     private(set) var feedError: String?
     private(set) var wishlistPendingCount = 0
+    /// Bumps whenever any circle's wishlist snapshot is persisted so per-circle views refresh.
+    private(set) var wishlistRevision = 0
     var pendingCount: Int { pending.count + wishlistPendingCount }
     @ObservationIgnored private var feedRequest = UUID()
     @ObservationIgnored private var directoryRequest = UUID()
@@ -67,6 +69,11 @@ import CryptoKit
     var identityId: String? { store.state.identityId }
     var hasIdentity: Bool { identityId != nil }
     var liveEntries: [Viewing] { entries.filter { !$0.deleted } }
+    /// One entry per log: copies shared with several circles collapse into one.
+    var diaryEntries: [Viewing] { ShareSets.collapse(entries) }
+    func copies(of viewing: Viewing) -> [Viewing] { ShareSets.copies(of: viewing, in: entries) }
+    /// The live circles this log is shared with, in directory order.
+    func circles(of viewing: Viewing) -> [Group] { ShareSets.circles(of: viewing, in: entries, directory: directory) }
     var conflicts: [Mutation] { pending.filter { $0.status != .queued } }
     var recentLocations: [String] {
         var seen = Set<String>()
@@ -497,16 +504,65 @@ import CryptoKit
         try reload()
         Task { await sync() }
     }
+    /// Saves a log to exactly the `circles` shown in the editor (empty keeps it private), one linked copy per circle.
+    /// Copies for deselected circles are deleted; content edits apply to every copy.
+    @discardableResult
+    func save(_ viewing: Viewing, movie: Movie, circles: [Group]) throws -> String {
+        guard !isBusy else { throw APIError(status: 0, code: "busy", message: "Please wait for the account change to finish.") }
+        for circle in circles {
+            guard let current = groups.first(where: { $0.id == circle.id }),
+                  GroupAccessSignature(current) == GroupAccessSignature(circle) else {
+                throw APIError(status: 409, code: "audience_changed", message: "Your circles changed. Review who can see this visit before saving.")
+            }
+        }
+        let copies = try store.entry(viewing.id).map { self.copies(of: try $0.value()) } ?? []
+        let plan = ShareSets.plan(primaryId: viewing.id, copies: copies, targets: circles.map(\.key))
+        for save in plan.saves {
+            if try store.entry(save.id)?.remote()?.deleted ?? false {
+                throw APIError(status: 409, code: "deleted", message: "This visit was deleted. Log a new visit instead.")
+            }
+        }
+        let shareSetId = copies.lazy.compactMap(\.shareSetId).first ?? (plan.saves.count > 1 ? UUID().uuidString.lowercased() : nil)
+        var drafts: [(viewing: Viewing, deleting: Bool)] = plan.saves.map { save in
+            var value = viewing
+            value.id = save.id
+            value.version = copies.first { $0.id == save.id }?.version ?? (save.id == viewing.id ? viewing.version : "")
+            value.groupId = save.circle?.groupId
+            value.membershipId = save.circle?.membershipId
+            value.shareSetId = shareSetId
+            value.deleted = false
+            return (value, false)
+        }
+        for id in plan.deletes {
+            guard var tombstone = copies.first(where: { $0.id == id }) else { continue }
+            tombstone.deleted = true
+            drafts.append((tombstone, true))
+        }
+        if isDemo {
+            for draft in drafts { try DemoStore.save(draft.viewing, movie: movie, in: store) }
+        } else {
+            try store.saveDrafts(drafts, movie: movie)
+        }
+        try store.removeWishlistMovie(movie.id)
+        try reload()
+        Task { await sync() }
+        return plan.primaryId
+    }
+
+    /// Deletes a visit and every linked copy shared with other circles.
     func deleteViewing(_ viewing: Viewing) {
         do {
             guard !isBusy else { return }
-            var tombstone = viewing
-            tombstone.deleted = true
             let movie = movies[viewing.movieId] ?? Movie(id: viewing.movieId, title: "Movie")
+            let tombstones = copies(of: viewing).map { copy in
+                var tombstone = copy
+                tombstone.deleted = true
+                return (viewing: tombstone, deleting: true)
+            }
             if isDemo {
-                try DemoStore.save(tombstone, movie: movie, in: store)
+                for tombstone in tombstones { try DemoStore.save(tombstone.viewing, movie: movie, in: store) }
             } else {
-                try store.saveDraft(tombstone, movie: movie, deleting: true)
+                try store.saveDrafts(tombstones, movie: movie)
             }
             try reload()
             Task { await sync() }
@@ -1194,6 +1250,7 @@ import CryptoKit
         guard liveScope(snapshot.scope) else { return }
         try store.saveSharedWishlist(snapshot)
         wishlistPendingCount = try store.sharedWishlists().reduce(0) { $0 + $1.outbox.count }
+        wishlistRevision += 1
         guard snapshot.scope == wishlistScope else { return }
         let movieIds = Set((sharedWishlist?.states.map(\.movieId) ?? []) + snapshot.states.map(\.movieId)
             + (sharedWishlist?.outbox.map(\.movieId) ?? []) + snapshot.outbox.map(\.movieId))
@@ -1211,36 +1268,87 @@ import CryptoKit
     }
 
     func setWishlistShare(_ movie: Movie, shared: Bool, expectedScope: WishlistScope? = nil) async {
-        guard !isBusy, isAuthenticated, let scope = wishlistScope else { return }
+        guard !isBusy, isAuthenticated, let scope = wishlistScope, let group else { return }
         if let expectedScope, expectedScope != scope { return }
         do {
             var snapshot = sharedWishlist ?? SharedWishlist(scope: scope)
-            // Never replace a prepared request, including an add followed by an offline remove.
-            if snapshot.outbox.last(where: { $0.movieId == movie.id })?.shared == shared { return }
-            if isDemo && isOnline {
-                snapshot.outbox.removeAll { $0.movieId == movie.id }
-                let state = WishlistState(movieId: movie.id, membershipId: scope.membershipId,
-                    shared: shared, version: UUID().uuidString)
-                snapshot.remember(state)
-                if let index = snapshot.items.firstIndex(where: { $0.id == movie.id }) {
-                    snapshot.items[index].members.removeAll { $0.identityId == scope.identityId }
-                    if shared, let member = group?.members.first(where: { $0.identityId == scope.identityId }) {
-                        snapshot.items[index].members.append(member)
-                    }
-                    if snapshot.items[index].members.isEmpty { snapshot.items.remove(at: index) }
-                } else if shared, let member = group?.members.first(where: { $0.identityId == scope.identityId }) {
-                    snapshot.items.append(WishlistItem(movie: movie, members: [member]))
-                }
-                snapshot.items.sort { $0.id < $1.id }
-                try persistWishlist(snapshot)
-                return
-            }
-            snapshot.outbox.append(WishlistIntent(movieId: movie.id, shared: shared))
-            try persistWishlist(snapshot)
+            guard try queueWishlistShare(movie, shared: shared, group: group, snapshot: &snapshot) else { return }
             try store.cache(movie)
             try store.context.save()
             await syncWishlist()
         } catch { if scope == wishlistScope { wishlistError = error.localizedDescription } }
+    }
+
+    struct CircleWishlistShare: Identifiable {
+        let group: Group
+        let desired: Bool
+        let state: WishlistState?
+        let pending: WishlistIntent?
+        var id: String { group.id }
+    }
+
+    /// This movie's share state in each of the user's circles, in directory order.
+    func wishlistShares(for movieId: Int) -> [CircleWishlistShare] {
+        _ = wishlistRevision
+        guard let identityId else { return [] }
+        return groups.map { group in
+            let scope = WishlistScope(identityId: identityId, group: group)
+            let snapshot = (try? store.sharedWishlist(scope: scope)) ?? SharedWishlist(scope: scope)
+            return CircleWishlistShare(group: group, desired: snapshot.desiredShared(for: movieId),
+                                       state: snapshot.state(for: movieId), pending: snapshot.intent(for: movieId))
+        }
+    }
+
+    /// Shares `movie` with exactly the `circles` picked (as displayed) and removes it from the user's other circles.
+    func setWishlistShare(_ movie: Movie, circles: [Group]) async {
+        guard !isBusy, isAuthenticated, let identityId else { return }
+        do {
+            for circle in circles {
+                guard let current = groups.first(where: { $0.id == circle.id }),
+                      GroupAccessSignature(current) == GroupAccessSignature(circle) else {
+                    throw APIError(status: 409, code: "audience_changed", message: "Your circles changed. Choose again.")
+                }
+            }
+            var queued = false
+            for group in groups {
+                let scope = WishlistScope(identityId: identityId, group: group)
+                var snapshot = scope == wishlistScope ? (sharedWishlist ?? SharedWishlist(scope: scope)) : try store.sharedWishlist(scope: scope)
+                let wanted = circles.contains { $0.id == group.id }
+                guard snapshot.desiredShared(for: movie.id) != wanted else { continue }
+                if try queueWishlistShare(movie, shared: wanted, group: group, snapshot: &snapshot) { queued = true }
+            }
+            guard queued else { return }
+            try store.cache(movie)
+            try store.context.save()
+            await syncWishlist()
+        } catch { wishlistError = error.localizedDescription }
+    }
+
+    /// Records one circle's share intent. Returns true when it must be synced; demo mode applies it immediately.
+    private func queueWishlistShare(_ movie: Movie, shared: Bool, group: Group, snapshot: inout SharedWishlist) throws -> Bool {
+        let scope = snapshot.scope
+        // Never replace a prepared request, including an add followed by an offline remove.
+        if snapshot.outbox.last(where: { $0.movieId == movie.id })?.shared == shared { return false }
+        if isDemo && isOnline {
+            snapshot.outbox.removeAll { $0.movieId == movie.id }
+            let state = WishlistState(movieId: movie.id, membershipId: scope.membershipId,
+                shared: shared, version: UUID().uuidString)
+            snapshot.remember(state)
+            let member = group.members.first(where: { $0.identityId == scope.identityId })
+            if let index = snapshot.items.firstIndex(where: { $0.id == movie.id }) {
+                snapshot.items[index].members.removeAll { $0.identityId == scope.identityId }
+                if shared, let member { snapshot.items[index].members.append(member) }
+                if snapshot.items[index].members.isEmpty { snapshot.items.remove(at: index) }
+            } else if shared, let member {
+                snapshot.items.append(WishlistItem(movie: movie, members: [member]))
+            }
+            snapshot.items.sort { $0.id < $1.id }
+            try persistWishlist(snapshot)
+            return false
+        }
+        snapshot.outbox.append(WishlistIntent(movieId: movie.id, shared: shared))
+        try persistWishlist(snapshot)
+        return true
     }
 
     func retryWishlistShare(_ movieId: Int) async {
@@ -1280,6 +1388,21 @@ import CryptoKit
             }
             guard wishlistIsCurrent(scope, epoch: epoch, accountEpoch: accountEpoch) else { return }
             wishlistError = error.localizedDescription
+        }
+    }
+
+    /// Refreshes this movie's share state for every circle, so the picker can show each one.
+    func loadWishlistStates(_ movieId: Int) async {
+        await loadWishlistState(movieId)
+        guard !isDemo, !isBusy, isOnline, isAuthenticated, let identityId else { return }
+        let accountEpoch = generation
+        for group in groups where group.key != self.group?.key {
+            let scope = WishlistScope(identityId: identityId, group: group)
+            guard let state = try? await fetchWishlistState(movieId, scope: scope),
+                  generation == accountEpoch, liveScope(scope),
+                  var snapshot = try? store.sharedWishlist(scope: scope) else { continue }
+            snapshot.remember(state)
+            try? persistWishlist(snapshot)
         }
     }
 

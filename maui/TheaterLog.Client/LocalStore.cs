@@ -227,15 +227,46 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     public Task<PutViewing> SaveDraftAsync(string identityId, Viewing value, Movie movie, string mutationId,
         string? baseVersion, string? editorDraftKey = null, VisitAudience? audience = null) => ReadWriteAsync("save-draft", db =>
     {
-        var now = Now();
+        var write = SaveDraft(db, identityId, value, mutationId, baseVersion, audience is null ? null : [audience]);
+        FinishSave(db, identityId, movie, editorDraftKey);
+        return write;
+    });
+
+    /// <summary>
+    /// Commits every copy of one log (one per circle) and deletes copies for circles that were deselected, all in one
+    /// transaction so a crash never leaves a half-shared log.
+    /// </summary>
+    public Task SaveLogAsync(string identityId, IReadOnlyList<(Viewing Value, string? BaseVersion)> saves,
+        IReadOnlyList<string> deletes, Movie movie, IReadOnlyList<VisitAudience> audiences, string? editorDraftKey = null) =>
+        WriteAsync("save-log", db =>
+        {
+            foreach (var (value, baseVersion) in saves)
+                SaveDraft(db, identityId, value, Guid.NewGuid().ToString(), baseVersion, audiences);
+            foreach (var id in deletes) DeleteDraft(db, identityId, id, Guid.NewGuid().ToString());
+            FinishSave(db, identityId, movie, editorDraftKey);
+        });
+
+    private void FinishSave(SQLiteConnection db, string identityId, Movie movie, string? editorDraftKey)
+    {
+        CacheMovie(db, identityId, movie, Now());
+        db.Delete<WishlistRow>(Key(identityId, movie.Id.ToString()));
+        if (editorDraftKey is not null) db.Delete<DraftRow>(Key(identityId, editorDraftKey));
+    }
+
+    private PutViewing SaveDraft(SQLiteConnection db, string identityId, Viewing value, string mutationId,
+        string? baseVersion, IReadOnlyList<VisitAudience>? audiences)
+    {
         var row = db.Find<ViewingRow>(Key(identityId, value.Id));
-        if (audience is not null && value.GroupId is not null)
+        if (audiences is not null && value.GroupId is not null)
         {
             var directory = Scope(db, identityId).Directory;
             var existing = row is null ? null : Read(row.ValueJson, ClientJson.Default.Viewing);
-            var original = directory.Groups.FirstOrDefault(g => existing?.IsShared(g) == true);
-            if (Account(db).ActiveIdentityId != identityId || !value.IsShared(original ?? directory.Active) ||
-                (original is null ? directory.Revision : -1) != audience.Revision)
+            var group = directory.Groups.FirstOrDefault(value.IsShared);
+            var audience = audiences.FirstOrDefault(a => a.GroupId == value.GroupId && a.MembershipId == value.MembershipId);
+            // A new share must have been reviewed against the current circle revision and roster.
+            if (Account(db).ActiveIdentityId != identityId || group is null || audience is null ||
+                (existing?.IsShared(group) == true ? -1 : directory.Revision) != audience.Revision ||
+                audience.Roster is not null && audience.Roster != DiaryMath.SharingSignature(group))
                 throw new InvalidOperationException("The audience changed. Review sharing before saving.");
         }
         var server = row?.ServerJson is null ? null : Read(row.ServerJson, ClientJson.Default.Viewing);
@@ -258,18 +289,26 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
             SetValue(row, draft);
             db.Update(row);
         }
-        CacheMovie(db, identityId, movie, now);
-        db.Delete<WishlistRow>(Key(identityId, movie.Id.ToString()));
-        InsertMutation(db, identityId, draft, write, isDelete: false, now);
-        if (editorDraftKey is not null) db.Delete<DraftRow>(Key(identityId, editorDraftKey));
+        InsertMutation(db, identityId, draft, write, isDelete: false, Now());
         return write;
-    });
+    }
 
     /// <summary>
     /// Deletes a visit. One that never reached the server is removed locally with its unsent work; otherwise a
     /// tombstone and a delete mutation are committed. Returns true when a server delete was queued.
     /// </summary>
-    public Task<bool> DeleteDraftAsync(string identityId, string viewingId, string mutationId) => ReadWriteAsync("delete-draft", db =>
+    public Task<bool> DeleteDraftAsync(string identityId, string viewingId, string mutationId) =>
+        ReadWriteAsync("delete-draft", db => DeleteDraft(db, identityId, viewingId, mutationId));
+
+    /// <summary>Deletes every copy of one log together. Returns true when any server delete was queued.</summary>
+    public Task<bool> DeleteDraftsAsync(string identityId, IReadOnlyList<string> viewingIds) => ReadWriteAsync("delete-drafts", db =>
+    {
+        var queued = false;
+        foreach (var id in viewingIds) queued |= DeleteDraft(db, identityId, id, Guid.NewGuid().ToString());
+        return queued;
+    });
+
+    private bool DeleteDraft(SQLiteConnection db, string identityId, string viewingId, string mutationId)
     {
         var row = db.Find<ViewingRow>(Key(identityId, viewingId));
         if (row is null || row.Deleted) return false;
@@ -289,7 +328,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         db.Update(row);
         InsertMutation(db, identityId, tombstone, WriteFor(tombstone, mutationId) with { ExpectedVersion = expected }, isDelete: true, Now());
         return true;
-    });
+    }
 
     /// <summary>Completes a delete that can never have reached the server without sending it.</summary>
     public Task ForgetUnsentAsync(string identityId, string mutationId) => WriteAsync("forget-unsent", db =>
@@ -443,7 +482,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
 
     public static PutViewing WriteFor(Viewing viewing, string mutationId) => new(viewing.MovieId, viewing.SeenDate,
         viewing.RatingHalfStars, viewing.Reaction, viewing.Review, viewing.Location, viewing.GroupId, viewing.MembershipId,
-        string.IsNullOrEmpty(viewing.Version) ? null : viewing.Version, mutationId);
+        string.IsNullOrEmpty(viewing.Version) ? null : viewing.Version, mutationId, viewing.ShareSetId);
 
     // ----- Movie metadata -----
 

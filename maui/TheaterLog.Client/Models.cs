@@ -73,6 +73,13 @@ public static class DiaryMath
         string.Join('|', [group.Id, group.MembershipId, .. group.Members
             .OrderBy(m => m.IdentityId, StringComparer.Ordinal).Select(m => m.IdentityId + "=" + m.DisplayName)]);
 
+    /// <summary>"A", "A and B", "A, B and C".</summary>
+    public static string JoinNames(IEnumerable<string> names)
+    {
+        var list = names.ToList();
+        return list.Count <= 1 ? string.Concat(list) : string.Join(", ", list[..^1]) + " and " + list[^1];
+    }
+
     public static bool IsShared(this Viewing viewing, Group? group) =>
         group is not null && viewing.GroupId == group.Id && viewing.MembershipId == group.MembershipId;
 
@@ -107,19 +114,39 @@ public sealed record OutboxItem(string MutationId, string ViewingId, int MovieId
 
 public sealed record DiaryEntry(Viewing Value, Viewing? Server, EntryStatus Status, string? Message, string? MutationId)
 {
+    private readonly IReadOnlyList<DiaryEntry>? copies;
     public string Id => Value.Id;
     public bool IsPending => Status != EntryStatus.Synced;
+    /// <summary>
+    /// Every live copy of this log, including this one. A log shared with several circles is stored as one linked
+    /// viewing (same <see cref="Viewing.ShareSetId"/>) per circle; the diary shows them as a single entry.
+    /// </summary>
+    public IReadOnlyList<DiaryEntry> Copies { get => copies ?? [this]; init => copies = value; }
+
+    public bool Equals(DiaryEntry? other) => other is not null && Value == other.Value && Server == other.Server &&
+        Status == other.Status && Message == other.Message && MutationId == other.MutationId &&
+        (copies ?? []).SequenceEqual(other.copies ?? []);
+    public override int GetHashCode() => HashCode.Combine(Value, Server, Status, Message, MutationId);
 }
 
+/// <param name="Share">Shares with the visit's current circles, or the active circle for a new visit. Ignored when
+/// <paramref name="Audiences"/> is set.</param>
 /// <param name="BaseVersion">The synced version the editor started from; null for new visits or pending drafts.</param>
+/// <param name="Audiences">The circles the user picked, as displayed (see <see cref="SessionState.AudienceFor(Group, DiaryEntry?)"/>).
+/// Empty keeps the visit private; each circle gets its own linked copy.</param>
 public sealed record ViewingInput(string? ViewingId, Movie Movie, DateTimeOffset SeenDate, int? RatingHalfStars,
-    string? Reaction, string? Review, string? Location, bool Share, string? BaseVersion = null, VisitAudience? Audience = null);
+    string? Reaction, string? Review, string? Location, bool Share, string? BaseVersion = null, VisitAudience? Audience = null,
+    IReadOnlyList<VisitAudience>? Audiences = null);
 
-public sealed record VisitAudience(string IdentityId, string? GroupId, string? MembershipId, string? Name, long Revision);
+/// <param name="Revision">The circle revision a new share was reviewed at; -1 when the visit is already shared there.</param>
+/// <param name="Roster">The circle's roster signature a new share was reviewed with; null when not checked.</param>
+public sealed record VisitAudience(string IdentityId, string? GroupId, string? MembershipId, string? Name, long Revision,
+    string? Roster = null);
 
 /// <summary>Unsubmitted editor state, persisted so process death does not lose it.</summary>
 public sealed record EditorDraft(string? ViewingId, int MovieId, DateTimeOffset SeenDate, int? RatingHalfStars,
-    string? Reaction, string? Review, bool AtHome, string? Venue, bool Share, DateTimeOffset UpdatedAt, VisitAudience? Audience = null);
+    string? Reaction, string? Review, bool AtHome, string? Venue, bool Share, DateTimeOffset UpdatedAt, VisitAudience? Audience = null,
+    IReadOnlyList<VisitAudience>? Audiences = null);
 
 public sealed record SyncStatus(bool IsSyncing, bool IsOnline, DateTimeOffset? LastSyncedAt, string? LastError,
     string? FeedError)
@@ -157,6 +184,22 @@ public sealed record SessionState
         var roster = string.Join(", ", group.Members.OrderByDescending(m => m.IdentityId == group.OwnerId).Take(3).Select(m => m.DisplayName));
         return $"{group.Name} · {roster} (#{duplicates.FindIndex(g => g.Id == group.Id) + 1})";
     }
+    /// <summary>The diary entry (with all linked copies) that contains <paramref name="viewingId"/>.</summary>
+    public DiaryEntry? LogFor(string? viewingId) =>
+        viewingId is null ? null : Diary.FirstOrDefault(e => e.Copies.Any(c => c.Id == viewingId));
+    /// <summary>The circles at least one copy of this log is shared with, in directory order.</summary>
+    public IReadOnlyList<Group> Destinations(DiaryEntry? log) =>
+        log is null ? [] : Groups.Where(g => log.Copies.Any(c => c.Value.IsShared(g))).ToList();
+    /// <summary>How sharing <paramref name="log"/> (null for a new visit) with <paramref name="group"/> is displayed and confirmed.</summary>
+    public VisitAudience AudienceFor(Group group, DiaryEntry? log)
+    {
+        var shared = log?.Copies.Any(c => c.Value.IsShared(group)) == true;
+        return new(IdentityId ?? "", group.Id, group.MembershipId, CircleLabel(group), shared ? -1 : CircleRevision,
+            shared ? null : DiaryMath.SharingSignature(group));
+    }
+    /// <summary>The circles pre-selected in the editor: the log's current circles, or the active circle for a new visit.</summary>
+    public IReadOnlyList<VisitAudience> DefaultAudiences(DiaryEntry? log) =>
+        (log is null ? (Group is null ? [] : [Group]) : Destinations(log)).Select(g => AudienceFor(g, log)).ToList();
     public VisitAudience AudienceFor(Viewing? visit)
     {
         var original = Destination(visit);

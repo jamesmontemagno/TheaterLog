@@ -148,8 +148,8 @@ public sealed class DiaryPage : DestinationPage
     private async Task Menu(DiaryEntry entry)
     {
         var movie = State.MovieOrPlaceholder(entry.Value.MovieId);
-        var destination = State.Destination(entry.Value);
-        var removal = destination is null ? "your diary" : $"your diary and {State.CircleLabel(destination)}";
+        var destinations = State.Destinations(entry);
+        var removal = destinations.Count == 0 ? "your diary" : $"your diary and {DiaryMath.JoinNames(destinations.Select(State.CircleLabel))}";
         const string edit = "Edit visit", open = "Open movie", remove = "Delete visit";
         var choice = await DisplayActionSheetAsync(movie.Title, "Cancel", State.CanEdit ? remove : null,
             State.CanEdit ? [edit, open] : [open]);

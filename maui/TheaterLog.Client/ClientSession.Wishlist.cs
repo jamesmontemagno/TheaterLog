@@ -27,6 +27,53 @@ public sealed partial class ClientSession
         RequestSync();
     }
 
+    /// <summary>Each of the user's circles with this movie's desired share state and status, in directory order.</summary>
+    public async Task<IReadOnlyList<CircleWishlistChoice>> WishlistCirclesAsync(int movieId)
+    {
+        var id = RequireActive();
+        var current = State;
+        var choices = new List<CircleWishlistChoice>();
+        foreach (var group in current.Groups)
+        {
+            var data = await store.SharedWishlistAsync(id, group);
+            choices.Add(new(group, current.CircleLabel(group), data.Desired(movieId), data.Status(movieId),
+                data.Pending.Any(p => p.MovieId == movieId && p.Conflict)));
+        }
+        return choices;
+    }
+
+    /// <summary>
+    /// Shares <paramref name="movie"/> with exactly the <paramref name="circles"/> picked (as displayed) and removes it from
+    /// the user's other circles. Only circles whose desired state changes get a queued intent; all are committed together.
+    /// </summary>
+    public async Task ShareWishlistAsync(Movie movie, IReadOnlyCollection<Group> circles)
+    {
+        var id = RequireActive();
+        if (movie.Id <= 0) throw new ArgumentException("Choose a valid movie.");
+        var current = State;
+        if (circles.Any(c => !current.Groups.Any(g => g.Id == c.Id && g.MembershipId == c.MembershipId)))
+            throw new InvalidOperationException("Your circles changed. Choose again.");
+        var changed = new List<Group>();
+        foreach (var group in current.Groups)
+        {
+            var chosen = circles.FirstOrDefault(c => c.Id == group.Id);
+            var data = await store.SharedWishlistAsync(id, group);
+            if (data.Desired(movie.Id) == chosen is not null) continue;
+            if (data.Pending.Any(p => p.MovieId == movie.Id && p.Conflict))
+                throw new InvalidOperationException($"Sharing with {current.CircleLabel(group)} changed elsewhere. Retry the failed action first.");
+            changed.Add(chosen ?? group);
+        }
+        if (changed.Count == 0) return;
+        await store.CacheMoviesAsync(id, [movie]);
+        await store.ChangeSharedWishlistsAsync(id, changed, (group, data) =>
+        {
+            data.Pending.Add(new WishlistIntent(movie.Id, !data.Desired(movie.Id), Guid.NewGuid().ToString()));
+            return data;
+        });
+        await PublishAsync();
+        RequestSync();
+    }
+
     public async Task RetryWishlistAsync(int movieId)
     {
         var selection = State;
@@ -76,7 +123,8 @@ public sealed partial class ClientSession
         finally { wishlistLoading = false; operation.Release(); await PublishSafelyAsync(); }
     }
 
-    public async Task LoadWishlistStateAsync(int movieId, CancellationToken cancellation = default)
+    /// <summary>Refreshes this movie's share state for the active circle, or for every circle when <paramref name="allCircles"/> is set.</summary>
+    public async Task LoadWishlistStateAsync(int movieId, CancellationToken cancellation = default, bool allCircles = false)
     {
         var selection = State;
         await operation.WaitAsync(cancellation);
@@ -86,12 +134,16 @@ public sealed partial class ClientSession
             var epoch = Interlocked.Read(ref generation);
             GuardSelection(selection);
             await RefreshDirectoryAsync(id, epoch, cancellation);
-            if (!SameSelection(selection) || selection.Group is not { } group) return;
-            var own = await api.GetAsync(WishlistPath(group, movieId), ClientJson.Default.WishlistState, cancellation);
-            Guard(epoch);
-            ValidateWishlistState(own, group, movieId);
-            await store.ChangeSharedWishlistAsync(id, group, data => { data.Own[movieId] = own; return data; },
-                requireCurrentRoster: true, revision: selection.CircleRevision);
+            if (!SameSelection(selection)) return;
+            var groups = allCircles ? State.Groups : selection.Group is { } active ? [active] : [];
+            foreach (var group in groups)
+            {
+                var own = await api.GetAsync(WishlistPath(group, movieId), ClientJson.Default.WishlistState, cancellation);
+                Guard(epoch);
+                ValidateWishlistState(own, group, movieId);
+                await store.ChangeSharedWishlistAsync(id, group, data => { data.Own[movieId] = own; return data; },
+                    requireCurrentRoster: true, revision: allCircles ? null : selection.CircleRevision);
+            }
         }
         catch (ApiException error) when (error.Status == HttpStatusCode.Unauthorized)
         {

@@ -17,6 +17,7 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         Security.Text(input.Review, 4000);
         Security.Text(input.Location, 160);
         if ((input.GroupId is null) != (input.MembershipId is null)) throw ApiException.Bad("Group and membership must both be provided or both omitted.");
+        if (input.ShareSetId is not null) Security.Uuid(input.ShareSetId);
         var fingerprint = Fingerprint("put", id, input);
         var replay = await Replay(identityId, input.MutationId, fingerprint);
         if (replay is not null) return replay;
@@ -31,7 +32,7 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         if (current is null || current.MovieId != input.MovieId) await movies.Get(input.MovieId);
         return await Mutate(identityId, id, input.MutationId, input.ExpectedVersion, fingerprint, old =>
             new Viewing(id, input.MovieId, input.SeenDate.ToUniversalTime(), input.RatingHalfStars, input.Reaction,
-                input.Review, input.Location, input.GroupId, input.MembershipId, Security.Id(), clock.GetUtcNow(), false));
+                input.Review, input.Location, input.GroupId, input.MembershipId, Security.Id(), clock.GetUtcNow(), false, input.ShareSetId));
     }
 
     public async Task<Viewing> Delete(string identityId, string id, DeleteViewing input)

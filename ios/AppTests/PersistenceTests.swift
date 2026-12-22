@@ -88,6 +88,41 @@ struct CirclePersistenceTests {
         #expect(await !transport.requests.contains("/api/v1/groups/\(a.id)/feed"))
     }
 
+    @Test func logSharedWithSeveralCirclesQueuesLinkedCopiesEditsAndDeletesThemTogether() throws {
+        let model = try model(MultiCircleTransport())
+        model.isOnline = false
+        let id = try model.save(Viewing(movieId: movie.id, review: "Both"), movie: movie, circles: [a, b])
+        #expect(model.liveEntries.count == 2)
+        let entry = try #require(model.diaryEntries.first)
+        #expect(model.diaryEntries.count == 1)
+        #expect(model.circles(of: entry) == [a, b])
+        let set = try #require(model.liveEntries.first?.shareSetId)
+        #expect(Set(model.pending.compactMap(\.write.groupId)) == [a.id, b.id])
+        #expect(model.pending.allSatisfy { $0.write.shareSetId == set })
+
+        var edited = try #require(model.liveEntries.first { $0.id == id })
+        edited.review = "Only A"
+        try model.save(edited, movie: movie, circles: [a])
+        #expect(model.liveEntries.map(\.review) == ["Only A"])
+        #expect(model.liveEntries.first?.groupId == a.id)
+        #expect(model.pending.filter(\.isDelete).count == 1)
+
+        model.deleteViewing(try #require(model.diaryEntries.first))
+        #expect(model.diaryEntries.isEmpty)
+    }
+
+    @Test func wishlistPickerQueuesOneIntentPerChangedCircle() async throws {
+        let model = try model(MultiCircleTransport())
+        model.isOnline = false
+        await model.setWishlistShare(movie, circles: [a, b])
+        #expect(model.wishlistPendingCount == 2)
+        #expect(model.wishlistShares(for: movie.id).map(\.desired) == [true, true])
+        await model.setWishlistShare(movie, circles: [b])
+        #expect(model.wishlistShares(for: movie.id).map(\.desired) == [false, true])
+        await model.setWishlistShare(movie, circles: [b])
+        #expect(model.wishlistPendingCount == 3)
+    }
+
     @Test func legacyUpgradeAndRemovalKeepUnrelatedPendingWorkAndRequireSelection() async throws {
         let transport = MultiCircleTransport()
         let model = try model(transport)

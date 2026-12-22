@@ -1,5 +1,8 @@
 namespace TheaterLog.Client;
 
+/// <summary>One circle's row in the wishlist circle picker.</summary>
+public sealed record CircleWishlistChoice(Group Group, string Label, bool Shared, string Status, bool Conflict);
+
 public sealed record WishlistIntent(int MovieId, bool Shared, string MutationId, PutWishlist? Prepared = null,
     string? Error = null, bool Conflict = false);
 

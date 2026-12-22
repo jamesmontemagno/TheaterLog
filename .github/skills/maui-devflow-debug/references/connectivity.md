@@ -76,6 +76,30 @@ common for broker registration to be empty while a direct, forwarded v1 agent
 connection works. In that case continue with explicit `--agent-host localhost`
 and `--agent-port <port>` until broker registration is restored.
 
+#### Learnings
+
+If a running Android Debug app still shows “no agents connected” on macOS
+after checking the port mappings, try the [IPv4 broker workaround](https://montemagno.com/troubleshooting-dotnet-maui-devflow-no-agents-connected/):
+
+```bash
+maui devflow broker stop
+DOTNET_SYSTEM_NET_DISABLEIPV6=1 maui devflow broker start --foreground
+```
+
+Keep the broker running and use another terminal to reapply both mappings
+(`19223` for broker registration; `9223` is this project's agent port) and verify
+that the expected app registers:
+
+```bash
+adb reverse tcp:19223 tcp:19223
+adb forward tcp:9223 tcp:9223
+maui devflow wait
+maui devflow agent status
+```
+
+If more than one device is connected, target the intended emulator with
+`adb -s <serial>` for both mappings.
+
 ### iOS simulator
 
 No forwarding is normally needed because simulators share host networking:

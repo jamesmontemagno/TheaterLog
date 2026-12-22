@@ -4,7 +4,7 @@ The MAUI Android app is built entirely in C# (no XAML) on .NET MAUI 10 with `Use
 
 ## Circle selection
 
-Use the circle name on the Circle tab to choose the audience. Watched and Wishlist remain content sections within that circle. **Settings → Manage Circles** lists up to five circles, with an active marker, role and people count. Opening a management screen does not switch the active circle. Name the destination on the visit editor and in destructive confirmations. When the active circle disappears, show the choice again rather than silently selecting a different audience.
+Use the circle name on the Circle tab to choose the audience. Watched and Wishlist remain content sections within that circle. **Settings → Manage Circles** lists up to five circles, with an active marker, role and people count. Opening a management screen does not switch the active circle. The visit editor and the wishlist sheet list every circle with a switch, with the active circle preselected. Name every destination in destructive confirmations. When the active circle disappears, show the choice again rather than silently selecting a different audience.
 
 ## Tokens
 

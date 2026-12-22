@@ -328,6 +328,21 @@ typealias AccountState = TheaterSchemaV1.AccountState
             throw error
         }
     }
+    /// Saves every copy of one log (and tombstones for deselected circles) with their mutations in one transaction.
+    func saveDrafts(_ drafts: [(viewing: Viewing, deleting: Bool)], movie: Movie) throws {
+        do {
+            for draft in drafts {
+                if let row = try entry(draft.viewing.id) { try row.set(draft.viewing) }
+                else { context.insert(try LocalEntry(viewing: draft.viewing)) }
+                context.insert(try PendingWrite(mutation: Mutation(viewing: draft.viewing, isDelete: draft.deleting)))
+            }
+            try cache(movie)
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
     func clearFeed(for group: Group? = nil) throws {
         for row in try feed() where group.map({ row.matches($0, identityId: state.identityId) }) ?? true {
             context.delete(row)

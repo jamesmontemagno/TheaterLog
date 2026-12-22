@@ -509,9 +509,9 @@ public sealed class DiaryRow : PressableView
         reaction.IsVisible = viewing.Reaction is not null;
         stars.Content = viewing.RatingHalfStars is null ? null : Ui.Stars(viewing.RatingHalfStars, 14);
         date.Text = Formats.Date(viewing.SeenDate, year: showYear?.Invoke() ?? false);
-        var destination = state.Destination(viewing);
-        var shared = destination is not null;
-        audience.Text = destination is null ? "Private" : $"Shared with {state.CircleLabel(destination)}";
+        var destinations = state.Destinations(entry);
+        var shared = destinations.Count > 0;
+        audience.Text = shared ? $"Shared with {DiaryMath.JoinNames(destinations.Select(state.CircleLabel))}" : "Private";
         favorite.IsVisible = state.Favorites.Contains(viewing.MovieId);
         sharing.Text = shared ? Icons.Group : Icons.Lock;
         location.Text = viewing.Location;

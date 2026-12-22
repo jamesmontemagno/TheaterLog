@@ -209,6 +209,21 @@ public sealed class DomainTests
     }
 
     [Fact]
+    public async Task ShareSetIdRoundTripsThroughDiaryAndSyncAndMustBeUuid()
+    {
+        var f = new Fixture();
+        var user = await f.Directory.CreateIdentity();
+        var set = Security.Id();
+        var saved = await f.Diary.Put(user.IdentityId, Security.Id(), f.Input() with { ShareSetId = set });
+        Assert.Equal(set, saved.ShareSetId);
+        Assert.Equal(set, Assert.Single((await f.Diary.Diary(user.IdentityId, null, 10)).Items).ShareSetId);
+        Assert.Equal(set, Assert.Single((await f.Diary.Sync(user.IdentityId, null, 10)).Items).ShareSetId);
+        var error = await Assert.ThrowsAsync<ApiException>(() =>
+            f.Diary.Put(user.IdentityId, Security.Id(), f.Input() with { ShareSetId = "not-a-uuid" }));
+        Assert.Equal(400, error.Status);
+    }
+
+    [Fact]
     public async Task SyncPaginationIncludesConcurrentChangesAndTombstones()
     {
         var f = new Fixture();

@@ -282,54 +282,101 @@ struct WishlistPendingView: View {
 struct WishlistSharingView: View {
     @Environment(AppModel.self) private var model
     let movie: Movie
-    private var state: WishlistState? { model.sharedWishlist?.state(for: movie.id) }
-    private var pending: WishlistIntent? { model.sharedWishlist?.intent(for: movie.id) }
-    private var desiredShared: Bool { model.sharedWishlist?.desiredShared(for: movie.id) ?? false }
     var body: some View {
-        if let group = model.group {
-            let name = model.directory.name(for: group)
-            let scope = model.wishlistScope
-            let epoch = model.circleEpoch
-            let shared = desiredShared
+        if model.groups.isEmpty {
+            Label("Your personal wishlist is private. Join a circle to share a movie.", systemImage: "lock")
+                .font(.subheadline).foregroundStyle(.secondary)
+        } else {
+            let shares = model.wishlistShares(for: movie.id)
             VStack(alignment: .leading, spacing: 12) {
                 Label("Wishlist sharing", systemImage: "gift").font(.title2.bold())
-                Text("Saving a movie to your personal wishlist never shares it.")
+                Text("Saving a movie to your personal wishlist never shares it. Pick the circles that can see it.")
                     .font(.subheadline).foregroundStyle(.secondary)
-                if pending != nil {
-                    WishlistPendingView(movieId: movie.id)
-                } else if let state {
-                    Label(state.shared ? "Shared with \(name)" : "Not shared with \(name)",
-                          systemImage: state.shared ? "person.3" : "lock")
-                        .accessibilityIdentifier("wishlistShareState")
-                    if !model.isOnline {
-                        Text("Last confirmed on this device · offline").font(.footnote).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("wishlistShareStateCached")
+                ForEach(shares) { share in
+                    let name = model.directory.name(for: share.group)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle(name, isOn: Binding(
+                            get: { share.desired },
+                            set: { wanted in
+                                let circles = shares.filter { $0.id == share.id ? wanted : $0.desired }.map(\.group)
+                                Task { await model.setWishlistShare(movie, circles: circles) }
+                            }
+                        ))
+                        .frame(minHeight: 44)
+                        .disabled(model.isBusy || !model.isAuthenticated)
+                        .accessibilityIdentifier("toggleCircleWishlist-\(share.group.id)")
+                        Text(status(share, name: name)).font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("wishlistShareState-\(share.group.id)")
                     }
-                } else {
-                    Label(model.isOnline ? "Circle share status not checked yet" : "Circle share status unavailable offline",
-                          systemImage: "questionmark.circle")
-                        .font(.subheadline).foregroundStyle(.secondary)
                 }
-                Button {
-                    Task {
-                        guard epoch == model.circleEpoch, let scope else { return }
-                        await model.setWishlistShare(movie, shared: !shared, expectedScope: scope)
-                    }
-                } label: {
-                    Label(shared ? "Remove from \(name)’s wishlist" : "Share with \(name)",
-                          systemImage: desiredShared ? "person.badge.minus" : "person.badge.plus")
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-                .buttonStyle(.glass).disabled(model.isBusy || !model.isAuthenticated)
-                .accessibilityIdentifier("toggleCircleWishlist")
+                WishlistPendingView(movieId: movie.id)
                 Text("Removal takes effect after confirmation. Other devices may keep downloaded copies until they reconnect.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            .task(id: model.circleEpoch) { await model.loadWishlistState(movie.id) }
-        } else {
-            Label("Your personal wishlist is private. Choose an active circle to share a movie.", systemImage: "lock")
-                .font(.subheadline).foregroundStyle(.secondary)
+            .task(id: model.circleEpoch) { await model.loadWishlistStates(movie.id) }
         }
+    }
+
+    private func status(_ share: AppModel.CircleWishlistShare, name: String) -> String {
+        if let pending = share.pending {
+            return (pending.shared ? "Waiting to share" : "Waiting to remove") + (pending.error == nil ? "" : " · Failed")
+        }
+        guard let state = share.state else {
+            return model.isOnline ? "Share status not checked yet" : "Share status unavailable offline"
+        }
+        return (state.shared ? "Shared with \(name)" : "Not shared with \(name)") + (model.isOnline ? "" : " · last confirmed offline")
+    }
+}
+
+/// Offered after saving a movie to the wishlist: pick which circles can see it.
+struct WishlistCirclesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let movie: Movie
+    let circles: [TheaterLogCore.Group]
+    @State private var selected: Set<String>
+    init(movie: Movie, circles: [TheaterLogCore.Group], preselected: TheaterLogCore.Group?) {
+        self.movie = movie; self.circles = circles
+        _selected = State(initialValue: Set([preselected?.id].compactMap { $0 }))
+    }
+    private var stale: Bool {
+        circles.map(GroupAccessSignature.init) != model.groups.map(GroupAccessSignature.init)
+    }
+    private var shareTitle: String {
+        let chosen = circles.filter { selected.contains($0.id) }
+        if chosen.count == 1, let only = chosen.first { return "Share with \(model.directory.name(for: only))" }
+        return chosen.count == circles.count ? "Share with all circles" : "Share with \(chosen.count) circles"
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(circles) { circle in
+                        Toggle(model.directory.name(for: circle), isOn: Binding(
+                            get: { selected.contains(circle.id) },
+                            set: { if $0 { selected.insert(circle.id) } else { selected.remove(circle.id) } }
+                        ))
+                        .accessibilityIdentifier("wishlistCircle-\(circle.id)")
+                    }
+                } footer: {
+                    Text(stale ? "Your circles changed. Close and try again."
+                         : "\(movie.title) is saved to your private wishlist. Choose which circles can see it too.")
+                }
+                Section {
+                    Button(shareTitle) {
+                        let chosen = circles.filter { selected.contains($0.id) }
+                        Task { await model.setWishlistShare(movie, circles: chosen) }
+                        dismiss()
+                    }
+                    .disabled(selected.isEmpty || stale)
+                    .accessibilityIdentifier("shareNewWishlistMovie")
+                    Button("Keep private", role: .cancel) { dismiss() }
+                        .accessibilityIdentifier("keepNewWishlistMoviePrivate")
+                }
+            }
+            .navigationTitle("Share with your circles?").navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -684,9 +731,6 @@ struct MovieDetailView: View {
     @State private var statsError: String?
     @State private var log = false
     @State private var offerShare = false
-    @State private var offeredShareScope: WishlistScope?
-    @State private var offeredEpoch: UUID?
-    @State private var offeredName = ""
     private static let releaseDateParsingStyle = Date.ISO8601FormatStyle().year().month().day()
     // Release dates are calendar dates; UTC prevents local time zones from shifting the day.
     private static let releaseDateDisplayStyle = Date.FormatStyle(
@@ -695,11 +739,9 @@ struct MovieDetailView: View {
     private var isWishlisted: Bool { model.wishlist.contains { $0.id == movie.id } }
     private var isFavorite: Bool { model.favorites.contains(movie.id) }
     private var groupSignature: UUID { model.circleEpoch }
-    /// Unknown share state still offers the prompt; confirmed or pending shares do not.
+    /// Offered only while no circle has the movie shared or waiting to be shared.
     private var canOfferShare: Bool {
-        guard model.isAuthenticated, let scope = model.wishlistScope else { return false }
-        guard let snapshot = model.sharedWishlist, snapshot.scope == scope else { return true }
-        return snapshot.shouldOfferShare(for: movie.id)
+        model.isAuthenticated && !model.groups.isEmpty && !model.wishlistShares(for: movie.id).contains { $0.desired }
     }
     private var formattedReleaseDate: String {
         guard let releaseDate = displayed.releaseDate,
@@ -808,11 +850,7 @@ struct MovieDetailView: View {
                 Button {
                     let adding = !isWishlisted
                     model.toggleWishlist(displayed)
-                    if adding && model.wishlist.contains(where: { $0.id == movie.id }) && canOfferShare,
-                       let scope = model.wishlistScope {
-                        offeredShareScope = scope
-                        offeredEpoch = model.circleEpoch
-                        offeredName = model.group.map(model.directory.name) ?? ""
+                    if adding && model.wishlist.contains(where: { $0.id == movie.id }) && canOfferShare {
                         offerShare = true
                     }
                 } label: {
@@ -823,20 +861,8 @@ struct MovieDetailView: View {
                 .accessibilityIdentifier("toggleWishlist")
             }
         }
-        .confirmationDialog("Share with \(offeredName)?", isPresented: $offerShare,
-                            titleVisibility: .visible) {
-            Button("Share with \(offeredName)") {
-                // The movie may have been removed, or the identity/crew changed, while the dialog was open.
-                guard let scope = offeredShareScope, model.wishlistScope == scope, isWishlisted,
-                      let epoch = offeredEpoch, model.circleEpoch == epoch else { return }
-                offeredShareScope = nil
-                Task { if model.circleEpoch == epoch { await model.setWishlistShare(displayed, shared: true, expectedScope: scope) } }
-            }
-            .accessibilityIdentifier("shareNewWishlistMovie")
-            Button("Keep private", role: .cancel) { offeredShareScope = nil }
-                .accessibilityIdentifier("keepNewWishlistMoviePrivate")
-        } message: {
-            Text("This movie is saved to your private wishlist. Share it so your crew can see it too?")
+        .sheet(isPresented: $offerShare) {
+            WishlistCirclesSheet(movie: displayed, circles: model.groups, preselected: model.group)
         }
         .task(id: movie.id) {
             fullMovie = await model.movie(movie.id)

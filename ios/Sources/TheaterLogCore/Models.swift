@@ -212,15 +212,17 @@ public struct Viewing: Codable, Sendable, Identifiable, Equatable {
     public var version: String
     public var updatedAt: Date
     public var deleted: Bool
+    /// Links the copies of one log shared with several circles (one viewing per circle).
+    public var shareSetId: String?
 
     public init(id: String = UUID().uuidString.lowercased(), movieId: Int, seenDate: Date = .now,
                 ratingHalfStars: Int? = nil, reaction: Reaction? = nil, review: String? = nil,
                 location: String? = nil, groupId: String? = nil, membershipId: String? = nil,
-                version: String = "", updatedAt: Date = .now, deleted: Bool = false) {
+                version: String = "", updatedAt: Date = .now, deleted: Bool = false, shareSetId: String? = nil) {
         self.id = id; self.movieId = movieId; self.seenDate = seenDate
         self.ratingHalfStars = ratingHalfStars; self.reaction = reaction; self.review = review
         self.location = location; self.groupId = groupId; self.membershipId = membershipId
-        self.version = version; self.updatedAt = updatedAt; self.deleted = deleted
+        self.version = version; self.updatedAt = updatedAt; self.deleted = deleted; self.shareSetId = shareSetId
     }
 }
 
@@ -512,6 +514,7 @@ public struct ViewingWrite: Codable, Sendable, Equatable {
     public var membershipId: String?
     public var expectedVersion: String?
     public var mutationId: String
+    public var shareSetId: String?
 
     public init(viewing: Viewing, mutationId: String) {
         movieId = viewing.movieId; seenDate = viewing.seenDate
@@ -520,11 +523,12 @@ public struct ViewingWrite: Codable, Sendable, Equatable {
         groupId = viewing.groupId; membershipId = viewing.membershipId
         expectedVersion = viewing.version.isEmpty ? nil : viewing.version
         self.mutationId = mutationId
+        shareSetId = viewing.shareSetId
     }
 
     private enum CodingKeys: String, CodingKey {
         case movieId, seenDate, ratingHalfStars, reaction, review, location
-        case groupId, membershipId, expectedVersion, mutationId
+        case groupId, membershipId, expectedVersion, mutationId, shareSetId
     }
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -538,6 +542,7 @@ public struct ViewingWrite: Codable, Sendable, Equatable {
         try c.encode(membershipId, forKey: .membershipId)
         try c.encode(expectedVersion, forKey: .expectedVersion)
         try c.encode(mutationId, forKey: .mutationId)
+        try c.encodeIfPresent(shareSetId, forKey: .shareSetId)
     }
 }
 

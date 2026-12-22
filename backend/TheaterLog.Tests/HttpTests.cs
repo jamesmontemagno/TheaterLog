@@ -66,6 +66,36 @@ public sealed class HttpTests
         Assert.Empty(logger.Errors);
     }
 
+    [Theory]
+    [InlineData("00000000000000000000000000000000-0000000000000000")]
+    [InlineData("00000000000000000000000000000000-0000000000000000-1")]
+    [InlineData("0123456789abcdef0123456789abcdef-0000000000000000-0")]
+    [InlineData("not-a-trace")]
+    [InlineData("zz")]
+    [InlineData("0123456789abcdef0123456789abcdef-0123456789abcdef-1")]
+    public async Task TraceHeadersNeverBreakRequestsWhenSentryIsEnabled(string traceHeader)
+    {
+        using var sentry = SentrySdk.Init(options =>
+        {
+            options.Dsn = "https://public@sentry.invalid/1";
+            options.TracesSampleRate = 1.0;
+            options.SetBeforeSend((_, _) => null);
+            options.SetBeforeSendTransaction((_, _) => null);
+        });
+        var f = new Fixture();
+        var movies = new FakeMovies();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, movies, f.Throttle, new(f.Store, f.Directory, movies));
+        var user = await f.Directory.CreateIdentity();
+        var request = new Request("GET");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+        request.Headers.Add("sentry-trace", traceHeader);
+        request.Headers.Add("baggage", "sentry-trace_id=00000000000000000000000000000000,sentry-sample_rate=1");
+
+        var response = await api.Run(request, "me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public async Task HttpContractIsCamelCaseAndRequiresAuthentication()
     {

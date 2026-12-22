@@ -23,18 +23,28 @@ internal sealed class RequestTrace : IDisposable
     public static RequestTrace Start(HttpRequestData request, string operation)
     {
         var scope = SentrySdk.PushScope();
-        TransactionContext context;
-        try
-        {
-            context = SentrySdk.ContinueTrace(Header(request, "sentry-trace"), Header(request, "baggage"), operation, "http.server");
-        }
-        catch (FormatException)
-        {
-            context = SentrySdk.ContinueTrace((string?)null, null, operation, "http.server");
-        }
+        // An invalid or all-zero trace header (such as a client's no-op span) would make the SDK throw while
+        // building the sampling context, so it starts a fresh trace instead and drops the paired baggage.
+        var traceHeader = ValidTraceHeader(Header(request, "sentry-trace"));
+        var context = traceHeader is null
+            ? SentrySdk.ContinueTrace((string?)null, null, operation, "http.server")
+            : SentrySdk.ContinueTrace(traceHeader, Header(request, "baggage"), operation, "http.server");
         var transaction = SentrySdk.StartTransaction(context);
         SentrySdk.ConfigureScope(current => current.Transaction = transaction);
         return new RequestTrace(scope, transaction, operation);
+    }
+
+    private static string? ValidTraceHeader(string? value)
+    {
+        try
+        {
+            return value is not null && SentryTraceHeader.Parse(value) is { } header
+                && header.TraceId != SentryId.Empty && header.SpanId != SpanId.Empty ? value : null;
+        }
+        catch (Exception error) when (error is FormatException or OverflowException)
+        {
+            return null;
+        }
     }
 
     public void Complete(int status)

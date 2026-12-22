@@ -5,10 +5,12 @@ namespace TheaterLog;
 public record FeedItem(string Id, string IdentityId, string DisplayName, Movie Movie, DateTimeOffset SeenDate,
     int? RatingHalfStars, string? Reaction, string? Review, string? Location, DateTimeOffset UpdatedAt)
 {
+    // Source-generated JSON passes null for these when the key is missing (for example feed rows cached before
+    // reactions or replies existed), so null is normalized to empty rather than reaching the UI.
     /// <summary>Circle members' emoji reactions to this log; distinct from the author's own <see cref="Reaction"/>.</summary>
-    public IReadOnlyList<FeedReaction> Reactions { get; init; } = [];
+    public IReadOnlyList<FeedReaction> Reactions { get; init => field = value ?? []; } = [];
     /// <summary>Circle members' replies to this log, oldest first. The author may reply too.</summary>
-    public IReadOnlyList<FeedComment> Comments { get; init; } = [];
+    public IReadOnlyList<FeedComment> Comments { get; init => field = value ?? []; } = [];
 }
 /// <summary>One member's emoji on a friend's log. <see cref="Kind"/> is a key from <see cref="ReactionKinds.All"/>.</summary>
 public record FeedReaction(string IdentityId, string DisplayName, string Kind);

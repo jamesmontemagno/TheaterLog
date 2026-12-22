@@ -1,6 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 	<application android:allowBackup="false" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true">
+		<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
 		<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
 		<meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
 		<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="circle_activity" />

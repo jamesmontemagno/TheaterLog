@@ -231,10 +231,31 @@ import XCTest
         XCTAssertTrue(copy.waitForExistence(timeout: 3))
         XCTAssertEqual(copy.label, "Copy recovery code")
         if #available(iOS 26.2, *) {
-            XCTAssertTrue(app.buttons["saveRecoveryCodeToPasswords"].exists)
+            let save = app.buttons["saveRecoveryCodeToPasswords"]
+            XCTAssertTrue(save.exists)
+            save.tap()
+            let result = app.staticTexts["recoveryCodeSaveResult"]
+            XCTAssertTrue(result.waitForExistence(timeout: 3))
+            XCTAssertEqual(result.label, "Password manager saving is disabled during UI tests.")
         }
         copy.tap()
         XCTAssertTrue(app.staticTexts["recoveryCodeCopied"].waitForExistence(timeout: 3))
+    }
+
+    func testInviteWaitsForRecoveryAcknowledgmentAndPrefillsJoin() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-diary", "-ui-testing-recovery-code",
+                               "-ui-testing-pending-circle-invite"]
+        app.launch()
+        let reveal = app.buttons["revealRecoveryCode"]
+        XCTAssertTrue(reveal.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["circleInviteCode"].exists)
+        app.switches["I saved my code somewhere safe"].tap()
+        app.buttons["Continue to TheaterLog"].tap()
+        let code = app.textFields["circleInviteCode"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        XCTAssertEqual(code.value as? String, "ABCDEFGH")
+        XCTAssertFalse(app.buttons["Join circle"].isEnabled)
     }
 
     func testSwitchingCirclesKeepsWishlistSectionAndDoesNotMoveShares() {
@@ -281,7 +302,7 @@ import XCTest
         XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
         copy.tap()
         XCTAssertTrue(app.staticTexts["inviteCodeCopied"].waitForExistence(timeout: 3))
-        let share = app.buttons["Share invite code"]
+        let share = app.buttons["Share invite link"]
         reveal(share, in: app)
         XCTAssertTrue(share.isHittable)
     }

@@ -43,6 +43,7 @@ import CryptoKit
     var isBusy = false
     var pushPreferences: [PushPreferences] = []
     var pendingPushMembership: String?
+    var pendingCircleInvite: String?
     private(set) var startupComplete = false
     var openCircleRequest = UUID()
     var editingVisit = false

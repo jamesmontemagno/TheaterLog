@@ -182,8 +182,6 @@ public sealed class RecoverPage : AppPage
 /// </summary>
 public sealed class RecoveryCodePage : AppPage
 {
-    // Same account name as iOS so a rotated code replaces the existing password-manager entry.
-    private const string PasswordManagerAccount = "TheaterLog recovery code";
     private readonly AppNavigator navigator;
     private readonly bool acknowledge;
     private readonly string code;
@@ -223,7 +221,10 @@ public sealed class RecoveryCodePage : AppPage
             Button? save = null;
             save = Ui.Button("Save to password manager", ButtonKind.Tonal, Icons.Key, async (_, _) => await Run(async () =>
             {
-                if (await DeviceServices.SavePasswordAsync(PasswordManagerAccount, code))
+                var identityId = identity?.IdentityId;
+                if (string.IsNullOrEmpty(identityId))
+                    throw new InvalidOperationException("The diary identity is unavailable. Copy your recovery code and save it manually.");
+                if (await DeviceServices.SavePasswordAsync($"TheaterLog recovery code · {identityId}", code))
                     Toast("Recovery code saved to your password manager.");
             }, save));
             save.AutomationId = "SaveRecoveryCodeToPasswordManager";

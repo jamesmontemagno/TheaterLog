@@ -217,7 +217,9 @@ private struct CircleDetailsView: View {
                                             .accessibilityIdentifier("inviteCodeCopied")
                                     }
                                 }
-                                ShareLink("Share invite code", item: code)
+                                if let link = CircleInviteLink.url(for: code) {
+                                    ShareLink("Share invite link", item: link)
+                                }
                             } else { Text("Invites are disabled").foregroundStyle(.secondary) }
                             Button("Rotate invite code") { Task { await model.rotateInvite(enabled: true, in: group) } }
                             Button("Disable invites") { Task { await model.rotateInvite(enabled: false, in: group) } }

@@ -181,7 +181,7 @@ The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the pr
 
 ## Run the iOS app
 
-Requirements: macOS and Xcode 26 or newer with an iOS 26 SDK/simulator. The Xcode project is checked in and ready to open. XcodeGen is needed only when regenerating the project after changing `ios/project.yml` or adding, removing, or renaming app/test source files or resources.
+Requirements: macOS and Xcode 26.2 or newer with an iOS 26.2 SDK or newer. The deployment target remains iOS 26.0. The Xcode project is checked in and ready to open. XcodeGen is needed only when regenerating the project after changing `ios/project.yml` or adding, removing, or renaming app/test source files or resources.
 
 ```sh
 cd ios
@@ -314,19 +314,21 @@ The initial service bounds groups to 20 members and pages to 100 items. Movie st
 - Removal cannot remotely erase content from a device while that device remains offline.
 - Recovery restores **server-synced** data, not unsynced edits on a lost phone. Both clients require acknowledgment that importing a code invalidates it and deactivates the previous device credential; other devices using that credential cannot sync until recovered again. Save the replacement recovery code.
 - Save the recovery code somewhere private. Reveal it to use the adjacent copy icon; iOS limits the clipboard copy to this device and expires it after two minutes, while Android marks it sensitive to hide clipboard previews. Losing both it and the device credential means losing access; there is no email-based reset.
-- After revealing the code, **Save to Passwords** (iOS 26.2+, `ASCredentialDataManager`) and **Save to password manager** (Android Credential Manager) hand it to the system password manager as the account `TheaterLog recovery code` for `theaterlog.app`, so a rotated code replaces the old entry. iOS needs the `webcredentials:theaterlog.app` associated domain, verified by the website's `apple-app-site-association`; Android links the app to the site through `assetlinks.json`. See [Website](#website).
+- After revealing the code, **Save to Passwords** (iOS 26.2+, `ASCredentialDataManager`) and **Save to password manager** (Android Credential Manager) hand it to the system password manager as `TheaterLog recovery code · <identity ID>` for `theaterlog.app`. The identity-scoped account keeps different diaries separate and lets a rotated code update the same diary's entry. An older entry without an identity ID is not updated automatically. iOS needs the `webcredentials:theaterlog.app` associated domain, verified by the website's `apple-app-site-association`; Android declares the site's `assetlinks.json` in its manifest. See [Website](#website).
 - An owner must transfer ownership or delete the group before leaving/deleting their identity.
 - Viewing location is a home/cinema choice with an optional cinema name; the app does not track precise location.
 - Sentry error-monitoring setup and DSN configuration are documented in [docs/sentry.md](docs/sentry.md); default PII, screenshots, replay, and request tracing are disabled.
 
 ## Website
 
+Circle owners can share a `https://theaterlog.app/join/#code=…` invite link. On supported signed installs, the link opens the Join circle form with the code filled in; the recipient still chooses a display name and confirms. The code remains available for manual entry. If the app is not installed, the join page offers the beta downloads and lets the recipient copy the code for use after setup. An invite is valid only until the owner rotates or disables it. Treat invite links as private: anyone with the code can join.
+
 `website/` is the static site for [theaterlog.app](https://theaterlog.app): the landing page, privacy policy, support page, and the credential association files in `website/.well-known/`. It has no build step; preview it with `python3 -m http.server 8765` from `website/`.
 
 The **Deploy Website** workflow (`.github/workflows/pages.yml`) validates the association JSON and publishes `website/` to GitHub Pages on pushes to `main` that touch it. One-time setup: **Settings → Pages → Source: GitHub Actions**, custom domain `theaterlog.app`, then **Enforce HTTPS**. DNS already points the apex and `www` at GitHub Pages.
 
-- `apple-app-site-association` lists `8P95D2238B.com.refractored.theaterlog` under `webcredentials`. Apple fetches it through its CDN; confirm with `curl https://app-site-association.cdn-apple.com/a/v1/theaterlog.app` after deploying.
-- `assetlinks.json` grants `delegate_permission/common.get_login_creds` to `com.refractored.theaterlog` with the Play app-signing and upload-key SHA-256 fingerprints. Check it with Google's [Statement List tester](https://developers.google.com/digital-asset-links/tools/generator). Update both fingerprints if a signing key changes.
+- `apple-app-site-association` lists `8P95D2238B.com.refractored.theaterlog` under `webcredentials` and restricts Universal Links to `/join/`. Apple fetches it through its CDN; confirm with `curl https://app-site-association.cdn-apple.com/a/v1/theaterlog.app` after deploying.
+- `assetlinks.json` grants `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls` to `com.refractored.theaterlog` with the Play app-signing and upload-key SHA-256 fingerprints. Check it with Google's [Statement List tester](https://developers.google.com/digital-asset-links/tools/generator). Update both fingerprints if a signing key changes. Debug builds signed with another key do not automatically verify as App Links.
 
 ## Deploy to Azure
 

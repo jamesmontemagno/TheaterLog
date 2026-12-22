@@ -6,22 +6,28 @@ import UIKit
 /// https://theaterlog.app/.well-known/apple-app-site-association.
 @MainActor
 enum PasswordManagerSave {
-    static let accountName = "TheaterLog recovery code"
     static let domain = "theaterlog.app"
 
-    enum Outcome: Equatable { case presented, cancelled, failed }
+    enum Outcome: Equatable { case presented, cancelled, failed, isolated }
+
+    static func accountName(for identityId: String) -> String {
+        "TheaterLog recovery code · \(identityId)"
+    }
 
     static var isAvailable: Bool {
         if #available(iOS 26.2, *) { return true }
         return false
     }
 
-    static func saveRecoveryCode(_ code: String) async -> Outcome {
-        guard #available(iOS 26.2, *), !code.isEmpty, let anchor = keyWindow,
+    static func saveRecoveryCode(_ code: String, identityId: String?) async -> Outcome {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-ui-testing") { return .isolated }
+        #endif
+        guard #available(iOS 26.2, *), !code.isEmpty, let identityId, !identityId.isEmpty, let anchor = keyWindow,
               let url = URL(string: "https://\(domain)"), let scope = ASAutoFillURLScope(url: url) else { return .failed }
         do {
             try await ASCredentialDataManager().save(
-                password: ASPasswordCredential(user: accountName, password: code),
+                password: ASPasswordCredential(user: accountName(for: identityId), password: code),
                 for: scope,
                 title: "TheaterLog",
                 anchor: anchor)

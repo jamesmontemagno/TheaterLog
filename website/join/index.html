@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <title>Join a circle — TheaterLog</title>
+  <link rel="icon" type="image/png" href="../favicon.png">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="join.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../"><img src="../favicon.png" alt="" width="36" height="36"> TheaterLog</a>
+      <nav class="site-nav" aria-label="Main"><ul><li><a href="../privacy/">Privacy</a></li><li><a href="../support/">Support</a></li></ul></nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="wrap prose">
+      <h1>Join a circle</h1>
+      <p class="lede">You’ve been invited to share movie memories on TheaterLog.</p>
+      <p id="invalid-invite" role="status">This invite link is invalid or missing a code. Ask the circle owner for a new link.</p>
+      <section id="invite" hidden aria-labelledby="invite-title">
+        <h2 id="invite-title">Your invite code</h2>
+        <p>Keep this code private. Anyone with it can join the circle while the invite is active.</p>
+        <div class="callout">
+          <label for="invite-code">Invite code</label>
+          <input id="invite-code" class="invite-code" type="text" readonly>
+          <button id="copy-code" class="invite-copy" type="button">Copy invite code</button>
+          <p id="copy-status" role="status" aria-live="polite"></p>
+        </div>
+        <p>After installing TheaterLog and completing setup, choose <strong>Join circle</strong> and paste this code.</p>
+      </section>
+      <h2>Get TheaterLog</h2>
+      <p>TheaterLog is available in open beta.</p>
+      <ul class="badges">
+        <li><a class="badge" href="https://testflight.apple.com/join/EYSzaAXj"><small>TestFlight</small><strong>iPhone &amp; iPad</strong></a></li>
+        <li><a class="badge" href="https://play.google.com/store/apps/details?id=com.refractored.theaterlog"><small>Google Play</small><strong>Android</strong></a></li>
+      </ul>
+      <noscript><p>JavaScript is required to show the invite code. Ask the circle owner to share the code directly.</p></noscript>
+    </article>
+  </main>
+  <footer class="site-footer"><div class="wrap">
+    <p>Movie information and artwork are provided by The Movie Database (TMDB). TheaterLog is not endorsed or certified by TMDB.</p>
+    <nav aria-label="Footer"><ul><li><a href="../">Home</a></li><li><a href="../privacy/">Privacy Policy</a></li><li><a href="../support/">Support</a></li></ul></nav>
+    <p>&copy; 2026 Refractored LLC</p>
+  </div></footer>
+</body>
+</html>

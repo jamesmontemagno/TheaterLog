@@ -82,7 +82,7 @@ struct RecoveryCodeView: View {
                                 guard let code = model.recoveryCode, !saving else { return }
                                 saving = true
                                 Task {
-                                    let outcome = await PasswordManagerSave.saveRecoveryCode(code)
+                                    let outcome = await PasswordManagerSave.saveRecoveryCode(code, identityId: model.identityId)
                                     if outcome != .cancelled { saveOutcome = outcome }
                                     saving = false
                                 }
@@ -97,7 +97,9 @@ struct RecoveryCodeView: View {
                             if let saveOutcome {
                                 Text(saveOutcome == .failed
                                      ? "Your password manager couldn’t save the code. Copy it and save it manually."
-                                     : "If you saved it, find it in your password manager as “\(PasswordManagerSave.accountName)”.")
+                                     : saveOutcome == .isolated
+                                     ? "Password manager saving is disabled during UI tests."
+                                     : "If you saved it, find it under TheaterLog recovery code and your identity ID.")
                                     .font(.footnote).foregroundStyle(.secondary)
                                     .accessibilityIdentifier("recoveryCodeSaveResult")
                             }
@@ -186,6 +188,11 @@ struct GroupSetupView: View {
     @State private var setupError: String?
     @State private var pushIntro: PushIntroMode?
 
+    init(inviteCode: String? = nil) {
+        _joining = State(initialValue: inviteCode != nil)
+        _code = State(initialValue: inviteCode ?? "")
+    }
+
     var body: some View {
         if let pushIntro {
             CircleNotificationIntro(mode: pushIntro)
@@ -205,6 +212,7 @@ struct GroupSetupView: View {
                     TextField("Your display name", text: $displayName).textContentType(.nickname)
                     if joining {
                         TextField("Invite code", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityIdentifier("circleInviteCode")
                     } else { TextField("Circle name", text: $name) }
                 } footer: {
                     Text("Your display name is for this circle only. This becomes your active circle for new shares. Existing visits won’t move.")

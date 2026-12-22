@@ -1,6 +1,9 @@
 using Android.Content;
 using Android.OS;
 using Android.Views;
+using AndroidX.Core.Content;
+using AndroidX.Credentials;
+using AndroidX.Credentials.Exceptions;
 using Microsoft.Maui.Platform;
 
 namespace TheaterLog.App.Services;
@@ -53,6 +56,36 @@ public static class DeviceServices
         }
         clipboard.PrimaryClip = clip;
         return OperatingSystem.IsAndroidVersionAtLeast(33);
+    }
+
+    /// <summary>Opens the system Credential Manager so the user can save the recovery code in their password manager.</summary>
+    /// <returns>True when saved, false when the user dismissed the prompt.</returns>
+    public static Task<bool> SavePasswordAsync(string userName, string password)
+    {
+        var activity = Platform.CurrentActivity
+            ?? throw new InvalidOperationException("Open TheaterLog before saving your recovery code.");
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ICredentialManager.Create(activity).CreateCredentialAsync(
+            activity,
+            new CreatePasswordRequest(userName, password),
+            null,
+            ContextCompat.GetMainExecutor(activity)!,
+            new CredentialCallback(result));
+        return result.Task;
+    }
+
+    private sealed class CredentialCallback(TaskCompletionSource<bool> result) : Java.Lang.Object, ICredentialManagerCallback
+    {
+        public void OnResult(Java.Lang.Object? response) => result.TrySetResult(true);
+
+        public void OnError(Java.Lang.Object error)
+        {
+            // Kotlin exceptions arrive as erased Java.Lang.Object; rewrap the handle to get the bound exception type.
+            var exception = GetObject<Java.Lang.Throwable>(error.Handle, Android.Runtime.JniHandleOwnership.DoNotTransfer);
+            if (exception is CreateCredentialCancellationException) result.TrySetResult(false);
+            else result.TrySetException(new InvalidOperationException(
+                "Your password manager couldn't save the code. Copy it and save it manually.", exception));
+        }
     }
 
     private static void SetSecure(bool secure) => MainThread.BeginInvokeOnMainThread(() =>

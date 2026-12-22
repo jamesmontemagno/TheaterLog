@@ -37,6 +37,8 @@ targets:
       path: TheaterLog.entitlements
       properties:
         aps-environment: "$(APS_ENVIRONMENT)"
+        com.apple.developer.associated-domains:
+          - webcredentials:theaterlog.app
     settings:
       configs:
         Debug:

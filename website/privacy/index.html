@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — TheaterLog</title>
+  <meta name="description" content="How TheaterLog handles your data: no email or password, an anonymous identity, private-by-default diary entries, and no ads or tracking.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fffbf4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090a0f" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../favicon.png">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">
+        <img src="../favicon.png" alt="" width="36" height="36">
+        TheaterLog
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="./" aria-current="page">Privacy</a></li>
+          <li><a href="../support/">Support</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <article class="wrap prose">
+      <p class="eyebrow">Legal</p>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Effective December 22, 2026</p>
+
+      <p>TheaterLog is a private movie diary for iOS and Android, published by Refractored LLC (“we”, “us”). This policy explains what the TheaterLog apps and service store, why, and the choices you have. TheaterLog is designed to collect as little as possible: there is no email, password, or account profile, and your diary entries are private unless you choose to share them with your circle.</p>
+
+      <div class="callout">
+        <p><strong>In short:</strong> no email or password, no ads, no tracking, no selling of data, and no GPS. Your visits are synced so you can recover them, and only the visits you explicitly share are visible to your private circle.</p>
+      </div>
+
+      <h2 id="identity">Your anonymous identity</h2>
+      <p>When you start TheaterLog, the app creates an anonymous identity for you. We do not ask for your name, email address, phone number, or a password, and there is no public profile.</p>
+      <ul>
+        <li><strong>Identity ID.</strong> A random identifier that links your synced diary and circle membership.</li>
+        <li><strong>Device credential.</strong> A secret that lets this device sign in to the TheaterLog service. On iPhone it is stored in the device Keychain; on Android it is stored in secure storage protected by the Android Keystore.</li>
+        <li><strong>Recovery code.</strong> A secret shown to you so you can restore your synced diary on another device. On iPhone, the app does not keep the recovery code after showing it. On Android, it is kept in secure storage alongside the credential so you can view it again in Settings.</li>
+      </ul>
+      <p>Our servers store only one-way hashes (verifiers) of your credential and recovery code, never the raw secrets. Using a recovery code on a new device replaces both the code and the credential, and the previous device's credential stops working.</p>
+      <p>Because we don't know who you are, we cannot reset or resend a lost recovery code. See <a href="../support/">Support</a> for tips on keeping it safe.</p>
+
+      <h2 id="device">What stays on your device</h2>
+      <p>The apps keep a local copy of your data so TheaterLog works offline. This includes your diary entries and unsaved drafts, changes waiting to sync, cached movie details and artwork, a cached copy of your circle's feed, and your settings (such as theme, diary sort order, and notification choices).</p>
+      <p>Some information is <strong>only</strong> kept on your device and is never uploaded:</p>
+      <ul>
+        <li>your private wishlist (unless you choose to share an individual movie with your circle),</li>
+        <li>your Favorites, and</li>
+        <li>your recently viewed search results.</li>
+      </ul>
+      <p>On Android, the app's database is in app-private storage and Android backup is disabled for it.</p>
+      <!-- REVIEW: Confirm whether iOS local data (SwiftData store / UserDefaults) is included in iCloud or device backups, and whether to mention it. -->
+
+      <h2 id="server">What we store on our servers</h2>
+      <p>To sync your diary, support your circle, and let you recover your data, the TheaterLog service runs on Microsoft Azure and stores the following in Azure Table Storage:</p>
+      <ul>
+        <li><strong>Identity records:</strong> your identity ID, hashed credential and recovery code, and your current circle.</li>
+        <li><strong>Your diary:</strong> the visits you log, including the movie, date, whether you watched at home or at a cinema, the optional cinema name you type, your reaction, optional rating and review, and whether the visit is private or shared. We also keep a change history and request records used to sync your devices reliably and avoid duplicates.</li>
+        <li><strong>Circle data:</strong> the circle name, the display name you choose when creating or joining, the member list and owner, and the current invite code.</li>
+        <li><strong>Shared activity:</strong> visits you share, movies you add to the circle wishlist, emoji reactions, and replies (up to 500 characters) on shared visits.</li>
+        <li><strong>Push registrations</strong> if you turn on circle notifications (see below).</li>
+        <li><strong>Abuse prevention:</strong> short-lived request counters used for rate limiting, keyed by a hash of your identity ID.</li>
+      </ul>
+      <p>The app does not use GPS or track your location. A viewing's “location” is only the home/cinema choice and any cinema name you enter.</p>
+      <!-- REVIEW: Specify the Azure region(s) where data is hosted and any international data transfer language required for your users' jurisdictions. -->
+
+      <h2 id="circle">Sharing with your circle</h2>
+      <p>You can create one private circle or join one with an invite code. Visits are private unless you choose to share them. Members of your current circle can see:</p>
+      <ul>
+        <li>your display name,</li>
+        <li>visits you share, including the movie, date, reaction, rating, review, and venue details you entered,</li>
+        <li>movies you share to the circle wishlist, and</li>
+        <li>reactions and replies you post on shared visits.</li>
+      </ul>
+      <p>Circle members can also see ratings you have shared when browsing Circle Matches, which only lists your own circle's shared ratings. There are no public profiles or followers; nothing is visible outside your circle. Remember that circle members may take screenshots or export what they can see, and we can't retract those copies.</p>
+
+      <h2 id="movies">Movie search and artwork (TMDB)</h2>
+      <p>Movie information and artwork are provided by The Movie Database (TMDB). Movie searches and movie details are requested through the TheaterLog service, which forwards the request to TMDB on your behalf and caches the results. TMDB receives these requests from our servers, not from your device, and we do not send your identity to TMDB.</p>
+      <p>Poster and backdrop images are loaded by the app directly from TMDB's image servers (<code>image.tmdb.org</code>). As with any web request, TMDB can see your device's IP address and the image requested. TMDB's handling of that information is described in <a href="https://www.themoviedb.org/privacy-policy">TMDB's privacy policy</a>.</p>
+      <!-- REVIEW: ios/App/PrivacyInfo.xcprivacy declares "Search History" (linked, app functionality). The backend caches TMDB search results under a hashed query key and does not appear to store queries per identity; confirm the intended disclosure and whether the server cache retains search text. -->
+
+      <h2 id="diagnostics">Crash reports and diagnostics</h2>
+      <p>We use <a href="https://sentry.io/privacy/">Sentry</a> to find and fix crashes, errors, and performance problems in the apps and the service. Diagnostics may include error messages, stack traces, device and app version information, and timing for requests to our service.</p>
+      <ul>
+        <li>Sentry's collection of default personal information (such as IP address and user identifiers) is turned off.</li>
+        <li>Screenshots, session replay, and user identification are off.</li>
+        <li>Requests are recorded by route only (for example, “view circle feed”), with identifiers removed; query strings, request bodies, and search text are never recorded.</li>
+        <li>Error messages and stack traces can occasionally contain fragments of app data. We use them only to diagnose problems.</li>
+      </ul>
+      <p>Our service also records operational telemetry in Microsoft Azure Application Insights. It is limited to identifier-free request events (the type of operation and its result status); IP addresses, user and session identifiers, and request URLs are removed. Azure log data is retained for 30 days.</p>
+      <!-- REVIEW: Confirm Sentry data retention period for the theaterlog-server/-ios/-maui projects and whether Sentry still infers IP/geo server-side with sendDefaultPii disabled (project "Prevent storing of IP addresses" setting). Confirm the exact device/OS context fields sent. -->
+
+      <h2 id="push">Push notifications (optional)</h2>
+      <p>Circle notifications are off by default and are separate for movie logs, wishlist additions, replies, and reactions. If you turn one on, the app asks for notification permission and registers your device's push token (from Apple Push Notification service or Firebase Cloud Messaging) with our service, along with your circle and which alerts you chose. We send notifications through Microsoft Azure Notification Hubs.</p>
+      <ul>
+        <li>Alerts can include circle display names, movie titles, and the reaction emoji. They never include reviews, reply text, ratings, invite codes, credentials, or recovery codes. Alert text may appear on your lock screen depending on your device settings.</li>
+        <li>A registration expires after 30 days without being refreshed by the app. Turning alerts off, leaving the circle, recovering your identity on another device, or deleting your identity stops delivery.</li>
+        <li>On Android, Firebase is used only for push delivery; no Firebase Analytics is included, and a token is only requested after you opt in.</li>
+      </ul>
+
+      <h2 id="no-tracking">No ads, no tracking</h2>
+      <p>TheaterLog does not show ads, does not track you across other companies' apps or websites, does not use data for profiling or algorithmic recommendations, and does not sell or share your personal information for advertising. We use your data only to provide the app's features, keep it secure, and fix problems.</p>
+      <p>This website does not use cookies, analytics, or third-party trackers.</p>
+
+      <h2 id="service-providers">Service providers</h2>
+      <p>We rely on these providers to run TheaterLog: Microsoft Azure (hosting, storage, telemetry, and push delivery), Apple and Google (push delivery via APNs and Firebase Cloud Messaging), Sentry (crash and performance diagnostics), and TMDB (movie information and artwork). They process data on our behalf or as described above.</p>
+
+      <h2 id="retention">Retention and deletion</h2>
+      <p>We keep your synced diary and circle data for as long as your identity exists, so you can recover it. You are in control:</p>
+      <ul>
+        <li><strong>Delete a visit:</strong> deleting a visit removes it from your diary and circle. A minimal record that the visit was deleted (without its contents) is kept so your other devices can sync the deletion.</li>
+        <li><strong>Withdraw shares:</strong> <em>Settings → Withdraw all my shares</em> removes your shared visits and wishlist items from the circle while keeping your private diary.</li>
+        <li><strong>Leave a circle:</strong> <em>Settings → Leave circle</em> removes your circle shares; your diary and personal wishlist stay private. Replies you wrote in that circle are erased.</li>
+        <li><strong>Delete a circle (owners):</strong> <em>Settings → Delete circle</em> permanently deletes the circle, its feed, and its shared wishlist for everyone. Members keep their private diaries.</li>
+        <li><strong>Delete everything:</strong> <em>Settings → Delete identity and diary</em> permanently deletes your server identity and diary and erases this identity's data from the device. Access is revoked immediately and remaining server data is purged in the background. If you own a circle, transfer ownership or delete the circle first.</li>
+      </ul>
+      <p>Deleting the app removes the data stored on that device. Removal can't erase copies on other devices until they reconnect, and it can't retract screenshots or exports. Cached movie data is refreshed or removed automatically, and extended movie details are kept on your device no longer than 180 days.</p>
+      <!-- REVIEW: Confirm whether emoji reactions a deleted/departed member left on other members' visits are physically removed or only hidden (they are filtered by live membership; replies are explicitly swept by cleanup jobs). -->
+      <!-- REVIEW: There is no automatic deletion of inactive identities in the code reviewed; confirm whether an inactivity retention limit should be stated. Also confirm how long Azure Table Storage point-in-time/soft-delete backups (if enabled) retain deleted data. -->
+      <p>Because we don't collect your email or other identifying details, we can't find or delete your data on request unless you can still access it in the app. If you need help, contact us.</p>
+
+      <h2 id="security">Security</h2>
+      <p>Connections to the TheaterLog service use HTTPS. Private operations require your device credential; identifiers alone never grant access. Credentials and recovery codes are stored on your device in the platform's secure storage and only as hashes on our servers.</p>
+
+      <h2 id="children">Children</h2>
+      <p>TheaterLog is not directed to children under 13, and we do not knowingly collect personal information from children. If you believe a child has used TheaterLog and want their data removed, contact us.</p>
+      <!-- REVIEW: Confirm the minimum age/age rating chosen in App Store Connect and Google Play and adjust this section (e.g., 13 vs. 16 for EU users) accordingly. -->
+
+      <h2 id="rights">Your choices and rights</h2>
+      <p>You can view, export, change, and delete your diary in the app at any time. Depending on where you live, you may have additional rights, such as to access, correct, or delete your personal information. Contact us to exercise them.</p>
+      <!-- REVIEW: Have counsel confirm jurisdiction-specific language (GDPR legal bases, CCPA/CPRA notices) if required. -->
+
+      <h2 id="changes">Changes to this policy</h2>
+      <p>We may update this policy as TheaterLog changes. We'll post the new version on this page and update the effective date. For significant changes, we'll provide additional notice, such as in the app.</p>
+
+      <h2 id="contact">Contact</h2>
+      <p>Refractored LLC<br>
+        Email: <a href="mailto:contact@refractored.com">contact@refractored.com</a></p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Movie information and artwork are provided by The Movie Database (TMDB). TheaterLog is not endorsed or certified by TMDB.</p>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="../">Home</a></li>
+          <li><a href="./" aria-current="page">Privacy Policy</a></li>
+          <li><a href="../support/">Support</a></li>
+        </ul>
+      </nav>
+      <p>&copy; 2026 Refractored LLC</p>
+    </div>
+  </footer>
+</body>
+</html>

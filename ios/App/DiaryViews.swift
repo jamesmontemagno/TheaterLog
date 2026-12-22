@@ -225,6 +225,7 @@ struct LogVisitView: View {
     @State private var review = ""
     @State private var location = ""
     @State private var atHome = false
+    @State private var streamingService: ViewingLocation.StreamingService?
     /// Circle IDs to share with; each gets its own linked copy of the visit.
     @State private var selected: Set<String> = []
     /// The circles as shown when the editor opened (or was last reviewed).
@@ -245,13 +246,14 @@ struct LogVisitView: View {
         self.movie = movie; self.edit = edit
         let editing = edit?.original
         let editingLocation = editing?.location
-        let startsAtHome = Self.isHomeLocation(editingLocation)
+        let startsAtHome = ViewingLocation.isHome(editingLocation)
         _reaction = State(initialValue: editing?.reaction)
         _rating = State(initialValue: editing?.ratingHalfStars ?? 0)
         _seenDate = State(initialValue: editing?.seenDate ?? .now)
         _review = State(initialValue: editing?.review ?? "")
         _location = State(initialValue: startsAtHome ? "Cinema" : editingLocation ?? (editing == nil ? "Cinema" : ""))
         _atHome = State(initialValue: startsAtHome)
+        _streamingService = State(initialValue: ViewingLocation.StreamingService(location: editingLocation))
     }
     var body: some View {
         NavigationStack {
@@ -299,24 +301,32 @@ struct LogVisitView: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("viewingLocationMode")
-                    TextField("Cinema or venue", text: Binding(
-                        get: { atHome ? "Home" : location },
-                        set: { if !atHome { location = $0 } }
-                    ))
-                        .textInputAutocapitalization(.words)
-                        .disabled(atHome)
-                        .accessibilityIdentifier("visitLocation")
-                    Text(location.count > 200
-                         ? "Venue exceeds the 200-character limit. Shorten it to enable Save."
-                         : "\(location.count.formatted()) / 200 characters")
-                        .font(.footnote)
-                        .foregroundStyle(location.count > 200 ? Color.red : Color.secondary)
-                        .accessibilityIdentifier("visitLocationLimit")
-                    if !atHome && !model.recentLocations.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack {
-                                ForEach(model.recentLocations, id: \.self) { place in
-                                    Button(place) { location = place }.buttonStyle(.bordered).font(.caption)
+                    if atHome {
+                        Picker("Streaming service", selection: $streamingService) {
+                            Text("Not specified").tag(nil as ViewingLocation.StreamingService?)
+                            ForEach(ViewingLocation.StreamingService.allCases, id: \.self) { service in
+                                Text(service.rawValue).tag(service)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityValue(streamingService?.rawValue ?? String(localized: "Not specified"))
+                        .accessibilityIdentifier("visitStreamingService")
+                    } else {
+                        TextField("Cinema or venue", text: $location)
+                            .textInputAutocapitalization(.words)
+                            .accessibilityIdentifier("visitLocation")
+                        Text(location.count > 200
+                             ? "Venue exceeds the 200-character limit. Shorten it to enable Save."
+                             : "\(location.count.formatted()) / 200 characters")
+                            .font(.footnote)
+                            .foregroundStyle(location.count > 200 ? Color.red : Color.secondary)
+                            .accessibilityIdentifier("visitLocationLimit")
+                        if !model.recentLocations.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack {
+                                    ForEach(model.recentLocations, id: \.self) { place in
+                                        Button(place) { location = place }.buttonStyle(.bordered).font(.caption)
+                                    }
                                 }
                             }
                         }
@@ -369,12 +379,13 @@ struct LogVisitView: View {
             }
             .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
             .theaterFormBackground(theme: theme)
+            .keyboardDismissible()
             .navigationTitle(editing == nil ? "Log a movie viewing" : "Edit movie viewing").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") { save() }
-                        .disabled(model.isBusy || needsReview || review.count > 4_000 || location.count > 200)
+                        .disabled(model.isBusy || needsReview || review.count > 4_000 || (!atHome && location.count > 200))
                         .accessibilityIdentifier("saveVisit")
                 }
             }
@@ -399,18 +410,13 @@ struct LogVisitView: View {
         var entry = editing ?? Viewing(movieId: movie.id)
         entry.reaction = reaction; entry.ratingHalfStars = rating == 0 ? nil : rating
         entry.seenDate = seenDate; entry.review = review.nilIfEmpty
-        entry.location = atHome ? "Home" : location.nilIfEmpty
+        entry.location = atHome ? (streamingService?.location ?? ViewingLocation.home) : location.nilIfEmpty
         entry.updatedAt = .now
         do {
             try model.save(entry, movie: movie, circles: shown.filter { selected.contains($0.id) }, editing: edit)
             dismiss()
         }
         catch { savingError = error.localizedDescription }
-    }
-
-    private static func isHomeLocation(_ location: String?) -> Bool {
-        guard let location else { return false }
-        return ["home", "at home"].contains(location.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 }
 

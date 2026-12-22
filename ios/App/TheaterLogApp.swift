@@ -267,7 +267,9 @@ struct RootView: View {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
         .sheet(isPresented: Binding(get: { model.recoveryCode != nil }, set: { if !$0 { model.recoveryCode = nil } })) {
-            RecoveryCodeView().theaterContentColors(theme: theme)
+            if let recovery = model.recoveryCode {
+                RecoveryCodeView(recovery: recovery).theaterContentColors(theme: theme)
+            }
         }
         .sheet(item: $inviteToPresent) { invite in
             GroupSetupView(inviteCode: invite.code).theaterContentColors(theme: theme)

@@ -46,7 +46,7 @@
       <ul>
         <li><strong>Identity ID.</strong> A random identifier that links your synced diary and circle membership.</li>
         <li><strong>Device credential.</strong> A secret that lets this device sign in to the TheaterLog service. On iPhone it is stored in the device Keychain; on Android it is stored in secure storage protected by the Android Keystore.</li>
-        <li><strong>Recovery code.</strong> A secret shown to you so you can restore your synced diary on another device. On iPhone, the app does not keep the recovery code after showing it. On Android, it is kept in secure storage alongside the credential so you can view it again in Settings.</li>
+        <li><strong>Recovery code.</strong> A secret shown to you so you can restore your synced diary on another device. Current iPhone and Android versions keep newly issued codes in device-only secure storage alongside the credential so you can view them again in Settings. Older iPhone versions did not save the code.</li>
       </ul>
       <p>Our servers store only one-way hashes (verifiers) of your credential and recovery code, never the raw secrets. Using a recovery code on a new device replaces both the code and the credential, and the previous device's credential stops working.</p>
       <p>Because we don't know who you are, we cannot reset or resend a lost recovery code. See <a href="../support/">Support</a> for tips on keeping it safe.</p>

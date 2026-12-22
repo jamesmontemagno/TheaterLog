@@ -83,7 +83,7 @@ import CryptoKit
         var seen = Set<String>()
         return liveEntries.compactMap(\.location).filter { location in
             let normalized = location.trimmingCharacters(in: .whitespacesAndNewlines)
-            return !["home", "at home"].contains(normalized.lowercased()) && seen.insert(normalized).inserted
+            return !ViewingLocation.isHome(normalized) && seen.insert(normalized).inserted
         }.prefix(6).map { $0 }
     }
 
@@ -103,17 +103,21 @@ import CryptoKit
     }
     @ObservationIgnored private var hydrationTask: Task<Void, Never>?
     @ObservationIgnored private let isolated: Bool
+    @ObservationIgnored private let credentialReader: () throws -> String?
     @ObservationIgnored private let credentialWriter: (String) throws -> Void
 
     struct Credential: Codable {
         var identityId: String
         var token: String
         var requiresReset: Bool = false
+        var recoveryCode: String?
     }
 
     init(store: LocalStore, isolated: Bool = false, apiClient: APIClient? = nil,
+         credentialReader: @escaping () throws -> String? = { try KeychainVault.read("credential") },
          credentialWriter: @escaping (String) throws -> Void = { try KeychainVault.write($0, account: "credential") }) {
         self.store = store; self.isolated = isolated
+        self.credentialReader = credentialReader
         self.credentialWriter = credentialWriter
         let configured = isolated ? nil : Bundle.main.object(forInfoDictionaryKey: "THEATERLOG_API_URL") as? String
         api = apiClient ?? APIClient(baseURL: URL(string: configured ?? "") ?? URL(string: "https://localhost.invalid/api/v1")!,
@@ -153,9 +157,7 @@ import CryptoKit
             if isDemo { isAuthenticated = true }
             if !isolated {
                 _ = try KeychainVault.deviceID()
-                if let saved = try KeychainVault.read("credential"),
-                   let data = saved.data(using: .utf8) {
-                    let credential = try JSONDecoder().decode(Credential.self, from: data)
+                if let credential = try readCredential() {
                     if credential.requiresReset || (store.state.identityId != nil && store.state.identityId != credential.identityId) {
                         try store.clearPrivateData(preservingWishlist: true)
                         ArtworkLoader.clear()
@@ -256,7 +258,8 @@ import CryptoKit
             }
             recoveryCode = RecoveryCode(identityId: result.identityId, code: result.recoveryCode)
             pendingPushMembership = nil
-            var record = Credential(identityId: result.identityId, token: result.credential, requiresReset: true)
+            var record = Credential(identityId: result.identityId, token: result.credential, requiresReset: true,
+                                    recoveryCode: result.recoveryCode)
             try saveCredential(record)
             isAuthenticated = false
             await api.setCredential(nil)
@@ -271,6 +274,18 @@ import CryptoKit
             feedCursor = nil
             try reload()
         } catch { show(error) }
+    }
+
+    func savedRecoveryCode() throws -> RecoveryCode? {
+        guard !isolated, isAuthenticated, let identityId,
+              let credential = try readCredential(), credential.identityId == identityId,
+              !credential.requiresReset, let code = credential.recoveryCode?.nilIfEmpty else { return nil }
+        return RecoveryCode(identityId: credential.identityId, code: code)
+    }
+
+    private func readCredential() throws -> Credential? {
+        guard let saved = try credentialReader() else { return nil }
+        return try JSONDecoder().decode(Credential.self, from: Data(saved.utf8))
     }
 
     private func saveCredential(_ credential: Credential) throws {
@@ -1262,6 +1277,7 @@ import CryptoKit
                     retryTask?.cancel()
                     await api.setCredential(nil)
                     isAuthenticated = false
+                    recoveryCode = nil
                     syncError = nil
                     if !isolated { try KeychainVault.remove("credential") }
                     try applyDirectory(CircleDirectory())

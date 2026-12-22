@@ -199,6 +199,31 @@ public struct CircleDirectory: Codable, Sendable, Equatable {
     }
 }
 
+public enum ViewingLocation {
+    public static let home = "Home"
+
+    public enum StreamingService: String, CaseIterable, Sendable {
+        case netflix = "Netflix"
+        case hulu = "Hulu"
+        case disneyPlus = "Disney+"
+        case appleTVPlus = "Apple TV+"
+
+        public var location: String { "At home · \(rawValue)" }
+
+        public init?(location: String?) {
+            guard let location = location?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let service = Self.allCases.first(where: { $0.location.caseInsensitiveCompare(location) == .orderedSame })
+            else { return nil }
+            self = service
+        }
+    }
+
+    public static func isHome(_ location: String?) -> Bool {
+        let normalized = location?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized == "home" || normalized == "at home" || StreamingService(location: location) != nil
+    }
+}
+
 public struct Viewing: Codable, Sendable, Identifiable, Equatable {
     public var id: String
     public var movieId: Int

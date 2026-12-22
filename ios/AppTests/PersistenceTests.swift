@@ -6,6 +6,46 @@ import TheaterLogCore
 
 @Suite("Recovery code identity") @MainActor
 struct RecoveryCodeIdentityTests {
+    @Test func createdAndRecoveredCodesCanBeRetrievedFromCredentialStorage() async throws {
+        let store = try LocalStore(inMemory: true)
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: RecoveryTransport())
+        var stored: String?
+        let model = AppModel(store: store, apiClient: api, credentialReader: { stored }, credentialWriter: { stored = $0 })
+        model.isOnline = false
+
+        await model.authenticate()
+        model.recoveryCode = nil
+        let created = try #require(try model.savedRecoveryCode())
+        #expect(created.identityId == "created-identity")
+        #expect(created.code == "created-recovery-code")
+
+        await model.authenticate(recovery: "old-code")
+        model.recoveryCode = nil
+        let recovered = try #require(try model.savedRecoveryCode())
+        #expect(recovered.identityId == "recovered-identity")
+        #expect(recovered.code == "new-recovery-code")
+    }
+
+    @Test func storedCodeIsHiddenForAnotherIdentityOrPendingReset() throws {
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "active-identity"
+        var credential = AppModel.Credential(identityId: "active-identity", token: "test-credential", recoveryCode: "stored-code")
+        let model = AppModel(store: store, credentialReader: {
+            String(decoding: try JSONEncoder().encode(credential), as: UTF8.self)
+        }, credentialWriter: { _ in
+            Issue.record("Reading a saved recovery code must not write credentials.")
+        })
+        model.isAuthenticated = true
+        #expect(try model.savedRecoveryCode()?.code == "stored-code")
+
+        credential.identityId = "other-identity"
+        #expect(try model.savedRecoveryCode() == nil)
+
+        credential.identityId = "active-identity"
+        credential.requiresReset = true
+        #expect(try model.savedRecoveryCode() == nil)
+    }
+
     @Test(arguments: [1, 2])
     func recoveryCodeStaysPairedWithResponseWhenCredentialWriteFails(_ failingWrite: Int) async throws {
         let store = try LocalStore(inMemory: true)
@@ -31,8 +71,17 @@ struct RecoveryCodeIdentityTests {
 
 private struct RecoveryTransport: HTTPTransport {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let body = #"{"identityId":"recovered-identity","credential":"test-credential","recoveryCode":"new-recovery-code"}"#
-        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        let url = try #require(request.url)
+        let body: String
+        switch (request.httpMethod, url.path) {
+        case ("POST", "/api/v1/identity"):
+            body = #"{"identityId":"created-identity","credential":"first-credential","recoveryCode":"created-recovery-code"}"#
+        case ("POST", "/api/v1/identity/recover"):
+            body = #"{"identityId":"recovered-identity","credential":"test-credential","recoveryCode":"new-recovery-code"}"#
+        default:
+            throw URLError(.unsupportedURL)
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 
@@ -715,6 +764,17 @@ private actor CrewStatsTransport: HTTPTransport {
 
 @Suite("Local-first persistence") @MainActor
 struct PersistenceTests {
+    @Test func credentialWrittenBeforeRecoveryCodesWereStoredCanRetainAReplacementCode() throws {
+        let legacy = Data(#"{"identityId":"fixture","token":"fixture-token","requiresReset":false}"#.utf8)
+        var credential = try JSONDecoder().decode(AppModel.Credential.self, from: legacy)
+        #expect(credential.recoveryCode == nil)
+
+        credential.recoveryCode = "fixture-replacement-code"
+        let restored = try JSONDecoder().decode(AppModel.Credential.self, from: JSONEncoder().encode(credential))
+        #expect(restored.identityId == "fixture")
+        #expect(restored.recoveryCode == "fixture-replacement-code")
+    }
+
     @Test func diarySortIsTransientForIsolatedAndDemoStores() throws {
         let first = try LocalStore(inMemory: true)
         let second = try LocalStore(inMemory: true)

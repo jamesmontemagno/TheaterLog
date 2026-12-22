@@ -54,17 +54,26 @@ public static class DiaryMath
     public static string StarsText(int? halfStars) => Stars(halfStars) is { } stars
         ? stars.ToString("0.#", CultureInfo.CurrentCulture) + (stars == 1 ? " star" : " stars") : "Not rated";
 
-    /// <summary>Home visits are recorded as "At home"; older builds also used "Home".</summary>
-    public static bool IsHome(string? location) =>
-        string.Equals(location?.Trim(), "At home", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(location?.Trim(), "Home", StringComparison.OrdinalIgnoreCase);
-
     public const string HomeLocation = "At home";
     public const string CinemaLocation = "Cinema";
+    public static readonly IReadOnlyList<string> StreamingServices = ["Netflix", "Hulu", "Disney+", "Apple TV+"];
+    private const string StreamingLocationPrefix = HomeLocation + " · ";
 
-    public static string? NormalizeVenue(bool atHome, string? venue)
+    public static string? StreamingServiceFor(string? location)
     {
-        if (atHome) return HomeLocation;
+        var trimmed = location?.Trim();
+        return StreamingServices.FirstOrDefault(service =>
+            string.Equals(trimmed, StreamingLocationPrefix + service, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static bool IsHome(string? location) =>
+        string.Equals(location?.Trim(), HomeLocation, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(location?.Trim(), "Home", StringComparison.OrdinalIgnoreCase) ||
+        StreamingServiceFor(location) is not null;
+
+    public static string NormalizeVenue(bool atHome, string? venue, string? streamingService = null)
+    {
+        if (atHome) return streamingService is null ? HomeLocation : StreamingLocationPrefix + streamingService;
         var trimmed = venue?.Trim();
         return string.IsNullOrEmpty(trimmed) ? CinemaLocation : trimmed;
     }
@@ -147,7 +156,8 @@ public sealed record VisitAudience(string IdentityId, string? GroupId, string? M
 /// <summary>Unsubmitted editor state, persisted so process death does not lose it.</summary>
 public sealed record EditorDraft(string? ViewingId, int MovieId, DateTimeOffset SeenDate, int? RatingHalfStars,
     string? Reaction, string? Review, bool AtHome, string? Venue, bool Share, DateTimeOffset UpdatedAt, VisitAudience? Audience = null,
-    IReadOnlyList<VisitAudience>? Audiences = null, IReadOnlyDictionary<string, string?>? CopyBaseVersions = null);
+    IReadOnlyList<VisitAudience>? Audiences = null, IReadOnlyDictionary<string, string?>? CopyBaseVersions = null,
+    string? StreamingService = null);
 
 public sealed record SyncStatus(bool IsSyncing, bool IsOnline, DateTimeOffset? LastSyncedAt, string? LastError,
     string? FeedError)

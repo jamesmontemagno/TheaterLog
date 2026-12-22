@@ -94,9 +94,15 @@ public sealed class DemoModeTests
     public async Task RecentVenuesSkipHomeAndGenericCinema()
     {
         await using var session = await CreateAsync();
+        var movie = DemoCatalog.Movies[0];
+        var id = await session.SaveViewingAsync(new ViewingInput(null, movie, TestData.Start, null, null, null,
+            DiaryMath.NormalizeVenue(true, "Moonbeam Picture House", "Apple TV+"), Share: false));
 
         var venues = session.State.RecentVenues();
+        var location = session.State.Diary.Single(entry => entry.Id == id).Value.Location;
 
+        Assert.Equal("At home · Apple TV+", location);
+        Assert.Equal("Apple TV+", DiaryMath.StreamingServiceFor(location));
         Assert.Contains("Moonbeam Picture House", venues);
         Assert.Contains("Lantern Screen Theater", venues);
         Assert.DoesNotContain("Cinema", venues);

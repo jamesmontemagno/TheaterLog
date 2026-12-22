@@ -193,6 +193,19 @@ struct WireTests {
 
 @Suite("Diary and durable mutation rules")
 struct DiaryTests {
+    @Test(arguments: [
+        ("At home · Netflix", ViewingLocation.StreamingService.netflix),
+        ("At home · Hulu", .hulu),
+        ("At home · Disney+", .disneyPlus),
+        ("At home · Apple TV+", .appleTVPlus)
+    ])
+    func streamingServicesRoundTripAsHomeLocations(_ location: String, _ service: ViewingLocation.StreamingService) {
+        #expect(service.location == location)
+        #expect(ViewingLocation.isHome(location))
+        #expect(ViewingLocation.StreamingService(location: location) == service)
+        #expect(!ViewingLocation.isHome(service.rawValue))
+    }
+
     @Test func diarySortsAllVisitsWithUnratedLastAndDeterministicTies() {
         func visit(_ id: String, _ day: Double, _ rating: Int?, deleted: Bool = false) -> Viewing {
             Viewing(id: id, movieId: 1, seenDate: Date(timeIntervalSince1970: day * 86_400),

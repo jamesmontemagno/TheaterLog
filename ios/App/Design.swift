@@ -152,6 +152,21 @@ extension View {
         }
     }
 
+    /// Adds a Done button above the keyboard and lets a scroll drag it away. Apply once per navigation stack;
+    /// SwiftUI repeats keyboard toolbar items declared at several levels.
+    func keyboardDismissible() -> some View {
+        scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .accessibilityIdentifier("dismissKeyboard")
+                }
+            }
+    }
+
     @ViewBuilder func theaterPrimaryButton(theme: AppTheme) -> some View {
         if theme.isRetro {
             buttonStyle(RetroPrimaryButtonStyle())

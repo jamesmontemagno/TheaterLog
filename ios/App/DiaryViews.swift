@@ -226,6 +226,7 @@ struct LogVisitView: View {
     @State private var location = ""
     @State private var atHome = false
     @State private var homeDetail = ""
+    private var homeDetailTooLong: Bool { !ViewingLocation.isHomeDetailWithinLimit(homeDetail) }
     /// Circle IDs to share with; each gets its own linked copy of the visit.
     @State private var selected: Set<String> = []
     /// The circles as shown when the editor opened (or was last reviewed).
@@ -305,8 +306,8 @@ struct LogVisitView: View {
                         TextField("TV, disc or streaming service", text: $homeDetail)
                             .textInputAutocapitalization(.words)
                             .accessibilityIdentifier("visitHomeDetail")
-                        if homeDetail.count > ViewingLocation.maxHomeDetailLength {
-                            Text("Shorten this to \(ViewingLocation.maxHomeDetailLength.formatted()) characters to enable Save.")
+                        if homeDetailTooLong {
+                            Text("Shorten the at-home detail to enable Save.")
                                 .font(.footnote)
                                 .foregroundStyle(Color.red)
                                 .accessibilityIdentifier("visitHomeDetailLimit")
@@ -405,7 +406,7 @@ struct LogVisitView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") { save() }
                         .disabled(model.isBusy || needsReview || review.count > 4_000 || (!atHome && location.count > 200)
-                                  || (atHome && homeDetail.count > ViewingLocation.maxHomeDetailLength))
+                                  || (atHome && homeDetailTooLong))
                         .accessibilityIdentifier("saveVisit")
                 }
             }

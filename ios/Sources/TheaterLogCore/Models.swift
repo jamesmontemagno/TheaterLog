@@ -205,13 +205,16 @@ public enum ViewingLocation {
     /// Suggested ways to watch at home; any other text is allowed too.
     public static let homeSuggestions = ["TV", "Blu-ray/DVD", "Netflix", "Hulu", "Disney+", "Apple TV+"]
     private static let homePrefix = "At home · "
-    /// Keeps `At home · <detail>` within the server's 160-character location limit.
-    public static let maxHomeDetailLength = 160 - homePrefix.count
 
     /// The stored location for a home viewing, with an optional free-text detail such as "Netflix" or "TV".
     public static func homeLocation(_ detail: String?) -> String {
         let trimmed = detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? home : homePrefix + trimmed
+    }
+
+    public static func isHomeDetailWithinLimit(_ detail: String) -> Bool {
+        // The server measures the full stored location in UTF-16 code units.
+        homeLocation(detail).utf16.count <= 160
     }
 
     /// The free-text detail of a home viewing location, if one was given.

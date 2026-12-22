@@ -209,6 +209,15 @@ struct DiaryTests {
         #expect(ViewingLocation.homeDetail("AT HOME · TV") == "TV")
     }
 
+    @Test(arguments: [
+        ("  " + String(repeating: "🍿", count: 75) + "\n", true),
+        (String(repeating: "🍿", count: 75) + "a", false),
+        (String(repeating: "🍿", count: 76), false)
+    ])
+    func homeDetailLimitMeasuresTrimmedStoredLocation(_ detail: String, _ accepted: Bool) {
+        #expect(ViewingLocation.isHomeDetailWithinLimit(detail) == accepted)
+    }
+
     @Test func diarySortsAllVisitsWithUnratedLastAndDeterministicTies() {
         func visit(_ id: String, _ day: Double, _ rating: Int?, deleted: Bool = false) -> Viewing {
             Viewing(id: id, movieId: 1, seenDate: Date(timeIntervalSince1970: day * 86_400),

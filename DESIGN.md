@@ -121,6 +121,9 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 - Use native `Form` sections with SwiftUI `TextField`, `SecureField`, `Picker`, `DatePicker`, and `Toggle` controls. Keep section headings and footers for context, and preserve the system's validation, keyboard, and accessibility behavior.
 - Use `.searchable` for movie search. Do not build a visually separate search field over the native search interaction.
 
+### Loading
+- At launch, pair the ticket symbol with native progress while the diary opens. For in-page loading, pair a contextual SF Symbol and status label with a compact native spinner. Keep saved content visible during refresh.
+
 ### Navigation
 - Keep the four top-level destinations in the native tab bar, with system colors and materials in every theme. Use native `NavigationStack` titles and toolbars. Settings is reached from Circle's leading toolbar. SF Symbols provide compact navigation and metadata cues; keep labels available where meaning is not self-evident.
 

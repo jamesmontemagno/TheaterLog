@@ -67,12 +67,12 @@ public sealed class StoreTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("Hulu")]
-    public async Task EditorDraftSurvivesRestartAndIsScopedToIdentity(string? streamingService)
+    [InlineData("Blu-ray/DVD")]
+    public async Task EditorDraftSurvivesRestartAndIsScopedToIdentity(string? homeDetail)
     {
         await using var harness = await Harness.CreateAsync();
         var draft = new EditorDraft(null, TestData.Film.Id, TestData.Start, 7, "fine", "Half written",
-            streamingService is not null, "Moonbeam", true, TestData.Start, StreamingService: streamingService);
+            homeDetail is not null, "Moonbeam", true, TestData.Start, HomeDetail: homeDetail);
         await harness.Session.SaveEditorDraftAsync("new:123", draft);
 
         await harness.RestartAsync();

@@ -50,6 +50,7 @@ import CryptoKit
     var pushPreferences: [PushPreferences] = []
     var pendingPushMembership: String?
     var pendingCircleInvite: String?
+    private(set) var isOpeningDiary = true
     private(set) var startupComplete = false
     var openCircleRequest = UUID()
     var editingVisit = false
@@ -152,7 +153,10 @@ import CryptoKit
     func start() async {
         guard !started else { return }
         started = true
-        defer { startupComplete = true }
+        defer {
+            isOpeningDiary = false
+            startupComplete = true
+        }
         do {
             if isDemo { isAuthenticated = true }
             if !isolated {
@@ -174,6 +178,7 @@ import CryptoKit
             try store.pruneMetadata()
             try store.context.save()
             try reload()
+            isOpeningDiary = false
             if !isolated {
                 do { try loadPushSettings() } catch { pushError = error.localizedDescription }
                 if hasIdentity && !isAuthenticated {

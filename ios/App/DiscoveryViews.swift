@@ -46,7 +46,7 @@ struct FeedView: View {
                                 Label(error, systemImage: "exclamationmark.triangle")
                                 Button("Retry") { Task { await model.retryFeed() } }.frame(minHeight: 44)
                             } else if model.feed.isEmpty && (model.isFeedLoading || model.isSyncing) {
-                                ProgressView("Loading visits…")
+                                LoadingStatus("Loading visits…", systemImage: "ticket")
                             } else if model.feed.isEmpty {
                                 ContentUnavailableView("The first ticket is yours", systemImage: "ticket",
                                     description: Text("Search for a film and log a visit. Shared visits from your circle appear here."))
@@ -66,7 +66,7 @@ struct FeedView: View {
                         Text("Choose who to share with on this device. Until then, new visits stay private.")
                             .foregroundStyle(.secondary)
                     } else if model.isSyncing {
-                        ProgressView("Loading circles…")
+                        LoadingStatus("Loading circles…", systemImage: "person.3")
                     } else {
                         VStack(alignment: .leading, spacing: 18) {
                             Image(systemName: "person.3.sequence.fill").font(.system(size: 56)).foregroundStyle(theme.accent)
@@ -183,7 +183,8 @@ struct CircleWishlistView: View {
                     .accessibilityIdentifier("wishlistCachedOffline")
             }
             if model.isWishlistSyncing {
-                ProgressView("Updating shared wishlist…").accessibilityIdentifier("wishlistLoading")
+                LoadingStatus("Updating shared wishlist…", systemImage: "gift")
+                    .accessibilityIdentifier("wishlistLoading")
             }
             if let error = model.wishlistError {
                 Text(error).font(.subheadline).accessibilityIdentifier("wishlistError")
@@ -478,7 +479,10 @@ struct SearchView: View {
                     if let message, !query.trimmed.isEmpty || section != .recent {
                         Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
                     }
-                    if loading && displayedMovies.isEmpty { ProgressView("Finding films…").frame(maxWidth: .infinity) }
+                    if loading && displayedMovies.isEmpty {
+                        LoadingStatus("Finding films…", systemImage: "magnifyingglass")
+                            .frame(maxWidth: .infinity)
+                    }
                     if loggingMode && query.trimmed.isEmpty && displayedMovies.isEmpty {
                         ContentUnavailableView("Nothing on your radar yet", systemImage: "gift",
                             description: Text("Search for a movie, open its details, and tap Wishlist to save it here."))

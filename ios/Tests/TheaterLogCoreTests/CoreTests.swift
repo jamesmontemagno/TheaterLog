@@ -193,17 +193,29 @@ struct WireTests {
 
 @Suite("Diary and durable mutation rules")
 struct DiaryTests {
-    @Test(arguments: [
-        ("At home · Netflix", ViewingLocation.StreamingService.netflix),
-        ("At home · Hulu", .hulu),
-        ("At home · Disney+", .disneyPlus),
-        ("At home · Apple TV+", .appleTVPlus)
-    ])
-    func streamingServicesRoundTripAsHomeLocations(_ location: String, _ service: ViewingLocation.StreamingService) {
-        #expect(service.location == location)
+    @Test(arguments: ["Netflix", "Blu-ray/DVD", "Grandma's projector"])
+    func homeDetailsRoundTripAsHomeLocations(_ detail: String) {
+        let location = ViewingLocation.homeLocation("  \(detail) ")
+        #expect(location == "At home · \(detail)")
         #expect(ViewingLocation.isHome(location))
-        #expect(ViewingLocation.StreamingService(location: location) == service)
-        #expect(!ViewingLocation.isHome(service.rawValue))
+        #expect(ViewingLocation.homeDetail(location) == detail)
+        #expect(!ViewingLocation.isHome(detail))
+    }
+
+    @Test func blankHomeDetailIsPlainHome() {
+        #expect(ViewingLocation.homeLocation("  ") == ViewingLocation.home)
+        #expect(ViewingLocation.homeDetail(ViewingLocation.home) == nil)
+        #expect(ViewingLocation.homeDetail("at home · ") == nil)
+        #expect(ViewingLocation.homeDetail("AT HOME · TV") == "TV")
+    }
+
+    @Test(arguments: [
+        ("  " + String(repeating: "🍿", count: 75) + "\n", true),
+        (String(repeating: "🍿", count: 75) + "a", false),
+        (String(repeating: "🍿", count: 76), false)
+    ])
+    func homeDetailLimitMeasuresTrimmedStoredLocation(_ detail: String, _ accepted: Bool) {
+        #expect(ViewingLocation.isHomeDetailWithinLimit(detail) == accepted)
     }
 
     @Test func diarySortsAllVisitsWithUnratedLastAndDeterministicTies() {

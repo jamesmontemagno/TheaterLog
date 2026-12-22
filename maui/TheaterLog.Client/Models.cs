@@ -56,24 +56,33 @@ public static class DiaryMath
 
     public const string HomeLocation = "At home";
     public const string CinemaLocation = "Cinema";
-    public static readonly IReadOnlyList<string> StreamingServices = ["Netflix", "Hulu", "Disney+", "Apple TV+"];
-    private const string StreamingLocationPrefix = HomeLocation + " · ";
+    /// <summary>Suggested ways to watch at home; any other text is allowed too.</summary>
+    public static readonly IReadOnlyList<string> HomeSuggestions = ["TV", "Blu-ray/DVD", "Netflix", "Hulu", "Disney+", "Apple TV+"];
+    private const string HomeDetailPrefix = HomeLocation + " · ";
+    /// <summary>Keeps <c>At home · detail</c> within the location limit.</summary>
+    public const int MaxHomeDetailLength = ClientSession.MaxLocationLength - 10;
 
-    public static string? StreamingServiceFor(string? location)
+    /// <summary>The free-text detail of a home viewing, such as "Netflix" or "TV", if one was given.</summary>
+    public static string? HomeDetailFor(string? location)
     {
         var trimmed = location?.Trim();
-        return StreamingServices.FirstOrDefault(service =>
-            string.Equals(trimmed, StreamingLocationPrefix + service, StringComparison.OrdinalIgnoreCase));
+        if (trimmed is null || !trimmed.StartsWith(HomeDetailPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var detail = trimmed[HomeDetailPrefix.Length..].Trim();
+        return detail.Length == 0 ? null : detail;
     }
 
     public static bool IsHome(string? location) =>
         string.Equals(location?.Trim(), HomeLocation, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(location?.Trim(), "Home", StringComparison.OrdinalIgnoreCase) ||
-        StreamingServiceFor(location) is not null;
+        HomeDetailFor(location) is not null;
 
-    public static string NormalizeVenue(bool atHome, string? venue, string? streamingService = null)
+    public static string NormalizeVenue(bool atHome, string? venue, string? homeDetail = null)
     {
-        if (atHome) return streamingService is null ? HomeLocation : StreamingLocationPrefix + streamingService;
+        if (atHome)
+        {
+            var detail = homeDetail?.Trim();
+            return string.IsNullOrEmpty(detail) ? HomeLocation : HomeDetailPrefix + detail;
+        }
         var trimmed = venue?.Trim();
         return string.IsNullOrEmpty(trimmed) ? CinemaLocation : trimmed;
     }
@@ -157,7 +166,7 @@ public sealed record VisitAudience(string IdentityId, string? GroupId, string? M
 public sealed record EditorDraft(string? ViewingId, int MovieId, DateTimeOffset SeenDate, int? RatingHalfStars,
     string? Reaction, string? Review, bool AtHome, string? Venue, bool Share, DateTimeOffset UpdatedAt, VisitAudience? Audience = null,
     IReadOnlyList<VisitAudience>? Audiences = null, IReadOnlyDictionary<string, string?>? CopyBaseVersions = null,
-    string? StreamingService = null);
+    string? HomeDetail = null);
 
 public sealed record SyncStatus(bool IsSyncing, bool IsOnline, DateTimeOffset? LastSyncedAt, string? LastError,
     string? FeedError)

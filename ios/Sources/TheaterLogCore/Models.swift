@@ -202,25 +202,33 @@ public struct CircleDirectory: Codable, Sendable, Equatable {
 public enum ViewingLocation {
     public static let home = "Home"
 
-    public enum StreamingService: String, CaseIterable, Sendable {
-        case netflix = "Netflix"
-        case hulu = "Hulu"
-        case disneyPlus = "Disney+"
-        case appleTVPlus = "Apple TV+"
+    /// Suggested ways to watch at home; any other text is allowed too.
+    public static let homeSuggestions = ["TV", "Blu-ray/DVD", "Netflix", "Hulu", "Disney+", "Apple TV+"]
+    private static let homePrefix = "At home · "
 
-        public var location: String { "At home · \(rawValue)" }
+    /// The stored location for a home viewing, with an optional free-text detail such as "Netflix" or "TV".
+    public static func homeLocation(_ detail: String?) -> String {
+        let trimmed = detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? home : homePrefix + trimmed
+    }
 
-        public init?(location: String?) {
-            guard let location = location?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  let service = Self.allCases.first(where: { $0.location.caseInsensitiveCompare(location) == .orderedSame })
-            else { return nil }
-            self = service
-        }
+    public static func isHomeDetailWithinLimit(_ detail: String) -> Bool {
+        // The server measures the full stored location in UTF-16 code units.
+        homeLocation(detail).utf16.count <= 160
+    }
+
+    /// The free-text detail of a home viewing location, if one was given.
+    public static func homeDetail(_ location: String?) -> String? {
+        guard let location = location?.trimmingCharacters(in: .whitespacesAndNewlines),
+              location.range(of: homePrefix, options: [.anchored, .caseInsensitive]) != nil
+        else { return nil }
+        let detail = location.dropFirst(homePrefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        return detail.isEmpty ? nil : detail
     }
 
     public static func isHome(_ location: String?) -> Bool {
         let normalized = location?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return normalized == "home" || normalized == "at home" || StreamingService(location: location) != nil
+        return normalized == "home" || normalized == "at home" || homeDetail(location) != nil
     }
 }
 

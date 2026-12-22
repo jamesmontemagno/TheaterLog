@@ -420,7 +420,8 @@ import XCTest
         XCTAssertTrue(location.waitForExistence(timeout: 5))
         XCTAssertEqual(location.value as? String, "Cinema")
         locationMode.buttons["At home"].tap()
-        XCTAssertTrue(app.buttons["visitStreamingService"].waitForExistence(timeout: 3))
+        let homeDetail = app.textFields["visitHomeDetail"]
+        XCTAssertTrue(homeDetail.waitForExistence(timeout: 3))
         XCTAssertFalse(location.exists)
         locationMode.buttons["At cinema"].tap()
         XCTAssertTrue(location.isEnabled)
@@ -431,7 +432,7 @@ import XCTest
         XCTAssertFalse(app.alerts["TheaterLog"].exists)
     }
 
-    func testAtHomeStreamingServiceCanBeSavedReopenedAndCleared() {
+    func testAtHomeDetailCanBePickedTypedReopenedAndCleared() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
         app.launch()
@@ -440,10 +441,10 @@ import XCTest
         entry.tap()
 
         let locationMode = app.segmentedControls["viewingLocationMode"]
-        let streamingService = app.buttons["visitStreamingService"]
+        let homeDetail = app.textFields["visitHomeDetail"]
         let save = app.buttons["saveVisit"]
         reveal(locationMode, in: app)
-        XCTAssertFalse(streamingService.exists)
+        XCTAssertFalse(homeDetail.exists)
         let venue = app.textFields["visitLocation"]
         venue.tap()
         let done = app.buttons["dismissKeyboard"]
@@ -452,32 +453,37 @@ import XCTest
         done.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
         locationMode.buttons["At home"].tap()
-        reveal(streamingService, in: app)
-        streamingService.tap()
-        for choice in ["Not specified", "Netflix", "Hulu", "Disney+", "Apple TV+"] {
-            XCTAssertTrue(app.buttons[choice].exists)
+        reveal(homeDetail, in: app)
+        for choice in ["TV", "Blu-ray/DVD", "Netflix", "Hulu", "Disney+", "Apple TV+"] {
+            let chip = app.buttons["homeSuggestion-\(choice)"]
+            XCTAssertTrue(chip.exists)
+            XCTAssertFalse(chip.isSelected)
         }
-        app.buttons["Apple TV+"].tap()
+        app.buttons["homeSuggestion-Apple TV+"].tap()
+        XCTAssertEqual(homeDetail.value as? String, "Apple TV+")
+        XCTAssertTrue(app.buttons["homeSuggestion-Apple TV+"].isSelected)
         locationMode.buttons["At cinema"].tap()
         XCTAssertEqual(app.textFields["visitLocation"].value as? String, "Test Cinema")
         locationMode.buttons["At home"].tap()
-        XCTAssertEqual(streamingService.value as? String, "Apple TV+")
+        XCTAssertEqual(homeDetail.value as? String, "Apple TV+")
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
 
         entry.tap()
-        reveal(streamingService, in: app)
+        reveal(homeDetail, in: app)
         XCTAssertTrue(locationMode.buttons["At home"].isSelected)
-        XCTAssertEqual(streamingService.value as? String, "Apple TV+")
-        streamingService.tap()
-        app.buttons["Not specified"].tap()
+        XCTAssertEqual(homeDetail.value as? String, "Apple TV+")
+        homeDetail.tap()
+        homeDetail.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 9) + "Projector")
+        XCTAssertFalse(app.buttons["homeSuggestion-Apple TV+"].isSelected)
+        app.buttons["dismissKeyboard"].tap()
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
 
         entry.tap()
-        reveal(streamingService, in: app)
+        reveal(homeDetail, in: app)
         XCTAssertTrue(locationMode.buttons["At home"].isSelected)
-        XCTAssertEqual(streamingService.value as? String, "Not specified")
+        XCTAssertEqual(homeDetail.value as? String, "Projector")
     }
 
     func testVisitCharacterLimitsAreVisibleAndRecoverWhenShortened() {

@@ -18,6 +18,7 @@
     <TheaterLogSentryDsn Condition="'$(TheaterLogSentryDsn)' == ''">$(SENTRY_DSN)</TheaterLogSentryDsn>
     <!-- dotnet build -p:TheaterLogDemoMode=true produces a build that always runs the in-memory demo. -->
     <TheaterLogDemoMode Condition="'$(TheaterLogDemoMode)' == ''">false</TheaterLogDemoMode>
+    <TheaterLogGoogleServicesJson Condition="'$(TheaterLogGoogleServicesJson)' == ''">Platforms/Android/google-services.json</TheaterLogGoogleServicesJson>
   </PropertyGroup>
   <!-- Release builds with SENTRY_AUTH_TOKEN set upload PDBs so Sentry stack traces show file names and line numbers. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(SENTRY_AUTH_TOKEN)' != '' And '$(TheaterLogCompileCheck)' != 'true'">
@@ -33,6 +34,11 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(TheaterLogCompileCheck)' != 'true'">
     <Compile Remove="CompileCheck\**" />
+    <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.1" GeneratePathProperty="true" />
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.8.9" />
+    <GoogleServicesJson Include="$(TheaterLogGoogleServicesJson)" Condition="'$(TheaterLogDemoMode)' != 'true' and Exists('$(TheaterLogGoogleServicesJson)')" />
+    <MauiAsset Include="$(PkgXamarin_Firebase_Messaging)/THIRD-PARTY-NOTICES.txt" LogicalName="Firebase-Messaging-NOTICES.txt" />
+    <MauiAsset Include="$(PkgXamarin_Firebase_Messaging)/LICENSE.md" LogicalName="Firebase-Messaging-LICENSE.md" />
   </ItemGroup>
   <ItemGroup>
     <MauiIcon Include="..\..\ios\App\Assets.xcassets\AppIcon.appiconset\AppIcon.png" Link="Resources\AppIcon\appicon.png" />

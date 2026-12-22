@@ -161,6 +161,34 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public async Task CircleMatchesShareTheMovieBudgetAndHonorRetryAfter()
+    {
+        var clock = new ManualClock(TestData.Start);
+        var server = new FakeServer(clock) { Group = TestData.Circle };
+        var throttled = false;
+        server.Intercept = r => r.Path == "groups/group-a/matches" && throttled
+            ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Headers = { RetryAfter = new(TimeSpan.FromSeconds(30)) } }
+            : r.Path == "groups/group-a/matches"
+                ? TestData.Json(new Page<CircleMatch>([], null), ClientJson.Default.CircleMatchPage) : null;
+        var api = new ApiClient(new HttpClient(server), TestData.Endpoint, clock, movieBucketLimit: 3)
+            { Credential = TestData.User.Credential };
+        const string path = "groups/group-a/matches?membershipId=membership-a&limit=30";
+
+        await api.GetAsync(path, ClientJson.Default.CircleMatchPage);
+        Assert.Equal(2, api.MovieBudget.Available);
+        throttled = true;
+        await Assert.ThrowsAsync<ApiException>(() => api.GetAsync(path, ClientJson.Default.CircleMatchPage));
+        // The server's Retry-After blocks the shared bucket locally, so no request is sent while it lasts.
+        throttled = false;
+        var blocked = await Assert.ThrowsAsync<ApiException>(() => api.GetAsync("movies/123", ClientJson.Default.Movie));
+        Assert.Equal("rate_limited", blocked.Code);
+        Assert.Empty(server.Requests(HttpMethod.Get, "movies/"));
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await api.GetAsync(path, ClientJson.Default.CircleMatchPage);
+        Assert.Equal(3, server.Requests(HttpMethod.Get, "groups/group-a/matches").Count());
+    }
+
+    [Fact]
     public async Task MovieBucketIsPacedLocallyButOtherRoutesAreNot()
     {
         var clock = new ManualClock(TestData.Start);

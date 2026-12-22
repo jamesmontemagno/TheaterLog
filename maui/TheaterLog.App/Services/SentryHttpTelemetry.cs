@@ -12,7 +12,7 @@ internal sealed class SentryHttpTelemetry(HttpMessageHandler inner) : Delegating
     {
         "api", "v1", "identity", "recover", "me", "groups", "join", "membership", "shares", "owner", "name", "invite",
         "feed", "members", "wishlist", "viewings", "reaction", "comments", "movies", "stats", "search", "upcoming",
-        "details", "diary", "sync"
+        "details", "diary", "sync", "matches"
     };
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -25,7 +25,9 @@ internal sealed class SentryHttpTelemetry(HttpMessageHandler inner) : Delegating
         // Bind standalone requests so their logs and metrics share the transaction's trace.
         if (transaction is not null) SentrySdk.ConfigureScope(scope => scope.Transaction = transaction);
         var span = parent?.StartChild("http.client", route) ?? transaction!;
-        request.Headers.TryAddWithoutValidation("sentry-trace", span.GetTraceHeader().ToString());
+        // A no-op span reports an all-zero trace; the API would only discard it.
+        if (span.GetTraceHeader() is { } traceHeader && traceHeader.TraceId != SentryId.Empty)
+            request.Headers.TryAddWithoutValidation("sentry-trace", traceHeader.ToString());
         var started = Stopwatch.GetTimestamp();
         try
         {

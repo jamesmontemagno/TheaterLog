@@ -98,6 +98,18 @@ jobs:
           keytool -list -keystore "$keystore" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
           echo "KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
 
+      - name: Configure Firebase client
+        env:
+          FIREBASE_CONFIG_BASE64: ${{ secrets.ANDROID_FIREBASE_CONFIG }}
+        run: |
+          firebase_config="$RUNNER_TEMP/theaterlog-google-services.json"
+          echo "FIREBASE_CONFIG_PATH=$firebase_config" >> "$GITHUB_ENV"
+          if [ -n "$FIREBASE_CONFIG_BASE64" ]; then
+            printf '%s' "$FIREBASE_CONFIG_BASE64" | base64 --decode > "$firebase_config"
+          else
+            echo "::notice::ANDROID_FIREBASE_CONFIG is not set; this build cannot opt in to push notifications."
+          fi
+
       - name: Install Android MAUI workload
         # Skipping the manifest update leaves the SDK's baseline Android workload,
         # which does not match the current runtime and fails Release restore on Linux.
@@ -129,6 +141,7 @@ jobs:
           -p:AndroidSigningKeyAlias="$KEY_ALIAS"
           -p:AndroidSigningStorePass=env:STORE_PASSWORD
           -p:AndroidSigningKeyPass=env:KEY_PASSWORD
+          -p:TheaterLogGoogleServicesJson="$FIREBASE_CONFIG_PATH"
 
       - name: Verify version and signature
         id: aab

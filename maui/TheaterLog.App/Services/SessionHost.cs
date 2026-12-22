@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Text.Json;
 using TheaterLog.Client;
 
 namespace TheaterLog.App.Services;
@@ -15,6 +16,8 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
     private Task<StartResult>? start;
     private ClientSession? session;
     private int dispatchQueued;
+    private PushCoordinator? notifications;
+    public PushCoordinator Notifications => notifications ?? throw new InvalidOperationException("Notifications have not initialized.");
 
     /// <summary>Raised on the main thread with the latest committed state.</summary>
     public event Action<SessionState>? Changed;
@@ -24,6 +27,18 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
     public SessionState State => session?.State ?? SessionState.Empty;
 
     public bool IsDemo => session?.IsDemo ?? AppConfig.IsDemo;
+
+    internal async Task<PushUiState?> CheckPushIntroAsync(bool hasSeen, CancellationToken cancellation)
+    {
+        try { return await Notifications.GetIntroAsync(hasSeen, cancellation); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return null; }
+        catch (Exception error) when (error is ApiException or HttpRequestException or JsonException or
+            OperationCanceledException or InvalidOperationException)
+        {
+            logger.LogWarning("Could not check availability for the circle notification intro.");
+            return null;
+        }
+    }
 
     /// <summary>The reason the last start failed, for the failure screens.</summary>
     public string? StartError { get; private set; }
@@ -43,7 +58,11 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
         }
     }
 
-    public void SetForeground(bool foreground) => session?.SetForeground(foreground);
+    public void SetForeground(bool foreground)
+    {
+        session?.SetForeground(foreground);
+        if (foreground && notifications is not null) _ = notifications.RefreshAsync();
+    }
 
     private async Task<StartResult> OpenAsync()
     {
@@ -75,7 +94,9 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
                 opened.SetOnline(IsOnline(Connectivity.Current.NetworkAccess));
                 Connectivity.Current.ConnectivityChanged += OnConnectivityChanged;
             }
+            notifications = new PushCoordinator(opened, new PushSettingsVault(), new PushPlatform());
             session = opened;
+            await Notifications.InitializeAsync();
             return StartResult.Ready;
         }
         catch (Exception error)
@@ -106,6 +127,7 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
         {
             Volatile.Write(ref dispatchQueued, 0);
             Changed?.Invoke(State);
+            if (notifications is not null) _ = notifications.RefreshAsync();
         });
     }
 }

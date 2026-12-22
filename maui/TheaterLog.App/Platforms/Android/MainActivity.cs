@@ -1,4 +1,5 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
@@ -24,6 +25,7 @@ public class MainActivity : MauiAppCompatActivity
         if (Intent?.GetBooleanExtra("demo", false) == true) AppConfig.DemoRequested = true;
 #endif
         base.OnCreate(savedInstanceState);
+        OpenCircleFromNotification(Intent);
         // Diary entries, reviews and codes stay out of the recents thumbnail, matching the iOS privacy screen.
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) SetRecentsScreenshotEnabled(false);
     }
@@ -37,6 +39,21 @@ public class MainActivity : MauiAppCompatActivity
         privacyCover.SetBackgroundColor(Palette.Canvas.ToPlatform());
         if (privacyCover.Parent is null)
             decor.AddView(privacyCover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        OpenCircleFromNotification(intent);
+    }
+
+    private static void OpenCircleFromNotification(Intent? intent)
+    {
+        if (intent?.GetStringExtra("kind") is not ("log" or "wishlist" or "reply" or "reaction")) return;
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (Shell.Current is MainShell shell) shell.ShowCircle();
+        });
     }
 
     protected override void OnResume()

@@ -10,15 +10,17 @@ A private, account-free movie diary for small friend groups. Native **iOS 26 / S
 - Save films to a private local wishlist under On Your Radar in Log, where crew-viewed badges show when other circle members have seen a film. Then explicitly share individual movies with your named circle; saving from a movie's toolbar asks whether to share it with your crew, and declining keeps it private. Circle keeps Watched and Wishlist separate; shared movies list everyone who added them and include distinct actual-viewing context. Open a film's details before recording each viewing.
 - Mark movies as private Favorites independently of wishlist intent, viewings, and ratings; sort diary visits by date, rating, or Favorite status.
 - Browse current and upcoming US theatrical releases on Discover, cached from TMDB for 24 hours per page and limited to valid release dates from 14 days ago onward in the device's local time zone; search by title for other films.
-- Switch Discover to Recent Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
+- Switch Discover to Searches to revisit locally cached results from title searches; evicted movies drop out of the list, and recent results are cleared with local identity data.
+- Circle members also get a **Circle Matches** segment on Discover: films other current members rated 4 stars or higher on any visit shared with the circle (not just the loaded feed page), one card per film with each member's best rating. Films you've logged, including private and not-yet-synced visits, are hidden. This is a filter over your private circle's shared ratings, not an algorithmic or public recommendation.
 - Log repeat movie viewings at home or the cinema with optional reactions, half-star ratings, reviews, date, and cinema name.
 - Keep a personal diary, share with your current group, edit/delete entries, and browse recent group activity. React to friends' shared visits with an emoji, and reply inline to any shared visit; replies show under the visit in the Circle feed and on film details.
 - Sort the diary by date seen (newest or oldest first), your rating (highest or lowest first), or Favorites on iOS and Android. Date and Favorites sorts keep year sections; rating sorts rank all visits, with unrated visits last and newest-seen tie-breaks. Favorites puts visits for favorited movies first within each year. The choice is saved on this device for your identity; demo mode keeps it in memory only.
 - Save previously loaded movies offline and synchronize a persistent mutation queue when connectivity returns.
 - Recover a synced diary without email or passwords using a recovery code.
 - Rename groups (owner), rotate/disable group invitations, remove members, transfer ownership, leave/delete groups, and withdraw shared data.
+- Opt in per device to circle movie-log, wishlist-addition, and reply push notifications, with separate switches on iOS and Android. Delivery defaults off until APNs/FCM v1 and Azure Notification Hubs are provisioned; see [push policy and setup](docs/push-notifications.md).
 
-No streaming integration, public profiles, followers, ads, GPS tracking, or recommendations. Replies stay inside your private circle.
+No streaming integration, public profiles, followers, ads, GPS tracking, or algorithmic recommendations; Circle Matches only lists your own circle's 4+ star shared ratings. Replies stay inside your private circle.
 
 Log's personal wishlist crew-viewed badges use authorized per-movie circle statistics, not the paginated activity feed or wishlist shares. The current user is excluded, cached results are labeled when offline or a refresh fails, and unavailable data is not treated as an unseen movie. Refresh Log to check again; the private wishlist is never published by checking viewing status.
 

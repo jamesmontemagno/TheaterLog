@@ -5,6 +5,17 @@ import TheaterLogCore
 
 @Suite("Isolated demo mode") @MainActor
 struct DemoModeTests {
+    @Test func pushRemainsIsolatedFromSecureStorageAndTheNotificationService() async throws {
+        let model = try AppModel.demo()
+        await model.start()
+        await model.setCircleNotifications(logs: true, wishlist: true, replies: true, reactions: true)
+        await model.receivePushToken(String(repeating: "a", count: 64))
+        await model.refreshPushRegistration()
+        #expect(!model.canUsePush)
+        #expect(model.pushPreferences == nil)
+        #expect(model.pushTokens.current == nil)
+        #expect(!model.isPushBusy)
+    }
     @Test func startupSeedsAnAuthenticatedLocalExperience() async throws {
         let model = try AppModel.demo()
         await model.start()

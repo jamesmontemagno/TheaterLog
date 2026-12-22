@@ -147,6 +147,13 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
                 throw ApiException.Conflict(old?.Deleted == true ? "Deleted viewings cannot be changed." : "The viewing version does not match.");
             }
             var updated = change(old);
+            GroupState? notificationGroup = null;
+            if (old is null && updated.GroupId is not null)
+            {
+                notificationGroup = await directory.AuthorizeGroup(identityId, updated.GroupId);
+                if (!notificationGroup.Members.Any(m => m.IdentityId == identityId && m.MembershipId == updated.MembershipId))
+                    throw ApiException.Forbidden();
+            }
             var sequence = checked(head.Sequence + 1);
             var writes = new List<Write>
             {
@@ -158,6 +165,9 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
                     new HistoryReference(EventKey(sequence), "m_" + mutationId))
             };
             var diaryRow = await store.Get(identityId, "d_" + id);
+            if (notificationGroup is not null)
+                writes.Add(PushEvents.Enqueue(identityId, mutationId, notificationGroup, updated.MembershipId!,
+                    "log", id, null, clock.GetUtcNow()));
             if (updated.Deleted) { if (diaryRow is not null) writes.Add(Write.Delete(diaryRow)); }
             else writes.Add(Write.Put("d_" + id, updated, diaryRow?.ETag));
 

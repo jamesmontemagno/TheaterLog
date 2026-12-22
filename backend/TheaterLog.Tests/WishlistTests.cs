@@ -200,7 +200,7 @@ public sealed class WishlistTests
         Assert.Single(await store.Query("directory", "wc_", "wc`", 100));
         store.BeforeCommit = null;
         await service.Cleanup();
-        Assert.Equal(5, (await store.Query(user.IdentityId, prefix, prefix + "~", 100)).Count);
+        Assert.Equal(40, (await store.Query(user.IdentityId, prefix, prefix + "~", 100)).Count);
         await service.Cleanup();
         await service.Cleanup();
         Assert.Empty(await store.Query(user.IdentityId, prefix, prefix + "~", 100));

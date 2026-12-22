@@ -93,7 +93,7 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
             ShowWelcome();
             return;
         }
-        if (window?.Page is not MainShell shell ||
+        if (window?.Page is not MainShell shell || shell.Navigation.ModalStack.Count != 0 ||
             (shell.CurrentPage is not SettingsPage && shell.Navigation.NavigationStack.Count > 1)) return;
         await RefreshShellAsync(shell);
     }

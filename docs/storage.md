@@ -44,6 +44,9 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Partition key | Row-key family | Stored data |
 | --- | --- | --- |
 | `directory` | `i_<identityId>` | Identity ID, credential hash, recovery-code hash, and current group ID. Raw credentials and recovery codes are not stored. |
+| `directory` | `pd_<identityId>_<platformTokenHash>` | Push device token/platform, current circle/incarnation consent, per-type opt-in times, credential hash and 30-day expiry. Maximum five registrations per identity. |
+| `directory` | `pc_<platformTokenHash>` | Current token owner's device-row key, atomically committed with registration; old identities cannot deliver to a reassigned token. |
+| `directory` | `pr_<identityId>` | Device-registration cleanup marker, committed with identity deletion. |
 | `directory` | `g_<groupId>` | Group state and roster, including each member's membership incarnation. The group record also contains the active invite code and its hash. |
 | `directory` | `j_<inviteHash>` | Invite lookup from a hashed invite code to a group ID. |
 | `directory` | `q_<...>`, `z_<identityId>` | Viewing-deletion jobs and deleted-identity cleanup markers. |
@@ -52,10 +55,12 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | Identity UUID | `d_<viewingId>` | Current diary listing projection. Deleted viewings are removed from this projection. |
 | Identity UUID | `e_<20-digit-sequence>` | Ordered change history used by incremental sync. |
 | Identity UUID | `m_<mutationId>` | Idempotency record, so a retry of the same mutation can return its prior result. |
+| Identity UUID | `pn_<mutationId>` | Circle push outbox event committed with its source mutation: source/incarnation, recipient-incarnation snapshot, creation time, successful-device checkpoints, retry time and worker lease. Expires after 24 hours. No review or movie title. |
 | Identity UUID | `a_<viewingId>_<sequence>` | References to that viewing's history and mutation rows, used to scrub copies after deletion. |
 | Identity UUID | `s_...`, `t_...`, `r_...` | Denormalized viewing rows indexed for group feeds, per-movie seen/review queries, and latest ratings. Keys include the group and membership incarnation. |
 | Identity UUID | `w_<groupId>_<membershipId>_s_<10-digit-movieId>` | Versioned shared-wishlist state, including unshared tombstones. Independent of private wishlist and viewing data. |
 | Identity UUID | `w_<groupId>_<membershipId>_a_<10-digit-movieId>` | Active wishlist index; removed atomically with unsharing. |
+| Identity UUID | `w_<groupId>_<membershipId>_n_<10-digit-movieId>` | Current wishlist-addition mutation ID, preserved across redundant shared saves and removed on unshare. Fences push events from earlier remove/re-add cycles. |
 | Identity UUID | `w_<groupId>_<membershipId>_m_<mutationId>` | Exact wishlist mutation fingerprint and original result for safe lost-response retries. |
 | Identity UUID | `wf_<groupId>_<membershipId>` | Small permanent retirement fence blocking late writes during bounded cleanup. |
 | `directory` | `wc_<identityId>_<membershipId>` | Retired wishlist-incarnation cleanup job, committed with membership revocation. |
@@ -67,6 +72,7 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 | `movies` | `details_lock_<id>` | Short, conditional-write lease for an extended-details cache fill. Uses the same `CacheValue` envelope as cache rows so maintenance can reclaim abandoned leases. |
 | `throttle` | `<category>_<keyHash>` | Rate-limit counter and time window. |
 | `maintenance` | `movieCache` | Cursor checkpoint for the bounded movie-cache expiration sweep. |
+| `maintenance` | `pushCursor` | Last scanned directory identity key for the bounded push worker, which runs every five minutes. |
 
 The identity partition is the unit of diary storage and querying. Prefixes make it possible to read a page or index with a row-key range instead of scanning all records. The `s_`, `t_`, and `r_` rows duplicate viewing JSON intentionally: Azure Table Storage does not provide relational joins or arbitrary secondary indexes.
 
@@ -84,11 +90,19 @@ Transactions cannot span partitions. Group membership and invite data are kept t
 
 Membership incarnations are part of share-index keys. Leaving and rejoining creates a new incarnation, so old shared rows are not returned as part of the new membership. Group queries read member partitions and recheck the live roster before returning results.
 
+Log and wishlist push events use the source transaction and stable mutation ID, not a best-effort post-save enqueue. Reply events commit atomically with the reply in the visit owner's partition and use a deterministic ID derived from visit and reply IDs. Delivery claims an event with an ETag-conditional three-minute lease, then rechecks the live source, actor and recipient memberships, device consent, credential generation and token ownership before each send. Alert names and titles are resolved at delivery and aren't copied into outbox rows. Success checkpoints prevent ordinary retry duplicates; a crash after provider acceptance can resend. Device registration uses an atomic directory transaction that guards the unchanged identity and group rows, so recovery/deletion/membership changes cannot race a stale registration into eligibility. Expired/retired registrations are removed by the cursor worker; identity deletion queues cleanup independently of the private partition purge. See [push policy and provisioning](push-notifications.md).
+
 ## Circle feed reads
 
 The feed retains cursor pagination (default 30, maximum 100 items). Member share-index queries run with at most eight concurrent operations, reading at most `limit + 1` rows per member before merging in activity-key order and rechecking the live roster. Only the selected page is enriched: distinct movie metadata is prefetched with the same concurrency cap, then up to eight visits at a time load their reactions and replies. Each visit reads reactions and replies sequentially, keeping storage concurrency capped at eight. Indexed result slots preserve ordering and cursor boundaries regardless of completion order.
 
 Per-movie statistics reuse the bounded page-enrichment path. Missing or temporarily unavailable movie metadata still produces a "Movie unavailable" placeholder without hiding the visit. Storage rows, response shapes, page sizes, and cursor formats are unchanged.
+
+## Circle Matches API
+
+`GET /groups/{groupId}/matches?membershipId={membershipId}&limit=30&cursor=...` returns
+`{ "items": [{ "movie": { ... }, "ratings": [{ "identityId": "...", "displayName": "...", "ratingHalfStars": 9 }], "latestAt": "..." }], "nextCursor": null }`.
+It shares the authenticated 60-per-minute movie bucket. No new rows are written: each request reads every other live member's complete `r_<groupId>_<membershipId>_` rating index (all rated, currently shared, non-deleted visits under that incarnation) and the caller's `d_` diary rows, in batches of 1000 with at most eight member queries in flight. Visits rated at least 8 half-stars qualify. Movies with any active caller visit, private ones included, are excluded; the live roster and the caller's membership incarnation are rechecked after the reads, so departed or rejoined members contribute nothing from old incarnations. Each movie appears once with every member's best qualifying rating, ordered by rating then roster order. Pages are ordered by newest qualifying `updatedAt`, then movie ID; only the returned page fetches movie metadata, with the usual "Movie unavailable" fallback. Cursors are scoped to the circle and caller membership incarnation. Because the full history is re-read per page, cost grows with the circle's rated history; this suits small private circles, and a materialized index would be needed for much larger histories.
 
 ## Circle wishlist API
 
@@ -110,6 +124,8 @@ Clients must persist and replay the exact prepared payload until confirmed; a ve
 Every wishlist read/write reauthorizes the active incarnation, including receipt replay. Membership withdrawal rotates the incarnation; leave, removal, deletion, and identity deletion revoke the roster first. Their atomic directory writes queue bounded cleanup. Maintenance fences the old incarnation in the identity partition, serialized with writers through the identity head ETag, then removes up to 100 old rows per job per tick and finally removes the job. Only the small fence remains; stale requests cannot recreate retired data. Shared-wishlist writes do not advance the diary change sequence.
 
 ## Viewing reactions
+
+The initial reaction write also queues a push event in the same transaction, addressed only to the log owner. The reaction row and event share an instance ID. Changing the emoji preserves the instance ID without creating a new event; deleting and re-adding creates a different ID. Delivery checks the ID against the live reaction before including its emoji.
 
 Emoji reactions (`k_` rows) are written by another member into the log owner's partition, in one transaction with a conditional, unchanged rewrite of the owner's `v_<viewingId>` row. That ETag guard makes a reaction fail if it races an edit, unshare, deletion, or identity purge, and reactions never touch the owner's `h` sequence or sync history. A reaction is returned only while the reactor's membership incarnation is live and its recorded owner incarnation and group match the viewing's current share; display names come from the live roster. A viewing mutation that deletes the log or changes its share target removes its `k_` rows in the same transaction, and viewing-deletion jobs sweep any remainder.
 

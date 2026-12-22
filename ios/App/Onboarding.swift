@@ -1,4 +1,5 @@
 import SwiftUI
+import TheaterLogCore
 import UIKit
 
 struct WelcomeView: View {
@@ -149,7 +150,19 @@ struct GroupSetupView: View {
     @State private var name = ""
     @State private var code = ""
     @State private var displayName = ""
+    @State private var finishing = false
+    @State private var joined = false
+    @State private var pushIntro: PushIntroMode?
+
     var body: some View {
+        if let pushIntro {
+            CircleNotificationIntro(mode: pushIntro)
+        } else {
+            setupForm
+        }
+    }
+
+    private var setupForm: some View {
         NavigationStack {
             Form {
                 Section {
@@ -166,17 +179,28 @@ struct GroupSetupView: View {
                 }
                 Button(joining ? "Join circle" : "Create circle") {
                     Task {
+                        guard !finishing else { return }
+                        finishing = true
+                        defer { finishing = false }
                         if joining { await model.joinGroup(code: code.trimmed, displayName: displayName.trimmed) }
                         else { await model.createGroup(name: name.trimmed, displayName: displayName.trimmed) }
-                        if model.group != nil { dismiss() }
+                        joined = model.group != nil
                     }
                 }
-                .disabled(displayName.trimmed.isEmpty || (joining ? code.trimmed.isEmpty : name.trimmed.isEmpty) || model.isBusy || !model.isAuthenticated)
+                .disabled(displayName.trimmed.isEmpty || (joining ? code.trimmed.isEmpty : name.trimmed.isEmpty) ||
+                    finishing || joined || model.isBusy || !model.isAuthenticated)
+                if joined { ProgressView("Checking circle notifications...") }
             }
             .scrollContentBackground(theme.isRetro ? .hidden : .automatic)
             .theaterFormBackground(theme: theme)
             .navigationTitle(joining ? "Join your people" : "Make a circle")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(joined ? "Done" : "Cancel") { dismiss() } } }
+            .task(id: joined) {
+                guard joined else { return }
+                let mode = await model.pushIntroMode()
+                guard !Task.isCancelled else { return }
+                if let mode { pushIntro = mode } else { dismiss() }
+            }
         }
     }
 }

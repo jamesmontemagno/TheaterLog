@@ -1,5 +1,6 @@
 using Microsoft.Maui.Handlers;
 using TheaterLog.App.Design;
+using TheaterLog.Client;
 
 namespace TheaterLog.App.Services;
 
@@ -26,4 +27,13 @@ public static class TextInputs
 public static class ImageViews
 {
     public static MauiAppBuilder UsePlainImageViews(this MauiAppBuilder builder) => builder;
+}
+
+public sealed class PushPlatform : IPushPlatform
+{
+    public string Platform => "fcmV1";
+    public bool IsConfigured => false;
+    public Task<bool> HasPermissionAsync() => throw new PlatformNotSupportedException();
+    public Task<string> TokenAsync(bool requestPermission) => throw new PlatformNotSupportedException();
+    public Task StopAsync() => throw new PlatformNotSupportedException();
 }

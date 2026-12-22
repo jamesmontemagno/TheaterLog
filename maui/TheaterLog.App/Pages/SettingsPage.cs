@@ -21,23 +21,75 @@ public sealed class SettingsPage : AppPage
         Body = new ScrollView { Content = stack };
     }
 
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        Host.Notifications.Changed += OnNotificationsChanged;
+        _ = Host.Notifications.RefreshAsync();
+    }
+
+    protected override void OnDisappearing()
+    {
+        Host.Notifications.Changed -= OnNotificationsChanged;
+        base.OnDisappearing();
+    }
+
+    private void OnNotificationsChanged(PushUiState state) => MainThread.BeginInvokeOnMainThread(Refresh);
+
     protected override void Render(SessionState state)
     {
         var signature = string.Join('|', state.Status, state.IdentityId, state.IsDemo, DiaryMath.SharingSignature(state.Group),
             state.Group?.JoinCode, state.Group?.OwnerId, state.Group?.Name, state.PendingCount, state.AttentionCount, state.Sync.IsSyncing,
             state.Sync.IsOnline, state.Sync.LastSyncedAt,
-            state.Diary.Count, string.Join(',', state.OrphanedDiaries.Select(o => $"{o.IdentityId}:{o.Visits}:{o.Pending}")));
+            state.Diary.Count, string.Join(',', state.OrphanedDiaries.Select(o => $"{o.IdentityId}:{o.Visits}:{o.Pending}")),
+            Host.Notifications.State);
         if (signature == shown) return;
         shown = signature;
         stack.Clear();
         if (state.IsDemo) stack.Add(DemoSection());
         stack.Add(CircleSection(state));
+        stack.Add(NotificationsSection(state));
         if (state.Group is { } group) stack.Add(MembersSection(state, group));
         stack.Add(SyncSection(state));
         if (state.OrphanedDiaries.Count > 0) stack.Add(OrphansSection(state));
         stack.Add(AppearanceSection());
         stack.Add(PrivacySection(state));
         stack.Add(AboutSection(state));
+    }
+
+    private View NotificationsSection(SessionState state)
+    {
+        var settings = Host.Notifications.State;
+        var enabled = state.CanEdit && !state.IsDemo && state.Group is not null && !settings.Busy;
+        var logs = new Switch { IsToggled = settings.Logs, IsEnabled = enabled, AutomationId = "circleLogNotifications" };
+        SemanticProperties.SetDescription(logs, "Notifications for new circle movie logs");
+        logs.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            args.Value, Host.Notifications.State.Wishlist, Host.Notifications.State.Replies, Host.Notifications.State.Reactions);
+        var wishlist = new Switch { IsToggled = settings.Wishlist, IsEnabled = enabled, AutomationId = "circleWishlistNotifications" };
+        SemanticProperties.SetDescription(wishlist, "Notifications for circle wishlist additions");
+        wishlist.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            Host.Notifications.State.Logs, args.Value, Host.Notifications.State.Replies, Host.Notifications.State.Reactions);
+        var replies = new Switch { IsToggled = settings.Replies, IsEnabled = enabled, AutomationId = "circleReplyNotifications" };
+        SemanticProperties.SetDescription(replies, "Notifications for new circle replies");
+        replies.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            Host.Notifications.State.Logs, Host.Notifications.State.Wishlist, args.Value, Host.Notifications.State.Reactions);
+        var reactions = new Switch { IsToggled = settings.Reactions, IsEnabled = enabled, AutomationId = "circleReactionNotifications" };
+        SemanticProperties.SetDescription(reactions, "Notifications for reactions to your logs");
+        reactions.Toggled += async (_, args) => await Host.Notifications.SetAsync(
+            Host.Notifications.State.Logs, Host.Notifications.State.Wishlist, Host.Notifications.State.Replies, args.Value);
+        return Ui.Section("Circle notifications",
+        [
+            Ui.ListItem("New movie logs", null, Icons.Ticket, logs),
+            Ui.ListItem("Wishlist additions", null, Icons.Schedule, wishlist),
+            Ui.ListItem("New replies", null, Icons.Review, replies),
+            Ui.ListItem("Reactions to your logs", null, Icons.Favorite, reactions),
+            Ui.Secondary(settings.Status, TextRole.BodyMedium),
+            Enabled(Ui.ActionItem("Retry notification setup", null, Icons.Refresh, async (_, _) =>
+            {
+                await Host.Notifications.InitializeAsync();
+            }), !state.IsDemo && !settings.Busy),
+            Ui.ActionItem("Open Android notification settings", null, Icons.CloudDone, (_, _) => AppInfo.Current.ShowSettingsUI())
+        ], "Alerts are for this device and circle only and exclude your own activity. Names and movie titles can appear on your lock screen. Reviews and reply text stay in the app.");
     }
 
     private View DemoSection() => Ui.Section("Demo mode",

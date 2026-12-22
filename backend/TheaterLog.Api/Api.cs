@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace TheaterLog;
 
-public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null, ILogger<HttpApi>? logger = null)
+public sealed class HttpApi(DirectoryService directory, DiaryService diary, GroupQueries groups, IMovies movies, Throttle throttle, WishlistService wishlist, IAppEvents? events = null, ILogger<HttpApi>? logger = null, PushService? push = null)
 {
     [Function("TheaterLog")]
     public async Task<HttpResponseData> Run(
@@ -70,6 +70,11 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         var auth = authValues[0];
         var user = await directory.Authenticate(auth);
         await throttle.Check("requests", user.Id, 180);
+        if (method == "GET" && path is ["notifications", "configuration"])
+            return push?.Configuration() ?? new PushConfiguration(false);
+        if (method == "PUT" && path is ["notifications", "device"])
+            return await (push ?? throw new ApiException(503, "push_unavailable", "Circle notifications are not configured on this server."))
+                .Register(user, await Body<PutPushDevice>(request));
         if (path is ["me"])
         {
             if (method == "GET") return await directory.Me(user.Id);
@@ -101,6 +106,12 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
             {
                 await throttle.Check("movies", user.Id, 60);
                 return await groups.Feed(user.Id, g, request.Query["cursor"], Number(request.Query["limit"], 30));
+            }
+            if (method == "GET" && action == "matches")
+            {
+                await throttle.Check("movies", user.Id, 60);
+                return await groups.Matches(user.Id, g, request.Query["membershipId"] ?? "", request.Query["cursor"],
+                    Number(request.Query["limit"], 30));
             }
         }
         if (method == "DELETE" && path is ["groups", var group, "members", var member])

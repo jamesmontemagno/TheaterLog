@@ -66,6 +66,36 @@ public sealed class HttpTests
         Assert.Empty(logger.Errors);
     }
 
+    [Theory]
+    [InlineData("00000000000000000000000000000000-0000000000000000")]
+    [InlineData("00000000000000000000000000000000-0000000000000000-1")]
+    [InlineData("0123456789abcdef0123456789abcdef-0000000000000000-0")]
+    [InlineData("not-a-trace")]
+    [InlineData("zz")]
+    [InlineData("0123456789abcdef0123456789abcdef-0123456789abcdef-1")]
+    public async Task TraceHeadersNeverBreakRequestsWhenSentryIsEnabled(string traceHeader)
+    {
+        using var sentry = SentrySdk.Init(options =>
+        {
+            options.Dsn = "https://public@sentry.invalid/1";
+            options.TracesSampleRate = 1.0;
+            options.SetBeforeSend((_, _) => null);
+            options.SetBeforeSendTransaction((_, _) => null);
+        });
+        var f = new Fixture();
+        var movies = new FakeMovies();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, movies, f.Throttle, new(f.Store, f.Directory, movies));
+        var user = await f.Directory.CreateIdentity();
+        var request = new Request("GET");
+        request.Headers.Add("Authorization", "Bearer " + user.Credential);
+        request.Headers.Add("sentry-trace", traceHeader);
+        request.Headers.Add("baggage", "sentry-trace_id=00000000000000000000000000000000,sentry-sample_rate=1");
+
+        var response = await api.Run(request, "me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public async Task HttpContractIsCamelCaseAndRequiresAuthentication()
     {
@@ -162,6 +192,28 @@ public sealed class HttpTests
     }
 
     [Fact]
+    public async Task CircleMatchesRouteUsesCamelCaseContract()
+    {
+        var f = new Fixture();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
+        var owner = await f.Directory.CreateIdentity();
+        var friend = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        var joined = await f.Directory.JoinGroup(friend.IdentityId, group.JoinCode!, "Friend");
+        await f.Diary.Put(friend.IdentityId, Security.Id(), f.Input(joined, 9));
+        var read = new Request("GET", query: "?membershipId=" + group.MembershipId);
+        read.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        var response = await api.Run(read, $"groups/{group.Id}/matches");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains($"\"ratings\":[{{\"identityId\":\"{friend.IdentityId}\",\"displayName\":\"Friend\",\"ratingHalfStars\":9}}]", Read(response));
+        Assert.Contains("\"latestAt\":", Read(response));
+        Assert.Contains("\"nextCursor\":null", Read(response));
+        var missing = new Request("GET");
+        missing.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(missing, $"groups/{group.Id}/matches")).StatusCode);
+    }
+
+    [Fact]
     public async Task ReactionRoutesUseCamelCaseContract()
     {
         var f = new Fixture();
@@ -190,6 +242,31 @@ public sealed class HttpTests
         Assert.Equal("{\"reactions\":[]}", Read(cleared));
         Assert.Equal("groups.react", SafeTelemetryProcessor.Operation("PUT", path.Split('/')));
         Assert.Equal("groups.unreact", SafeTelemetryProcessor.Operation("DELETE", path.Split('/')));
+    }
+
+    [Fact]
+    public async Task PushConfigurationAndRegistrationRequireAuthenticationAndDoNotEchoTokens()
+    {
+        var f = new Fixture();
+        using var sender = new NotificationHubSender(new HttpClient(), f.Clock, false, null, null);
+        var push = new PushService(f.Store, sender, f.Clock);
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle,
+            new(f.Store, f.Directory, new FakeMovies()), push: push);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.Run(new Request("GET"), "notifications/configuration")).StatusCode);
+        var user = await f.Directory.CreateIdentity();
+        var config = new Request("GET");
+        config.Headers.Add("Authorization", "Bearer " + user.Credential);
+        Assert.Equal("{\"enabled\":false}", Read(await api.Run(config, "notifications/configuration")));
+        var malformed = new Request("PUT", "{}");
+        malformed.Headers.Add("Authorization", "Bearer " + user.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(malformed, "notifications/device")).StatusCode);
+        var token = new string('a', 64);
+        var disable = new Request("PUT", JsonSerializer.Serialize(new PutPushDevice("apple", token, null, null, false, false), Json.Options));
+        disable.Headers.Add("Authorization", "Bearer " + user.Credential);
+        var response = await api.Run(disable, "notifications/device");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("{\"enabled\":false}", Read(response));
+        Assert.DoesNotContain(token, Read(response));
     }
 
     [Fact]

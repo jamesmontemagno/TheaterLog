@@ -424,11 +424,17 @@ public sealed class PosterCard : PressableView
 
     public void SetCrewViewings(CrewViewingStatus? status)
     {
-        crew.Text = status?.Text;
-        crew.IsVisible = status is not null;
-        crew.TextColor = status?.Viewers is { Count: > 0 } ? Palette.Gold : Palette.OnSurfaceVariant;
+        SetNote(status?.Text, status?.AccessibilityText, status?.Viewers is not { Count: > 0 });
+    }
+
+    /// <summary>A short gold line under the year, such as crew viewings or Circle Matches ratings.</summary>
+    public void SetNote(string? text, string? accessibilityText, bool muted = false)
+    {
+        crew.Text = text;
+        crew.IsVisible = text is not null;
+        crew.TextColor = muted ? Palette.OnSurfaceVariant : Palette.Gold;
         if (BindingContext is not Movie movie) return;
-        Description = $"{movie.Title}, {movie.Year()}" + (status is null ? "" : $". {status.AccessibilityText}");
+        Description = $"{movie.Title}, {movie.Year()}" + (text is null ? "" : $". {accessibilityText ?? text}");
     }
 }
 

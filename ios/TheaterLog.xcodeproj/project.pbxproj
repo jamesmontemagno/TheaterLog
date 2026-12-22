@@ -7,12 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		01758F3EC2B9913D63F5D4A1 /* PushNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01758F3EC2B9913D63F5D4A2 /* PushNotifications.swift */; };
 		B17A926ACA84B1CA3CBAD001 /* AppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */; };
 		1090D2BDBE184F7BAB4D81D0 /* ExtendedDetailsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040AA011CC10484FBADE728C /* ExtendedDetailsStore.swift */; };
 		159020DE6C4C470CB64D39AB /* MovieExtendedDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 480D63D32D5F4F509CB769B5 /* MovieExtendedDetailsView.swift */; };
 		1BBBFD7BBD5C2CC1E1E33DA9 /* KeychainVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46FAA8A12FC091BED56822D9 /* KeychainVault.swift */; };
 		28810D695ACC7CCEB7068EF4 /* DiscoveryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50BE0554A47B107FDAB64E4C /* DiscoveryViews.swift */; };
 		3EC5526FF09CBE7EBB6D43B6 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B3B5A5E14DA308B7CD9E6D8 /* AppModel.swift */; };
+		569612BADCA84C06B1724A46 /* CircleNotificationIntro.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88DA93E630534A88B509CA67 /* CircleNotificationIntro.swift */; };
 		65F99AAABD2B8424F0575FC8 /* DemoModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E85AB4F35CF884D2FD3029F6 /* DemoModeTests.swift */; };
 		6809FDB3A23CC4D36783102D /* UITestFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332799673E0FA5A5A9928570 /* UITestFixture.swift */; };
 		74E728477CCFD006C3B54239 /* TheaterLogUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41259F1DB838B64545059C8 /* TheaterLogUITests.swift */; };
@@ -50,6 +52,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		01758F3EC2B9913D63F5D4A2 /* PushNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotifications.swift; sourceTree = "<group>"; };
 		B17A926ACA84B1CA3CBAD002 /* AppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceTests.swift; sourceTree = "<group>"; };
 		040AA011CC10484FBADE728C /* ExtendedDetailsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedDetailsStore.swift; sourceTree = "<group>"; };
 		26BD13B0A52E3EE7390E70A3 /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Onboarding.swift; sourceTree = "<group>"; };
@@ -64,6 +67,7 @@
 		50BE0554A47B107FDAB64E4C /* DiscoveryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryViews.swift; sourceTree = "<group>"; };
 		592B8AE9D4568F9774385561 /* TheaterLog.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TheaterLog.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7338D32AC6A442583D54FDBB /* TheaterLogTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TheaterLogTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		88DA93E630534A88B509CA67 /* CircleNotificationIntro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircleNotificationIntro.swift; sourceTree = "<group>"; };
 		939746196A45F49ACAE61E99 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A09034F7BA426DB8A24968F2 /* PersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceTests.swift; sourceTree = "<group>"; };
 		A638097594EA47F88BBFA5F0 /* MovieDetailsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieDetailsTests.swift; sourceTree = "<group>"; };
@@ -150,6 +154,7 @@
 			children = (
 				4B3B5A5E14DA308B7CD9E6D8 /* AppModel.swift */,
 				939746196A45F49ACAE61E99 /* Assets.xcassets */,
+				88DA93E630534A88B509CA67 /* CircleNotificationIntro.swift */,
 				32645CD4F026608DFBFC89A2 /* DemoMode.swift */,
 				F1A6A14E37793BE5E6C983CC /* Design.swift */,
 				3CB1E97984E6E167BBAC7611 /* DiaryViews.swift */,
@@ -160,6 +165,7 @@
 				26BD13B0A52E3EE7390E70A3 /* Onboarding.swift */,
 				FB9BCBE835B0DDE22B4BDB3D /* Persistence.swift */,
 				B908B30D096F6CE7F88E6889 /* PrivacyInfo.xcprivacy */,
+				01758F3EC2B9913D63F5D4A2 /* PushNotifications.swift */,
 				F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */,
 				2C9D18D50EE6EC05560722F5 /* TheaterLogApp.swift */,
 				332799673E0FA5A5A9928570 /* UITestFixture.swift */,
@@ -308,6 +314,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3EC5526FF09CBE7EBB6D43B6 /* AppModel.swift in Sources */,
+				569612BADCA84C06B1724A46 /* CircleNotificationIntro.swift in Sources */,
 				9682C5F79512DE591579C4E4 /* DemoMode.swift in Sources */,
 				C8D60433EECC70C771E3ADAE /* Design.swift in Sources */,
 				D76232FF8271D460A11CCB20 /* DiaryViews.swift in Sources */,
@@ -317,6 +324,7 @@
 				159020DE6C4C470CB64D39AB /* MovieExtendedDetailsView.swift in Sources */,
 				D48925683D323D808F16D3FA /* Onboarding.swift in Sources */,
 				AF2B24A3CBC48D5721EA4921 /* Persistence.swift in Sources */,
+				01758F3EC2B9913D63F5D4A1 /* PushNotifications.swift in Sources */,
 				8CFA4CE1CFA810FDB57B2217 /* SettingsView.swift in Sources */,
 				8F383F5FFE5F77B402DB33C1 /* TheaterLogApp.swift in Sources */,
 				6809FDB3A23CC4D36783102D /* UITestFixture.swift in Sources */,
@@ -342,8 +350,10 @@
 		0164846493EEDC854BA27BCA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_ENTITLEMENTS = TheaterLog.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -566,8 +576,10 @@
 		FA18A757705201C4CCD0A6E2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_ENTITLEMENTS = TheaterLog.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;

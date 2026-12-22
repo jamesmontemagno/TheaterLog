@@ -168,7 +168,7 @@ struct ManageCirclesView: View {
             if !model.isOnline {
                 Label("Offline · showing saved circles", systemImage: "wifi.slash")
             } else if model.isSyncing {
-                ProgressView("Updating circles…")
+                LoadingStatus("Updating circles…", systemImage: "person.3")
             }
         }
         .refreshable { await model.sync() }

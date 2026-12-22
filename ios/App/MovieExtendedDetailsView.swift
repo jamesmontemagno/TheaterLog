@@ -66,7 +66,10 @@ struct MovieExtendedDetailsView: View {
             if cached?.unavailable == true {
                 Text("Additional details are unavailable.").font(.footnote).foregroundStyle(.secondary)
             }
-            if loading { ProgressView(cached?.details == nil ? "Loading details..." : "Updating saved details...") }
+            if loading {
+                LoadingStatus(cached?.details == nil ? "Loading details…" : "Updating saved details…",
+                              systemImage: "film")
+            }
             if let message {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("extendedDetailsError")

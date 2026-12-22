@@ -276,6 +276,49 @@ struct PosterCard: View {
     }
 }
 
+struct DiaryOpeningStatus: View {
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "ticket.fill")
+                .font(.system(.largeTitle).weight(.semibold))
+                .imageScale(.large)
+                .foregroundStyle(theme.accent)
+                .accessibilityHidden(true)
+            ProgressView {
+                Text("Opening your diary…").foregroundStyle(.primary)
+            }
+            .tint(theme.accent)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .theaterBackground()
+    }
+}
+
+struct LoadingStatus: View {
+    @Environment(\.appTheme) private var theme
+    let title: LocalizedStringKey
+    let systemImage: String
+
+    init(_ title: LocalizedStringKey, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage).foregroundStyle(theme.accent)
+            Text(title).foregroundStyle(theme.secondary)
+            ProgressView().tint(theme.accent)
+        }
+        .font(.subheadline)
+        .accessibilityRepresentation { ProgressView(title) }
+    }
+}
+
 struct StatusStrip: View {
     @Environment(\.appTheme) private var theme
     let text: String

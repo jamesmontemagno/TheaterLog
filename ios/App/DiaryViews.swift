@@ -225,7 +225,7 @@ struct LogVisitView: View {
     @State private var review = ""
     @State private var location = ""
     @State private var atHome = false
-    @State private var streamingService: ViewingLocation.StreamingService?
+    @State private var homeDetail = ""
     /// Circle IDs to share with; each gets its own linked copy of the visit.
     @State private var selected: Set<String> = []
     /// The circles as shown when the editor opened (or was last reviewed).
@@ -253,7 +253,7 @@ struct LogVisitView: View {
         _review = State(initialValue: editing?.review ?? "")
         _location = State(initialValue: startsAtHome ? "Cinema" : editingLocation ?? (editing == nil ? "Cinema" : ""))
         _atHome = State(initialValue: startsAtHome)
-        _streamingService = State(initialValue: ViewingLocation.StreamingService(location: editingLocation))
+        _homeDetail = State(initialValue: ViewingLocation.homeDetail(editingLocation) ?? "")
     }
     var body: some View {
         NavigationStack {
@@ -302,15 +302,34 @@ struct LogVisitView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("viewingLocationMode")
                     if atHome {
-                        Picker("Streaming service", selection: $streamingService) {
-                            Text("Not specified").tag(nil as ViewingLocation.StreamingService?)
-                            ForEach(ViewingLocation.StreamingService.allCases, id: \.self) { service in
-                                Text(service.rawValue).tag(service)
+                        TextField("TV, disc or streaming service", text: $homeDetail)
+                            .textInputAutocapitalization(.words)
+                            .accessibilityIdentifier("visitHomeDetail")
+                        if homeDetail.count > ViewingLocation.maxHomeDetailLength {
+                            Text("Shorten this to \(ViewingLocation.maxHomeDetailLength.formatted()) characters to enable Save.")
+                                .font(.footnote)
+                                .foregroundStyle(Color.red)
+                                .accessibilityIdentifier("visitHomeDetailLimit")
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(ViewingLocation.homeSuggestions, id: \.self) { suggestion in
+                                    let isSelected = homeDetail.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        .caseInsensitiveCompare(suggestion) == .orderedSame
+                                    Button {
+                                        homeDetail = isSelected ? "" : suggestion
+                                    } label: {
+                                        Label(suggestion, systemImage: "checkmark")
+                                            .labelStyle(HomeSuggestionLabelStyle(isSelected: isSelected))
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(isSelected ? theme.accent : nil)
+                                    .font(.caption)
+                                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                                    .accessibilityIdentifier("homeSuggestion-\(suggestion)")
+                                }
                             }
                         }
-                        .pickerStyle(.menu)
-                        .accessibilityValue(streamingService?.rawValue ?? String(localized: "Not specified"))
-                        .accessibilityIdentifier("visitStreamingService")
                     } else {
                         TextField("Cinema or venue", text: $location)
                             .textInputAutocapitalization(.words)
@@ -385,7 +404,8 @@ struct LogVisitView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") { save() }
-                        .disabled(model.isBusy || needsReview || review.count > 4_000 || (!atHome && location.count > 200))
+                        .disabled(model.isBusy || needsReview || review.count > 4_000 || (!atHome && location.count > 200)
+                                  || (atHome && homeDetail.count > ViewingLocation.maxHomeDetailLength))
                         .accessibilityIdentifier("saveVisit")
                 }
             }
@@ -410,13 +430,24 @@ struct LogVisitView: View {
         var entry = editing ?? Viewing(movieId: movie.id)
         entry.reaction = reaction; entry.ratingHalfStars = rating == 0 ? nil : rating
         entry.seenDate = seenDate; entry.review = review.nilIfEmpty
-        entry.location = atHome ? (streamingService?.location ?? ViewingLocation.home) : location.nilIfEmpty
+        entry.location = atHome ? ViewingLocation.homeLocation(homeDetail) : location.nilIfEmpty
         entry.updatedAt = .now
         do {
             try model.save(entry, movie: movie, circles: shown.filter { selected.contains($0.id) }, editing: edit)
             dismiss()
         }
         catch { savingError = error.localizedDescription }
+    }
+}
+
+/// Shows the checkmark only on the selected home suggestion chip.
+private struct HomeSuggestionLabelStyle: LabelStyle {
+    let isSelected: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            if isSelected { configuration.icon }
+            configuration.title
+        }
     }
 }
 

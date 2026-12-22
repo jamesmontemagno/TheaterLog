@@ -208,7 +208,9 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.hasIdentity {
+            if model.isOpeningDiary {
+                DiaryOpeningStatus()
+            } else if model.hasIdentity {
                 TabView(selection: $selectedTab) {
                     Tab("Circle", systemImage: "person.3.fill", value: 0) {
                         FeedView(showSettings: $settings, isSelected: selectedTab == 0).theaterContentColors(theme: theme)

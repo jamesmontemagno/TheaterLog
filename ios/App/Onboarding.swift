@@ -245,7 +245,7 @@ struct GroupSetupView: View {
                 }
                 .disabled(displayName.trimmed.isEmpty || (joining ? code.trimmed.isEmpty : name.trimmed.isEmpty) ||
                     finishing || joined || model.isBusy || !model.isAuthenticated || !model.directory.canAdd)
-                if joined { ProgressView("Checking circle notifications...") }
+                if joined { LoadingStatus("Checking circle notifications…", systemImage: "bell") }
                 if let setupError { Text(setupError).foregroundStyle(.red) }
             }
             .scrollContentBackground(theme.isRetro ? .hidden : .automatic)

@@ -70,7 +70,7 @@ struct CircleNotificationIntro: View {
                 .background(theme.surface, in: .rect(cornerRadius: theme.radius(16)))
 
                 if enabling {
-                    ProgressView("Updating this device...")
+                    LoadingStatus("Updating this device…", systemImage: "bell")
                 } else if sameCircle && (attempted || alertsSelected) {
                     Text(model.pushStatus).font(.footnote).foregroundStyle(.secondary)
                         .accessibilityAddTraits(.updatesFrequently)

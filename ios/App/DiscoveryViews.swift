@@ -796,7 +796,7 @@ struct MovieDetailView: View {
                         Label("Log a movie viewing", systemImage: "ticket.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
                     }.theaterPrimaryButton(theme: theme).accessibilityIdentifier("logVisit")
                     if !displayed.overview.isEmpty { Text(displayed.overview).foregroundStyle(.secondary).lineSpacing(5) }
-                    let own = model.liveEntries.filter { $0.movieId == movie.id }
+                    let own = model.diaryEntries.filter { $0.movieId == movie.id }
                     if !own.isEmpty {
                         Label("You've seen this \(own.count) \(own.count == 1 ? "time" : "times")", systemImage: "checkmark.seal")
                             .foregroundStyle(theme.accent)

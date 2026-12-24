@@ -2,6 +2,10 @@ import SwiftUI
 import TheaterLogCore
 
 struct DiaryView: View {
+    private enum Destination: Hashable {
+        case favorites
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
     @State private var editing: AppModel.ViewingEdit?
@@ -24,7 +28,7 @@ struct DiaryView: View {
                     }.padding(.vertical, 12)
                 }.listRowBackground(Color.clear)
                 Section {
-                    NavigationLink { FavoritesView() } label: {
+                    NavigationLink(value: Destination.favorites) {
                         Label("Favorites · \(model.favorites.count) \(model.favorites.count == 1 ? "film" : "films")",
                               systemImage: "heart.fill")
                     }
@@ -63,6 +67,11 @@ struct DiaryView: View {
             }
             .scrollContentBackground(.hidden).theaterBackground()
             .navigationTitle("Your diary")
+            .navigationDestination(for: Destination.self) { destination in
+                switch destination {
+                case .favorites: FavoritesView()
+                }
+            }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .refreshable { await model.sync() }
             .onAppear { sort = model.store.diarySort }

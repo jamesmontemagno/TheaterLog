@@ -174,6 +174,12 @@ public sealed class CircleTests
         try
         {
             await h.Session.SelectGroupAsync(B);
+            if (path == "feed")
+            {
+                h.Server.Group = B;
+                await h.Session.SyncAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(h.State.FeedLoaded);
+            }
             await h.Session.SelectGroupAsync(A);
         }
         finally { resume.SetResult(); }
@@ -311,7 +317,7 @@ public sealed class CircleTests
     {
         await using var h = await Open();
         await h.Session.SelectGroupAsync(A);
-        for (var i = 0; i < 51; i++)
+        for (var i = 0; i < 16; i++)
             h.Server.Feed.Add(new($"log{i}", "friend", "Sam", TestData.Film, TestData.Start, 9, null, null, null, TestData.Start));
         await h.Session.SyncAsync();
         Assert.True(h.State.FeedHasMore);
@@ -337,7 +343,7 @@ public sealed class CircleTests
         finally { release.TrySetResult(); }
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => react);
         await h.Session.LoadMoreFeedAsync();
-        Assert.Equal(51, h.State.Feed.Count);
+        Assert.Equal(16, h.State.Feed.Count);
         Assert.False(h.State.FeedHasMore);
         Assert.Empty(h.Server.Requests(HttpMethod.Put, "groups/group-b"));
     }

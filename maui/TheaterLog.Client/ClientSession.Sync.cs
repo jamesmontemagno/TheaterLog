@@ -162,9 +162,10 @@ public sealed partial class ClientSession
 
     /// <summary>
     /// Runs one complete sync: identity check, group adoption, pull, ordered outbox drain, pull, then a best-effort feed
-    /// refresh. Throws on failure after recording it in <see cref="SyncStatus"/>.
+    /// refresh. Only an explicit Watched refresh replaces pages the user is reading.
+    /// Throws on failure after recording it in <see cref="SyncStatus"/>.
     /// </summary>
-    public async Task SyncAsync(CancellationToken cancellation = default)
+    public async Task SyncAsync(CancellationToken cancellation = default, bool refreshWatched = false)
     {
         RequireActive();
         await operation.WaitAsync(cancellation);
@@ -197,11 +198,12 @@ public sealed partial class ClientSession
                 {
                     try
                     {
-                        await RefreshFeedCoreAsync(identityId, active, epoch, selection.CircleRevision, cancellation);
+                        var refreshed = await RefreshFeedCoreAsync(identityId, active, epoch, selection.CircleRevision, cancellation,
+                            automatic: !refreshWatched);
                         if (!SameSelection(selection)) return;
                         await RefreshWishlistCoreAsync(identityId, active, epoch, selection.CircleRevision, false, cancellation);
                         if (!SameSelection(selection)) return;
-                        sync = sync with { FeedError = null };
+                        if (refreshed) sync = sync with { FeedError = null };
                     }
                     catch (Exception error) when (error is not OperationCanceledException || !cancellation.IsCancellationRequested)
                     {

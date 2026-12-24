@@ -59,6 +59,7 @@ struct FeedView: View {
                             if model.feedCursor != nil {
                                 Button("Load earlier visits") { Task { await model.loadMoreFeed() } }
                                     .buttonStyle(.glass).frame(maxWidth: .infinity)
+                                    .disabled(model.isFeedLoading || !model.isOnline)
                             }
                         }
                     } else if !model.groups.isEmpty {
@@ -84,9 +85,16 @@ struct FeedView: View {
             .theaterBackground().navigationTitle("Your circle").navigationBarTitleDisplayMode(.inline)
             .refreshable {
                 if section == "Wishlist" { await model.syncWishlist() }
+                else if model.group != nil { await model.retryFeed() }
                 else { await model.sync() }
             }
-            .task(id: section) { if section == "Wishlist" { await model.syncWishlist() } }
+            .onDisappear { model.endFeedBrowsing() }
+            .task(id: section) {
+                if section == "Wishlist" {
+                    model.endFeedBrowsing()
+                    await model.syncWishlist()
+                }
+            }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .navigationDestination(isPresented: $showSettings) { SettingsView() }
             .navigationDestination(isPresented: $managing) { ManageCirclesView() }
@@ -105,7 +113,7 @@ struct FeedView: View {
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         Task {
                             if section == "Wishlist" { await model.syncWishlist() }
-                            else { await model.sync() }
+                            else { await model.sync(refreshWatched: true) }
                         }
                     }
                     .foregroundStyle(theme.accent)

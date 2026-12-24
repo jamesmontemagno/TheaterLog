@@ -38,6 +38,8 @@ import CryptoKit
     private(set) var wishlistRevision = 0
     var pendingCount: Int { pending.count + wishlistPendingCount }
     @ObservationIgnored private var feedRequest = UUID()
+    @ObservationIgnored private var feedVisit = UUID()
+    @ObservationIgnored private var readingEarlierVisits = false
     @ObservationIgnored private var directoryRequest = UUID()
     @ObservationIgnored private var loadedIdentity: String?
     var pending: [Mutation] = []
@@ -208,6 +210,7 @@ import CryptoKit
             loadedIdentity = identityId
             circleEpoch = UUID()
             feedRequest = UUID()
+            endFeedBrowsing()
             isFeedLoading = false
             feedError = nil
             wishlistEpoch = UUID()
@@ -636,7 +639,7 @@ import CryptoKit
         } catch { show(error) }
     }
 
-    func sync() async {
+    func sync(refreshWatched: Bool = false) async {
         guard !isolated, isAuthenticated, isOnline, !isBusy else { return }
         guard !isSyncing else { syncAgain = true; return }
         isSyncing = true
@@ -664,7 +667,9 @@ import CryptoKit
                 guard epoch == generation else { return }
             }
             startMetadataHydration(epoch: epoch)
-            try await refreshFeed()
+            if refreshWatched || (!readingEarlierVisits && !isFeedLoading) {
+                try await refreshFeed()
+            }
             guard epoch == generation else { return }
             try reload()
             syncFailures = 0
@@ -844,15 +849,20 @@ import CryptoKit
         } catch { store.context.rollback(); show(error) }
     }
 
+    func endFeedBrowsing() {
+        feedVisit = UUID()
+        readingEarlierVisits = false
+    }
+
     func refreshFeed(cursor: String? = nil) async throws {
         guard let group, let identityId, !isDemo, isOnline, !isBusy, isAuthenticated else { return }
-        let request = UUID(), epoch = generation
+        let request = UUID(), epoch = generation, visit = feedVisit
         feedRequest = request
         isFeedLoading = true
         feedError = nil
         defer { if feedRequest == request { isFeedLoading = false } }
         do {
-            var query = [URLQueryItem(name: "limit", value: "50")]
+            var query = [URLQueryItem(name: "limit", value: "15")]
             if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
             let page: FeedPage = try await api.get("groups/\(group.id)/feed", query: query)
             guard epoch == generation, request == feedRequest else { return }
@@ -866,6 +876,7 @@ import CryptoKit
             updated.feedCursors[group.membershipId] = page.nextCursor
             try store.setDirectory(updated)
             try store.context.save(); try reload()
+            readingEarlierVisits = cursor != nil && visit == feedVisit
         } catch {
             guard epoch == generation, request == feedRequest else { return }
             store.context.rollback()

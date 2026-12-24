@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using TheaterLog.App.Design;
 using TheaterLog.App.Services;
 using TheaterLog.Client;
@@ -44,7 +45,7 @@ public sealed class CirclePage : DestinationPage
         selection.Add(Icons.Glyph(Icons.ExpandMore, Palette.Gold), 1);
         choose = Ui.Pressable(selection, "Choose a circle", async (_, _) => await ChooseAsync(), hint: "Switch or manage circles");
         choose.ActionAutomationId = "ChooseCircle";
-        retry = Ui.Button("Retry", ButtonKind.Tonal, Icons.Refresh, async (_, _) => await Run(() => Session.SyncAsync()));
+        retry = Ui.Button("Retry", ButtonKind.Tonal, Icons.Refresh, async (_, _) => await Run(() => Session.SyncAsync(refreshWatched: true)));
         retry.AutomationId = "RetryCircle";
         loadMore = Ui.Button("Load earlier visits", ButtonKind.Tonal, Icons.History, async (_, _) => await Run(() => Session.LoadMoreFeedAsync(), loadMore, "Loading…"));
         loadMore.Margin = new Thickness(Theme.PagePadding, 4, Theme.PagePadding, 24);
@@ -93,6 +94,7 @@ public sealed class CirclePage : DestinationPage
         };
         sections.SelectionChanged += async (_, _) =>
         {
+            if (sections.SelectedIndex == 1) Session.EndFeedBrowsing();
             refresh.Content = sections.SelectedIndex == 0 ? feed : wishlist;
             Render(State);
             if (sections.SelectedIndex == 1)
@@ -105,6 +107,7 @@ public sealed class CirclePage : DestinationPage
             {
                 if (sections.SelectedIndex == 1)
                     await RefreshWishlistAndCrewAsync();
+                else if (State.Group is not null) await Session.RefreshFeedAsync();
                 else await Session.SyncAsync();
             });
             refresh.IsRefreshing = false;
@@ -132,7 +135,7 @@ public sealed class CirclePage : DestinationPage
 
         var sync = Ui.IconButton(Icons.Refresh, "Sync now", async (_, _) => await Run(async () =>
         {
-            await Session.SyncAsync();
+            await Session.SyncAsync(refreshWatched: true);
             if (sections.SelectedIndex == 1) await UpdateCrewViewingsAsync(State, refresh: true);
         }));
         var settings = Ui.IconButton(Icons.Settings, "Settings", async (_, _) => await Nav.Go(Routes.Settings));
@@ -222,7 +225,16 @@ public sealed class CirclePage : DestinationPage
                 : Ui.EmptyState(Icons.CloudOff, "Visits unavailable", "Reconnect or retry to see this circle’s visits.");
         }
         loadMore.IsVisible = state.FeedHasMore;
-        if (!ReferenceEquals(shown, state.Feed)) feed.ItemsSource = shown = state.Feed;
+        if (!ReferenceEquals(shown, state.Feed))
+        {
+            if (!switched && feed.ItemsSource is ObservableCollection<FeedItem> visits &&
+                visits.Count < state.Feed.Count && visits.SequenceEqual(state.Feed.Take(visits.Count), ReferenceEqualityComparer.Instance))
+            {
+                foreach (var item in state.Feed.Skip(visits.Count)) visits.Add(item);
+            }
+            else feed.ItemsSource = new ObservableCollection<FeedItem>(state.Feed);
+            shown = state.Feed;
+        }
         wishlistStatus.IsVisible = showingWishlist;
         wishlistStatus.Text = Session.WishlistLoading ? "Loading wishlist…" :
             !state.Sync.IsOnline ? "Cached wishlist · Offline" :
@@ -276,6 +288,7 @@ public sealed class CirclePage : DestinationPage
     protected override void OnDisappearing()
     {
         pageVisible = false;
+        Session.EndFeedBrowsing();
         checkedPushMembership = null;
         pushIntroCheck?.Cancel();
         UpdateCrewViewings(State);

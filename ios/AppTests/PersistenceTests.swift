@@ -91,16 +91,70 @@ struct CirclePersistenceTests {
     let b = DemoCatalog.family
     let movie = DemoCatalog.movies[0]
 
-    private func model(_ transport: any HTTPTransport) throws -> AppModel {
+    private func model(_ transport: any HTTPTransport, isolated: Bool = true) throws -> AppModel {
         let store = try LocalStore(inMemory: true)
         store.state.identityId = DemoCatalog.identityId
         try store.setDirectory(DemoCatalog.directory)
         try store.context.save()
         let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
-        let model = AppModel(store: store, isolated: true, apiClient: api)
+        let model = AppModel(store: store, isolated: isolated, apiClient: api)
         model.isAuthenticated = true
         try model.reload()
         return model
+    }
+
+    private func watchedVisits() throws -> [FeedItem] {
+        let sample = try #require(DemoCatalog.friendFeed().first)
+        return (0..<31).map { index in
+            var item = sample
+            item.id = "visit-\(index)"
+            item.updatedAt = sample.updatedAt.addingTimeInterval(-Double(index))
+            return item
+        }
+    }
+
+    @Test func watchedPagesSurviveAutomaticSyncUntilRefreshOrExit() async throws {
+        let visits = try watchedVisits()
+        let transport = DirectoryTransport(groups: [a, b], feed: visits)
+        let model = try model(transport, isolated: false)
+        await model.retryFeed()
+        #expect(await transport.requests == ["/api/v1/groups/\(a.id)/feed"])
+        #expect(model.feed.count == 15)
+        await model.loadMoreFeed()
+        #expect(model.feed.count == 30)
+        await model.loadMoreFeed()
+        #expect(model.feed.map(\.id) == visits.map(\.id))
+        #expect(model.feedCursor == nil)
+
+        await model.sync()
+        #expect(model.completedSyncs == 1)
+        #expect(model.feed.count == 31)
+        #expect(await transport.feedQueries == ["limit=15", "limit=15&cursor=15", "limit=15&cursor=30"])
+        await model.sync(refreshWatched: true)
+        #expect(model.feed.count == 15)
+        await model.loadMoreFeed()
+        #expect(model.feed.count == 30)
+        model.endFeedBrowsing()
+        await model.sync()
+        #expect(model.feed.count == 15)
+    }
+
+    @Test func failedWatchedRefreshPreservesEarlierVisitsAndCursor() async throws {
+        let transport = try DirectoryTransport(groups: [a, b], feed: watchedVisits())
+        let model = try model(transport)
+        await model.retryFeed()
+        await model.loadMoreFeed()
+        await transport.failNextFeed()
+        await model.retryFeed()
+        #expect(model.feedError != nil)
+        #expect(model.feed.count == 30)
+        #expect(model.feedCursor == "30")
+        await model.loadMoreFeed()
+        #expect(model.feed.count == 31)
+        #expect(model.feedError == nil)
+        await model.retryFeed()
+        #expect(model.feed.count == 15)
+        #expect(model.feedCursor == "15")
     }
 
     @Test func inactiveWritesSurviveRestartAndUseOriginalMembershipOnReconnect() async throws {
@@ -444,6 +498,9 @@ struct CirclePersistenceTests {
 /// as if another device joined a circle in between.
 private actor DirectoryTransport: HTTPTransport {
     private(set) var requests: [String] = []
+    private(set) var feedQueries: [String] = []
+    private let feed: [FeedItem]
+    private var failFeed = false
     private var groups: [Group]
     private let afterSync: [Group]?
     private let visit: Viewing?
@@ -451,9 +508,10 @@ private actor DirectoryTransport: HTTPTransport {
     private var gate: CheckedContinuation<Void, Never>?
     private var observer: CheckedContinuation<Void, Never>?
 
-    init(groups: [Group], afterSync: [Group]? = nil, visit: Viewing? = nil) {
-        self.groups = groups; self.afterSync = afterSync; self.visit = visit
+    init(groups: [Group], afterSync: [Group]? = nil, visit: Viewing? = nil, feed: [FeedItem] = []) {
+        self.groups = groups; self.afterSync = afterSync; self.visit = visit; self.feed = feed
     }
+    func failNextFeed() { failFeed = true }
     func holdDirectoryReads() { holding = true }
     func waitForHeldRequest() async {
         if gate != nil { return }
@@ -481,7 +539,18 @@ private actor DirectoryTransport: HTTPTransport {
             let list = String(decoding: try Wire.encoder().encode(items), as: UTF8.self)
             data = Data("{\"items\":\(list),\"nextCursor\":\"sync-1\",\"hasMore\":false}".utf8)
             if first, let afterSync { groups = afterSync }
-        } else if url.lastPathComponent == "feed" || url.lastPathComponent == "wishlist" {
+        } else if url.lastPathComponent == "feed" {
+            feedQueries.append(url.query ?? "")
+            if failFeed { failFeed = false; throw URLError(.notConnectedToInternet) }
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let offset = Int(query.first { $0.name == "cursor" }?.value ?? "0") ?? 0
+            let limit = try #require(Int(query.first { $0.name == "limit" }?.value ?? ""))
+            let items = Array(feed.dropFirst(offset).prefix(limit))
+            let list = String(decoding: try Wire.encoder().encode(items), as: UTF8.self)
+            let next = offset + items.count
+            let cursor = next < feed.count ? "\"\(next)\"" : "null"
+            data = Data("{\"items\":\(list),\"nextCursor\":\(cursor)}".utf8)
+        } else if url.lastPathComponent == "wishlist" {
             data = Data(#"{"items":[],"nextCursor":null}"#.utf8)
         } else {
             status = 404

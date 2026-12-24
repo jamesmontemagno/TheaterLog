@@ -8,7 +8,7 @@ namespace TheaterLog.Client;
 public sealed partial class ClientSession
 {
     public const int MaxQueryLength = 120;
-    private const int FeedPageSize = 50;
+    private const int FeedPageSize = 15;
     private const int HydrationBatch = 8;
     private const int HydrationReserve = 10;
     private readonly ConcurrentDictionary<int, Task<Movie?>> movieRequests = new();
@@ -201,7 +201,17 @@ public sealed partial class ClientSession
         await PublishAsync();
     }
 
-    private long feedRequest;
+    // Serialize cursor reads through cache commits without making a new circle wait for the previous one.
+    private sealed class FeedPaging
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public long Visit;
+        public long? ReadingVisit;
+    }
+
+    private volatile FeedPaging feedPaging = new();
+
+    public void EndFeedBrowsing() => Interlocked.Increment(ref feedPaging.Visit);
 
     public async Task RefreshFeedAsync(CancellationToken cancellation = default)
     {
@@ -228,33 +238,51 @@ public sealed partial class ClientSession
     {
         var identityId = RequireActive();
         var expected = State;
-        if (expected.Group is not { } group) return;
-        var scope = await store.ScopeAsync(identityId);
-        GuardSelection(expected);
-        if (scope.FeedCursor is not { } cursor) return;
+        if (expected.Group is not { } group || !expected.FeedHasMore) return;
+        var paging = feedPaging;
+        var visit = Interlocked.Read(ref paging.Visit);
         var epoch = Interlocked.Read(ref generation);
-        var signature = DiaryMath.SharingSignature(group);
-        var page = await FeedPageAsync(identityId, group, cursor, epoch, expected.CircleRevision, cancellation);
-        if (page is null) return;
-        if (DiaryMath.SharingSignature(State.Group) != signature) return;
-        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: true, expected.CircleRevision);
+        await paging.Gate.WaitAsync(cancellation);
+        try
+        {
+            var scope = await store.ScopeAsync(identityId);
+            GuardSelection(expected);
+            if (scope.FeedCursor is not { } cursor) return;
+            var signature = DiaryMath.SharingSignature(group);
+            var page = await FeedPageAsync(identityId, group, cursor, epoch, expected.CircleRevision, cancellation);
+            if (page is null || DiaryMath.SharingSignature(State.Group) != signature) return;
+            await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: true, expected.CircleRevision);
+            paging.ReadingVisit = visit;
+        }
+        finally { paging.Gate.Release(); }
         await PublishAsync();
     }
 
-    private async Task RefreshFeedCoreAsync(string identityId, Group group, long epoch, long revision, CancellationToken cancellation)
+    private async Task<bool> RefreshFeedCoreAsync(string identityId, Group group, long epoch, long revision,
+        CancellationToken cancellation, bool automatic = false)
     {
-        var signature = DiaryMath.SharingSignature(group);
-        var page = await FeedPageAsync(identityId, group, null, epoch, revision, cancellation);
-        if (page is null) return;
-        var current = await store.ScopeAsync(identityId);
-        if (DiaryMath.SharingSignature(current.Group) != signature) return;
-        await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: false, revision);
+        var paging = feedPaging;
+        if (!await paging.Gate.WaitAsync(automatic ? 0 : Timeout.Infinite, cancellation)) return false;
+        try
+        {
+            if (automatic && paging.ReadingVisit == Interlocked.Read(ref paging.Visit)) return false;
+            Guard(epoch);
+            if (State.CircleRevision != revision) throw new OperationCanceledException("Circle changed.");
+            var signature = DiaryMath.SharingSignature(group);
+            var page = await FeedPageAsync(identityId, group, null, epoch, revision, cancellation);
+            if (page is null) return false;
+            var current = await store.ScopeAsync(identityId);
+            if (DiaryMath.SharingSignature(current.Group) != signature) return false;
+            await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: false, revision);
+            paging.ReadingVisit = null;
+            return true;
+        }
+        finally { paging.Gate.Release(); }
     }
 
     private async Task<Page<FeedItem>?> FeedPageAsync(string identityId, Group group, string? cursor, long epoch, long revision,
         CancellationToken cancellation)
     {
-        var request = Interlocked.Increment(ref feedRequest);
         var path = $"groups/{Uri.EscapeDataString(group.Id)}/feed?limit={FeedPageSize.ToString(CultureInfo.InvariantCulture)}";
         if (cursor is not null) path += "&cursor=" + Uri.EscapeDataString(cursor);
         try
@@ -273,8 +301,7 @@ public sealed partial class ClientSession
             return null;
         }
 
-        bool Stale() => Interlocked.Read(ref generation) != epoch || State.CircleRevision != revision ||
-            request != Interlocked.Read(ref feedRequest);
+        bool Stale() => Interlocked.Read(ref generation) != epoch || State.CircleRevision != revision;
     }
 
     /// <summary>

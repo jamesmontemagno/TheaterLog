@@ -385,6 +385,21 @@ public sealed class SyncTests
     }
 
     [Fact]
+    public async Task SuccessfulAppendClearsAnEarlierFeedError()
+    {
+        await using var h = await WithFeed(31);
+        h.Server.Intercept = r => r.Path.EndsWith("/feed") ? TestData.Error(HttpStatusCode.ServiceUnavailable) : null;
+        await h.Session.SyncAsync(refreshWatched: true);
+        Assert.NotNull(h.State.Sync.FeedError);
+        h.Server.Intercept = null;
+
+        await h.Session.LoadMoreFeedAsync();
+
+        Assert.Equal(30, h.State.Feed.Count);
+        Assert.Null(h.State.Sync.FeedError);
+    }
+
+    [Fact]
     public async Task AutomaticSyncContinuesDuringAppendAndResumesFeedAfterLeavingWatched()
     {
         await using var h = await WithFeed(16);

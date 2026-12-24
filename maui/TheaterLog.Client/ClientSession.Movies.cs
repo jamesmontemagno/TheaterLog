@@ -253,6 +253,7 @@ public sealed partial class ClientSession
             if (page is null || DiaryMath.SharingSignature(State.Group) != signature) return;
             await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: true, expected.CircleRevision);
             paging.ReadingVisit = visit;
+            if (SameSelection(expected)) sync = sync with { FeedError = null };
         }
         finally { paging.Gate.Release(); }
         await PublishAsync();

@@ -603,6 +603,20 @@ import XCTest
         let favorite = app.buttons["toggleFavorite"]
         XCTAssertTrue(favorite.waitForExistence(timeout: 5))
         XCTAssertEqual(favorite.label, "Remove from Favorites")
+        XCTAssertTrue(app.navigationBars["Arrival"].waitForExistence(timeout: 5))
+
+        let favoritesReappeared = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true"), object: app.navigationBars["Favorites"])
+        favoritesReappeared.isInverted = true
+        XCTAssertEqual(XCTWaiter.wait(for: [favoritesReappeared], timeout: 2), .completed)
+        XCTAssertTrue(favorite.isHittable)
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 5))
+        XCTAssertTrue(arrival.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Your diary"].waitForExistence(timeout: 5))
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
     }
 
     func testCrewReviewCanExpandOnMovieDetails() {

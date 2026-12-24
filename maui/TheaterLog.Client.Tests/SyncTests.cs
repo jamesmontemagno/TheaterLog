@@ -303,26 +303,130 @@ public sealed class SyncTests
         Assert.Empty(harness.State.Diary);
     }
 
-    [Fact]
-    public async Task FeedLoadsInPagesAndClearsWhenTheCircleIsGone()
+    private static async Task<Harness> WithFeed(int count)
     {
-        await using var harness = await Harness.CreateAsync();
+        var harness = await Harness.CreateAsync();
         harness.Server.Group = TestData.Circle;
-        for (var i = 0; i < 60; i++)
+        for (var i = 0; i < count; i++)
             harness.Server.Feed.Add(new FeedItem($"feed-{i:00}", "friend", "Sam", TestData.Film, TestData.Start.AddDays(-i),
                 8, "liked", null, null, TestData.Start));
 
         await harness.Session.SyncAsync();
-        Assert.Equal(50, harness.State.Feed.Count);
+        return harness;
+    }
+
+    [Fact]
+    public async Task FeedLoadsInPagesAndClearsWhenTheCircleIsGone()
+    {
+        await using var harness = await WithFeed(31);
+        var first = harness.State.Feed;
+        Assert.Equal(15, first.Count);
         Assert.True(harness.State.FeedHasMore);
 
         await harness.Session.LoadMoreFeedAsync();
-        Assert.Equal(60, harness.State.Feed.Count);
+        Assert.Equal(30, harness.State.Feed.Count);
+        Assert.Same(first[0], harness.State.Feed[0]);
+        Assert.True(harness.State.FeedHasMore);
+
+        await harness.Session.LoadMoreFeedAsync();
+        Assert.Equal(harness.Server.Feed.Select(f => f.Id), harness.State.Feed.Select(f => f.Id));
         Assert.False(harness.State.FeedHasMore);
+        var all = harness.State.Feed;
+        await harness.Session.SyncAsync();
+        Assert.Same(all, harness.State.Feed);
+        Assert.Equal(["?limit=15", "?limit=15&cursor=15", "?limit=15&cursor=30"],
+            harness.Server.Requests(HttpMethod.Get, $"groups/{TestData.Circle.Id}/feed").Select(r => r.Query));
 
         harness.Server.Group = null;
         await harness.Session.SyncAsync();
         Assert.Null(harness.State.Group);
         Assert.Empty(harness.State.Feed);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    public async Task FeedPullOnlyReadsTheFirstPageAndStopsWithoutACursor(int count)
+    {
+        await using var h = await WithFeed(count);
+        h.Server.Log.Clear();
+        await h.Session.RefreshFeedAsync();
+        await h.Session.LoadMoreFeedAsync();
+        Assert.Equal(count, h.State.Feed.Count);
+        Assert.False(h.State.FeedHasMore);
+        var request = Assert.Single(h.Server.Log);
+        Assert.Equal($"groups/{TestData.Circle.Id}/feed", request.Path);
+        Assert.Equal("?limit=15", request.Query);
+    }
+
+    [Fact]
+    public async Task FailedPagesKeepTheCursorAndOnlySuccessfulRefreshResetsBrowsing()
+    {
+        await using var h = await WithFeed(31);
+        h.Server.Offline = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => h.Session.LoadMoreFeedAsync());
+        h.Server.Offline = false;
+        await h.Session.LoadMoreFeedAsync();
+        Assert.Equal(30, h.State.Feed.Count);
+        h.Server.Offline = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => h.Session.RefreshFeedAsync());
+        h.Server.Offline = false;
+        await h.Session.SyncAsync();
+        Assert.Equal(30, h.State.Feed.Count);
+        await h.Session.LoadMoreFeedAsync();
+        Assert.Equal(31, h.State.Feed.Count);
+
+        await h.Session.RefreshFeedAsync();
+        Assert.Equal(15, h.State.Feed.Count);
+        await h.Session.LoadMoreFeedAsync();
+        Assert.Equal(30, h.State.Feed.Count);
+        await h.Session.SyncAsync(refreshWatched: true);
+        Assert.Equal(15, h.State.Feed.Count);
+    }
+
+    [Fact]
+    public async Task SuccessfulAppendClearsAnEarlierFeedError()
+    {
+        await using var h = await WithFeed(31);
+        h.Server.Intercept = r => r.Path.EndsWith("/feed") ? TestData.Error(HttpStatusCode.ServiceUnavailable) : null;
+        await h.Session.SyncAsync(refreshWatched: true);
+        Assert.NotNull(h.State.Sync.FeedError);
+        h.Server.Intercept = null;
+
+        await h.Session.LoadMoreFeedAsync();
+
+        Assert.Equal(30, h.State.Feed.Count);
+        Assert.Null(h.State.Sync.FeedError);
+    }
+
+    [Fact]
+    public async Task AutomaticSyncContinuesDuringAppendAndResumesFeedAfterLeavingWatched()
+    {
+        await using var h = await WithFeed(16);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Server.Log.Clear();
+        h.Server.AfterResponse = async r =>
+        {
+            if (!r.Path.EndsWith("/feed") || !r.Query.Contains("cursor=")) return;
+            started.TrySetResult();
+            await release.Task;
+        };
+        var append = h.Session.LoadMoreFeedAsync();
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await h.Session.SyncAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains(h.Server.Log, r => r.Path == "me");
+            Assert.Contains(h.Server.Log, r => r.Path == "sync");
+            Assert.Contains(h.Server.Log, r => r.Path.EndsWith("/wishlist"));
+            Assert.Single(h.Server.Log, r => r.Path.EndsWith("/feed"));
+            h.Session.EndFeedBrowsing();
+        }
+        finally { release.TrySetResult(); }
+        await append;
+        Assert.Equal(16, h.State.Feed.Count);
+        await h.Session.SyncAsync();
+        Assert.Equal(15, h.State.Feed.Count);
     }
 }

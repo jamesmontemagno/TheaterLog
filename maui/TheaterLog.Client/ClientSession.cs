@@ -363,6 +363,7 @@ public sealed partial class ClientSession : IAsyncDisposable
         var directory = snapshot.Scope.Directory;
         if (State.IdentityId != id || State.CircleRevision != directory.Revision)
         {
+            feedPaging = new();
             sync = currentSync = sync with { FeedError = null };
             wishlistError = null;
             wishlistLoading = false;
@@ -387,8 +388,13 @@ public sealed partial class ClientSession : IAsyncDisposable
         var feedJson = snapshot.FeedJson;
         // Optimistic social actions are presentation-only until confirmed. Never persist a
         // speculative reaction or roll a stale failure back over a newer feed page.
-        IReadOnlyList<FeedItem> feed = sameScope && !hadPreview && publishedFeed.SequenceEqual(feedJson)
-            ? previous.Feed : snapshot.Feed;
+        IReadOnlyList<FeedItem> feed = snapshot.Feed;
+        if (sameScope && !hadPreview && publishedFeed.Count <= feedJson.Count &&
+            publishedFeed.SequenceEqual(feedJson.Take(publishedFeed.Count)))
+        {
+            feed = publishedFeed.Count == feedJson.Count ? previous.Feed
+                : [.. previous.Feed, .. snapshot.Feed.Skip(publishedFeed.Count)];
+        }
         hadPreview = false;
         foreach (var (key, preview) in previews)
         {

@@ -24,7 +24,7 @@ import XCTest
     }
 
     private func checkTabSelections(in app: XCUIApplication, theme: String) {
-        for name in ["Discover", "Log", "Diary", "Circle"] {
+        for name in ["Discover", "Log", "My Log", "Circle"] {
             let tab = app.tabBars.buttons[name]
             XCTAssertTrue(tab.waitForExistence(timeout: 5))
             tab.tap()
@@ -202,6 +202,7 @@ import XCTest
         app.launchArguments = ["-ui-testing"]
         app.launch()
         XCTAssertTrue(app.staticTexts["welcomeTitle"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["createIdentity"].label, "Start My Log")
         app.buttons["recoverIdentity"].tap()
         XCTAssertTrue(app.secureTextFields["recoveryCodeInput"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["submitRecovery"].isEnabled)
@@ -436,7 +437,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
         app.launch()
-        app.tabBars.buttons["Diary"].tap()
+        app.tabBars.buttons["My Log"].tap()
         let entry = app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"]
         entry.tap()
 
@@ -533,7 +534,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
         app.launch()
-        app.tabBars.buttons["Diary"].tap()
+        app.tabBars.buttons["My Log"].tap()
         app.buttons["diary-entry-00000000-0000-0000-0000-000000000042"].tap()
 
         let reviewLimit = app.staticTexts["visitReviewLimit"]
@@ -593,7 +594,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
-        app.tabBars.buttons["Diary"].tap()
+        app.tabBars.buttons["My Log"].tap()
         let open = app.buttons["openFavorites"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
@@ -615,7 +616,7 @@ import XCTest
         XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 5))
         XCTAssertTrue(arrival.waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Your diary"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["My Log"].waitForExistence(timeout: 5))
         XCTAssertTrue(open.waitForExistence(timeout: 5))
     }
 
@@ -655,7 +656,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
-        app.tabBars.buttons["Diary"].tap()
+        app.tabBars.buttons["My Log"].tap()
 
         let open = app.buttons["openDiaryWrapped"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
@@ -767,8 +768,8 @@ import XCTest
         let sheetDismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.buttons["saveVisit"])
         XCTAssertEqual(XCTWaiter.wait(for: [sheetDismissed], timeout: 15), .completed)
-        XCTAssertTrue(app.tabBars.buttons["Diary"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["Diary"].tap()
+        XCTAssertTrue(app.tabBars.buttons["My Log"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["My Log"].tap()
 
         let entries = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-"))
         let twoEntries = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: entries)
@@ -802,7 +803,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
         app.launch()
-        app.tabBars.buttons["Diary"].tap()
+        app.tabBars.buttons["My Log"].tap()
         XCTAssertTrue(app.staticTexts["2025 · 1 visit · 1 film"].waitForExistence(timeout: 10))
     }
 
@@ -817,7 +818,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
-        app.tabBars.buttons["Diary"].tap()
+        app.tabBars.buttons["My Log"].tap()
         let sort = app.buttons["sortDiary"]
         XCTAssertTrue(sort.waitForExistence(timeout: 10))
         let entries = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-"))
@@ -832,7 +833,7 @@ import XCTest
         app.buttons["Rating: lowest first"].tap()
         XCTAssertEqual(sort.value as? String, "Rating: lowest first")
         app.tabBars.buttons["Discover"].tap()
-        app.tabBars.buttons["Diary"].tap()
+        app.tabBars.buttons["My Log"].tap()
         XCTAssertEqual(sort.value as? String, "Rating: lowest first")
         sort.tap()
         app.buttons["Rating: highest first"].tap()

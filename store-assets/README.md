@@ -4,6 +4,8 @@ Run `python3 store-assets/generate_assets.py` from the repository root to regene
 
 The compositions retain real demo-mode app screens but crop out the status bar and the demo-only banner. They are portrait screenshots; no landscape screenshots are included.
 
+The checked-in captures and compositions still show the former Diary label. Recapture both apps and regenerate the compositions before publishing the My Log rename.
+
 ## iOS (`ios/`)
 
 - `app-store/iphone-6.3/`: five portrait screenshots at 1206 × 2622.
@@ -30,7 +32,7 @@ Suggested Play Console alt text:
 | `01-private-circle` | Circle feed showing friends' recent movie viewings with reactions, star ratings, and short reviews. |
 | `02-friends-reactions` | Movie detail page for Arrival with a log button, your viewing count, and the circle's 4.8 average rating. |
 | `03-log-a-viewing` | Log a movie viewing form with reaction choices, a five-star rating, date, and cinema venue. |
-| `04-personal-diary` | Personal diary with cinema visit totals and a list of logged movies, ratings, and venues. |
+| `04-personal-diary` | Personal log with cinema visit totals and a list of logged movies, ratings, and venues. |
 | `05-find-your-next-film` | Discover screen with movie search, upcoming and recent search tabs, and a grid of sample film posters. |
 
 ### Recapturing Android screens
@@ -48,7 +50,7 @@ Suggested Play Console alt text:
    adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
    ```
 
-3. Capture Circle, a movie detail, the Log form, Diary, and Discover with `adb exec-out screencap -p`, saving them over the matching `android/source-captures/phone-*.png` files.
+3. Capture Circle, a movie detail, the Log form, My Log, and Discover with `adb exec-out screencap -p`, saving them over the matching `android/source-captures/phone-*.png` files.
 
 The generator expects the 1080 × 2424 layout: it drops the 142 px status bar and the 110 px demo banner. The movie detail screen has no banner, so it drops the same height of blank space just above the navigation bar instead, which keeps every Android screenshot the same size.
 

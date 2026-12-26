@@ -32,7 +32,7 @@ public sealed class DiaryPage : DestinationPage
     private string? sortIdentity;
     private DiarySort? shownSort;
 
-    public DiaryPage(SessionHost host) : base(host, "Diary")
+    public DiaryPage(SessionHost host) : base(host, "My Log")
     {
         var attentionRow = new Grid
         {
@@ -92,14 +92,14 @@ public sealed class DiaryPage : DestinationPage
             EmptyView = Ui.EmptyState(Icons.Ticket, "Your opening night awaits",
                 "Find a film in Discover, then log your first cinema visit. Repeat visits get their own ticket.")
         };
-        var export = Ui.IconButton(Icons.Share, "Export diary", async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export())));
+        var export = Ui.IconButton(Icons.Share, "Export log", async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export())));
         export.AutomationId = "ExportDiary";
-        sortButton = Ui.IconButton(Icons.Swap, "Sort diary", async (_, _) => await Run(ChooseSort));
+        sortButton = Ui.IconButton(Icons.Swap, "Sort log", async (_, _) => await Run(ChooseSort));
         sortButton.AutomationId = "SortDiary";
         Body = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
-            Children = { Header("Your diary", sortButton, export), Row(list) }
+            Children = { Header("My Log", sortButton, export), Row(list) }
         };
     }
 
@@ -111,7 +111,7 @@ public sealed class DiaryPage : DestinationPage
             var saved = state.IsDemo ? null : Preferences.Default.Get($"theaterlog.diarySort.{sortIdentity}", "");
             sort = Enum.TryParse<DiarySort>(saved, out var value) && Enum.IsDefined(value) ? value : DiarySort.NewestSeen;
         }
-        var sortDescription = $"Sort diary: {DiaryPresentation.SortTitle(sort)}";
+        var sortDescription = $"Sort log: {DiaryPresentation.SortTitle(sort)}";
         SemanticProperties.SetDescription(sortButton, sortDescription);
         ToolTipProperties.SetText(sortButton, sortDescription);
         var counts = DiaryPresentation.Counts(state.Diary.Select(e => e.Value));
@@ -154,7 +154,7 @@ public sealed class DiaryPage : DestinationPage
     private async Task ChooseSort()
     {
         var options = Enum.GetValues<DiarySort>();
-        var choice = await DisplayActionSheetAsync($"Sort diary · {DiaryPresentation.SortTitle(sort)}", "Cancel", null,
+        var choice = await DisplayActionSheetAsync($"Sort log · {DiaryPresentation.SortTitle(sort)}", "Cancel", null,
             options.Select(DiaryPresentation.SortTitle).ToArray());
         var selected = Array.FindIndex(options, value => DiaryPresentation.SortTitle(value) == choice);
         if (selected < 0) return;
@@ -171,7 +171,7 @@ public sealed class DiaryPage : DestinationPage
     {
         var movie = State.MovieOrPlaceholder(entry.Value.MovieId);
         var destinations = State.Destinations(entry);
-        var removal = destinations.Count == 0 ? "your diary" : $"your diary and {DiaryMath.JoinNames(destinations.Select(State.CircleLabel))}";
+        var removal = destinations.Count == 0 ? "your log" : $"your log and {DiaryMath.JoinNames(destinations.Select(State.CircleLabel))}";
         const string edit = "Edit visit", open = "Open movie", remove = "Delete visit";
         var choice = await DisplayActionSheetAsync(movie.Title, "Cancel", State.CanEdit ? remove : null,
             State.CanEdit ? [edit, open] : [open]);

@@ -26,7 +26,7 @@ public sealed class MainShell : Shell
                 Destination<CirclePage>(services, "Circle", "circle", Icons.Groups),
                 Destination<DiscoverPage>(services, "Discover", "discover", Icons.Search),
                 Destination<LogPage>(services, "Log", "log", Icons.AddCircle),
-                Destination<DiaryPage>(services, "Diary", "diary", Icons.Ticket)
+                Destination<DiaryPage>(services, "My Log", "diary", Icons.Ticket)
             }
         };
         Items.Add(bar);

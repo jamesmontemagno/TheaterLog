@@ -85,7 +85,7 @@ public sealed partial class SettingsPage : SettingsSurface
     [
         Ui.ListItem("Sample movies and friends",
             "Logs and edits stay in memory and reset when the app restarts. No server or secure storage is used.", Icons.Slideshow, iconColor: Palette.Gold),
-        Ui.ActionItem("Reset demo data", "Start over with the original sample diary", Icons.Restart, async (_, _) =>
+        Ui.ActionItem("Reset demo data", "Start over with the original sample log", Icons.Restart, async (_, _) =>
         {
             if (await Run(() => Session.ResetDemoAsync())) Toast("Demo data reset");
         })
@@ -111,7 +111,7 @@ public sealed class ManageCirclesPage(SessionHost host) : SettingsSurface(host, 
             rows.Add(Ui.ActionItem("Retry", null, Icons.Refresh, async (_, _) => await Run(() => Session.SyncAsync())));
         }
         else if (count == 0)
-            rows.Add(Ui.Secondary(state.Sync.IsSyncing ? "Loading circles…" : "No circles yet. Your diary works on its own."));
+            rows.Add(Ui.Secondary(state.Sync.IsSyncing ? "Loading circles…" : "No circles yet. Your log works on its own."));
         if (state.Group is null && count > 0)
             rows.Add(Ui.Secondary("Choose a circle and tap Make Active. Until then, new visits stay private."));
         foreach (var group in state.Groups)
@@ -277,7 +277,7 @@ public sealed partial class CircleDetailsPage(SessionHost host) : SettingsSurfac
         if (!owner)
         {
             rows.Add(Enabled(Ui.ActionItem("Leave circle", null, Icons.Logout, async (_, _) => await Destructive($"Leave {label}?",
-                "Your diary stays private. Your circle shares are removed. Previously downloaded copies may remain on other devices until they reconnect.",
+                "Your log stays private. Your circle shares are removed. Previously downloaded copies may remain on other devices until they reconnect.",
                 async () => { await Session.LeaveGroupAsync(target: group); await Nav.Back(); }, null, "Leave"), destructive: true), admin));
         }
         return Ui.Section("Your circle", rows, demo ? "Circle administration is disabled in demo mode." : null);
@@ -303,7 +303,7 @@ public sealed partial class CircleDetailsPage(SessionHost host) : SettingsSurfac
         if (group.OwnerId == state.IdentityId)
         {
             rows.Add(Enabled(Ui.ActionItem("Delete circle", "Removes the circle and its feed for everyone", Icons.DeleteForever, async (_, _) =>
-                await Destructive($"Delete {state.CircleLabel(group)}?", "Permanently delete the circle and its feed for everyone. Members keep their private diaries.",
+                await Destructive($"Delete {state.CircleLabel(group)}?", "Permanently delete the circle and its feed for everyone. Members keep their private logs.",
                     async () => { await Session.LeaveGroupAsync(deleteGroup: true, target: group); await Nav.Back(); }, null, "Delete"), destructive: true), admin));
         }
         return Ui.Section("Members", rows);
@@ -327,18 +327,18 @@ public sealed partial class SettingsPage
             rows.Add(Ui.ActionItem("Resolve conflicting changes", Formats.Plural(state.AttentionCount, "change needs", "changes need") + " your decision",
                 Icons.Warning, async (_, _) => await Nav.Go(Routes.Conflicts), chevron: true));
         rows.Add(syncAction);
-        rows.Add(Ui.ActionItem("Export local diary", "A JSON copy of every visit, including unsynced changes", Icons.Download,
+        rows.Add(Ui.ActionItem("Export local log", "A JSON copy of every visit, including unsynced changes", Icons.Download,
             async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export()))));
         if (state.IdentityId is not null)
-            rows.Add(Enabled(Ui.ActionItem("Show recovery code", "The only way back into your diary on a new device", Icons.Key,
+            rows.Add(Enabled(Ui.ActionItem("Show recovery code", "The only way back into your log on a new device", Icons.Key,
                 async (_, _) => await Nav.Go(Routes.RecoveryCode), chevron: true), !demo));
         rows.Add(Enabled(Ui.ActionItem("Recover or switch identity", null, Icons.Swap, async (_, _) => await Nav.Go(Routes.Recover), chevron: true), !demo));
         var owned = state.Groups.Where(g => g.OwnerId == state.IdentityId).Select(state.CircleLabel).ToList();
         var reason = owned.Count > 0 ? "First transfer ownership or delete: " + string.Join(", ", owned)
             : state.HasUnsyncedWork ? "Sync pending visits and wishlist actions in all circles or resolve conflicts first." : null;
         if (reason is not null) rows.Add(Ui.Secondary(reason));
-        rows.Add(Enabled(Ui.ActionItem("Delete identity and diary", null, Icons.PersonOff, async (_, _) => await Destructive("Delete my identity",
-            "Permanently delete your server identity, diary and all memberships, then erase this device’s private cache. This cannot be undone.",
+        rows.Add(Enabled(Ui.ActionItem("Delete identity and log", null, Icons.PersonOff, async (_, _) => await Destructive("Delete my identity",
+            "Permanently delete your server identity, log and all memberships, then erase this device’s private cache. This cannot be undone.",
             () => State.HasUnsyncedWork ? throw new InvalidOperationException("Sync all changes first.") : Session.DeleteIdentityAsync(), null),
             destructive: true), active && !demo && reason is null));
         return Ui.Section("Sync & identity", rows);
@@ -347,15 +347,15 @@ public sealed partial class SettingsPage
     private View OrphansSection(SessionState state)
     {
         var rows = state.OrphanedDiaries.Select(orphan => (View)Ui.ActionItem(
-            $"Earlier diary · {Formats.Plural(orphan.Visits, "visit", "visits")}",
+            $"Earlier log · {Formats.Plural(orphan.Visits, "visit", "visits")}",
             orphan.Pending > 0 ? $"{Formats.Plural(orphan.Pending, "change was", "changes were")} never synced" : "Fully synced before you switched",
-            Icons.Delete, async (_, _) => await Destructive("Remove this diary?",
+            Icons.Delete, async (_, _) => await Destructive("Remove this log?",
                 orphan.Pending > 0
                     ? "Its unsynced changes exist only on this device and will be lost. To keep them, recover that identity with its recovery code and sync first."
                     : "It is removed from this device only. Recover that identity with its recovery code to see it again.",
                 () => Session.ForgetOrphanAsync(orphan.IdentityId), "Removed from this device", "Remove"), destructive: true)).ToList();
-        return Ui.Section("Other diaries on this device", rows,
-            "These belong to identities you used before on this phone. They stay private and are never shown in your current diary.");
+        return Ui.Section("Other logs on this device", rows,
+            "These belong to identities you used before on this phone. They stay private and are never shown in your current log.");
     }
 
     private View AppearanceSection()
@@ -380,14 +380,14 @@ public sealed partial class SettingsPage
         string[] paragraphs = state.IsDemo
             ?
             [
-                "Demo mode uses fictional activity and an isolated in-memory diary. Your real diary and credentials are not read or changed. Search only covers the sample catalog; account and group administration are disabled."
+                "Demo mode uses fictional activity and an isolated in-memory log. Your real log and credentials are not read or changed. Search only covers the sample catalog; account and group administration are disabled."
             ]
             :
             [
                 "Your credential and recovery code are kept in Android secure storage, protected by the device keystore, so you can review the code here. Save it in a password manager too: it is the only way back if this phone is lost.",
-                "Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.",
+                "Private log entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.",
                 "Sync runs while the app is open and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.",
-                "Recovering the same identity keeps this device’s diary and unsynced changes and syncs them afterwards. Recovering a different identity moves the current diary to “Other diaries on this device”, where it stays until you remove it. A revoked credential does not erase your unsynced diary."
+                "Recovering the same identity keeps this device’s log and unsynced changes and syncs them afterwards. Recovering a different identity moves the current log to “Other logs on this device”, where it stays until you remove it. A revoked credential does not erase your unsynced log."
             ];
         var stack = new VerticalStackLayout { Spacing = 12 };
         foreach (var paragraph in paragraphs) stack.Add(Ui.Secondary(paragraph, TextRole.BodyMedium));
@@ -441,7 +441,7 @@ public sealed partial class CircleDetailsPage
         }
         else if (choice == remove)
         {
-            await Destructive($"Remove {member.DisplayName} from {State.CircleLabel(group)}?", "This person loses circle access and their shares are removed. Their private diary is not deleted.",
+            await Destructive($"Remove {member.DisplayName} from {State.CircleLabel(group)}?", "This person loses circle access and their shares are removed. Their private log is not deleted.",
                 () => Session.RemoveMemberAsync(member.IdentityId, target: group), $"{member.DisplayName} was removed", "Remove");
         }
     }

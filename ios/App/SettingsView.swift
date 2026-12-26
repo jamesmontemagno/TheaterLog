@@ -61,7 +61,7 @@ struct SettingsView: View {
                     Button(model.isSyncing ? "Syncing…" : "Sync now", systemImage: "arrow.clockwise") {
                         Task { await model.sync() }
                     }.disabled(model.isSyncing || !model.isAuthenticated || model.isDemo)
-                    ShareLink("Export local diary", item: model.diaryExport)
+                    ShareLink("Export local log", item: model.diaryExport)
                     if model.hasIdentity && !model.isDemo {
                         Button("Show recovery code", systemImage: "key") {
                             do {
@@ -79,17 +79,17 @@ struct SettingsView: View {
                         Text("Before deleting your identity, transfer ownership or delete: \(model.ownedGroups.map(model.directory.name).joined(separator: ", ")).")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Button("Delete identity and diary", role: .destructive) { deletingIdentity = model.identityId }
+                    Button("Delete identity and log", role: .destructive) { deletingIdentity = model.identityId }
                         .disabled(!model.isAuthenticated || model.isDemo || !model.ownedGroups.isEmpty)
                 }
                 Section("Your privacy") {
                     if model.isDemo {
-                        Text("Demo mode uses fictional activity and an isolated in-memory diary. Your real diary and credentials are not read or changed. Search only covers the sample catalog; account and group administration are disabled.")
+                        Text("Demo mode uses fictional activity and an isolated in-memory log. Your real log and credentials are not read or changed. Search only covers the sample catalog; account and group administration are disabled.")
                     } else {
                         Text("Your credential and any recovery code saved by this app are stored only in this device’s Keychain. Keep a separate copy of the code in a password manager so you can recover on another device.")
-                        Text("Private diary entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.")
+                        Text("Private log entries, group activity, and movie metadata are cached on this device for offline use. Leaving, removal, or deletion clears group data when a device reconnects; it cannot retract screenshots, exports, or copies on offline devices.")
                         Text("Sync runs while the app is active and when connectivity returns. Background delivery is not guaranteed. Pending changes remain on this device until the server confirms them.")
-                        Text("Recovery replaces local diary data, including unsynced entries. Personal wishlists stay private and are kept separately for each identity on this device. A revoked credential does not erase your unsynced diary: export it before recovering.")
+                        Text("Recovery replaces local log data, including unsynced entries. Personal wishlists stay private and are kept separately for each identity on this device. A revoked credential does not erase your unsynced log: export it before recovering.")
                     }
                 }.font(.footnote).foregroundStyle(.secondary)
                 Section { TMDBAttribution() }.listRowBackground(Color.clear)
@@ -120,7 +120,7 @@ struct SettingsView: View {
                     Task { if model.identityId == identity { await model.deleteIdentity() } }
                 }
             } message: { _ in
-                Text("Permanently delete your server identity and diary, leave all circles and erase this identity’s local data, including \(model.pendingCount) pending changes. This cannot be undone.")
+                Text("Permanently delete your server identity and log, leave all circles and erase this identity’s local data, including \(model.pendingCount) pending changes. This cannot be undone.")
             }
     }
 }
@@ -297,7 +297,7 @@ private struct CircleDetailsView: View {
                                         }
                                         Button("Remove member", role: .destructive) {
                                             action = Action(circle: group, title: "Remove \(member.displayName) from \(name)",
-                                                explanation: "Their shares will be removed. Their private diary won’t change.") {
+                                                explanation: "Their shares will be removed. Their private log won’t change.") {
                                                     await model.removeMember(member, from: group)
                                                 }
                                         }
@@ -310,15 +310,15 @@ private struct CircleDetailsView: View {
                 Section {
                     Button("Withdraw all my shares", role: .destructive) {
                         action = Action(circle: group, title: "Withdraw all my shares from \(name)",
-                            explanation: "Pending wishlist shares will be discarded. Pending visit shares need your decision. Your diary and personal wishlist stay private.") {
+                            explanation: "Pending wishlist shares will be discarded. Pending visit shares need your decision. Your log and personal wishlist stay private.") {
                                 await model.withdrawShares(in: group)
                             }
                     }
                     Button(owner ? "Delete circle" : "Leave circle", role: .destructive) {
                         action = Action(circle: group, title: owner ? "Delete \(name)" : "Leave \(name)",
                             explanation: owner
-                                ? "Permanently delete this circle, feed and shared wishlist for everyone. Personal diaries and wishlists won’t change."
-                                : "Your shares will be removed from this circle. Your private diary and personal wishlist won’t change.") {
+                                ? "Permanently delete this circle, feed and shared wishlist for everyone. Personal logs and wishlists won’t change."
+                                : "Your shares will be removed from this circle. Your private log and personal wishlist won’t change.") {
                                     await model.leaveGroup(delete: owner, target: group)
                                 }
                     }

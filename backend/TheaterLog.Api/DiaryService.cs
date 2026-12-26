@@ -227,7 +227,7 @@ public sealed class DiaryService(IStore store, DirectoryService directory, TimeP
         var value = Cursor.Decode(cursor, "sync:" + identityId, "0");
         if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var after) || after < 0) throw ApiException.Bad("Invalid cursor.");
         var highwater = (await store.Get(identityId, "h"))?.As<Head>().Sequence ?? 0;
-        if (after > highwater) throw ApiException.Bad("Cursor is ahead of this diary.");
+        if (after > highwater) throw ApiException.Bad("Cursor is ahead of this log.");
         var rows = await store.Query(identityId, EventKey(after + 1), EventKey(highwater + 1), limit + 1);
         var page = rows.Take(limit).ToArray();
         var more = rows.Count > limit;

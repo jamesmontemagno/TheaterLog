@@ -263,7 +263,7 @@ public sealed partial class ClientSession : IAsyncDisposable
     public static string Describe(Exception error) => error switch
     {
         ApiException { Status: HttpStatusCode.Unauthorized } =>
-            "This device's credential is no longer valid. Recover your diary with your recovery code; local visits are kept.",
+            "This device's credential is no longer valid. Recover your log with your recovery code; local visits are kept.",
         ApiException api => api.Message,
         StorageException storage => storage.Message,
         HttpRequestException => "You're offline. Changes are saved on this device and will sync when you reconnect.",
@@ -473,14 +473,14 @@ public sealed partial class ClientSession : IAsyncDisposable
         if (status != AccountStatus.Active || identity is null)
             throw new InvalidOperationException(status switch
             {
-                AccountStatus.Revoked => "Recover your diary with your recovery code to keep syncing. Local visits are kept.",
-                AccountStatus.MissingCredential => "This device lost its secure credential. Recover your diary with your recovery code.",
-                _ => "Create or recover your diary first."
+                AccountStatus.Revoked => "Recover your log with your recovery code to keep syncing. Local visits are kept.",
+                AccountStatus.MissingCredential => "This device lost its secure credential. Recover your log with your recovery code.",
+                _ => "Create or recover your log first."
             });
         return identity.IdentityId;
     }
 
-    private string RequireScope() => scopeIdentityId ?? throw new InvalidOperationException("Create or recover your diary first.");
+    private string RequireScope() => scopeIdentityId ?? throw new InvalidOperationException("Create or recover your log first.");
 
     private void RequireNotDemo()
     {

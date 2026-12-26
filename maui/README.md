@@ -41,7 +41,7 @@ remain until those devices reconnect.
 Schema 2 adds an independent SQLite `shared_wishlist` document per identity,
 containing the circle and membership incarnation, paged movie/member cache,
 confirmed own states and ordered wishlist intents. It does not use viewing
-mutations, diary entries or feed payloads. Each prepared `PutWishlist` and UUID
+mutations, log entries or feed payloads. Each prepared `PutWishlist` and UUID
 is committed before transmission and retried unchanged after a lost response.
 Successors for a movie wait for the predecessor's acknowledgement and use that
 confirmed version. Definitive conflicts refresh `me` and own state and require
@@ -55,7 +55,7 @@ and does not wait for network requests; transactions independently check the
 active identity, current memberships and latest pending intents to reject stale
 or conflicting actions without partially applying the selection.
 
-The diary editor tracks the version of every linked visit copy when editing
+The log editor tracks the version of every linked visit copy when editing
 starts. Updates and removals from the editor use those versions so newer
 changes from another device are not silently replaced. Resolving a conflict
 by keeping the local changes privately separates that visit from its linked
@@ -98,7 +98,7 @@ The script exercises native segment selection, movie navigation, private save,
 named-circle share/removal, preservation of the private save, accessible card
 attribution and single-column layout/48dp segment targets at 200% font scale.
 It restores the original device font scale in `finally`. It requires an unlocked
-device/emulator and intentionally refuses the personal diary's package ID.
+device/emulator and intentionally refuses the personal log's package ID.
 The in-memory demo resets when its process restarts.
 
 Also manually check TalkBack reading/focus order, long circle/member names,

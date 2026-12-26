@@ -17,7 +17,7 @@ public sealed class WelcomePage : AppPage
     {
         this.navigator = navigator;
         NavigationPage.SetHasNavigationBar(this, false);
-        start = Ui.Button("Start my diary", ButtonKind.Filled, Icons.Ticket, async (_, _) => await Start());
+        start = Ui.Button("Start My Log", ButtonKind.Filled, Icons.Ticket, async (_, _) => await Start());
         start.AutomationId = "CreateIdentity";
         recover = Ui.Button("I have a recovery code", ButtonKind.Outlined, Icons.Key,
             async (_, _) => await Navigation.PushAsync(new RecoverPage(host, navigator)));
@@ -45,7 +45,7 @@ public sealed class WelcomePage : AppPage
                 {
                     new Grid { HeightRequest = 240, Children = { glow, ticket } },
                     title,
-                    Ui.Secondary("Your cinema diary. Your people.\nLog the nights that stay with you, and see what your circle thinks.", TextRole.BodyLarge),
+                    Ui.Secondary("Your movie log. Your people.\nLog the nights that stay with you, and see what your circle thinks.", TextRole.BodyLarge),
                     new VerticalStackLayout { Spacing = 12, Children = { start, recover } },
                     Ui.Secondary("No email, password, or tracking profile. Your recovery code is the only way back into your identity. Create or join a private circle after saving it.", TextRole.BodySmall),
                     Ui.Attribution()
@@ -65,7 +65,7 @@ public sealed class WelcomePage : AppPage
         {
             recover.IsEnabled = true;
         }
-    }, start, "Creating your diary…");
+    }, start, "Creating your log…");
 }
 
 /// <summary>
@@ -104,7 +104,7 @@ public sealed class RecoverPage : AppPage
 
         submit = Ui.Button("Recover identity", ButtonKind.Filled, Icons.Restart, async (_, _) => await Recover());
         submit.AutomationId = "SubmitRecovery";
-        export = Ui.ActionItem("Export local diary first", "Share a JSON copy of this device’s diary", Icons.Download,
+        export = Ui.ActionItem("Export local log first", "Share a JSON copy of this device’s log", Icons.Download,
             async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export())));
         code.TextChanged += (_, _) => Update();
         confirmed.Toggled += (_, _) => Update();
@@ -123,7 +123,7 @@ public sealed class RecoverPage : AppPage
                         Spacing = 12,
                         Children =
                         {
-                            Ui.Text("Recovering this diary’s identity keeps its visits and unsynced changes on this device and syncs them afterwards. Recovering a different identity moves the current diary to “Other diaries on this device”, where it stays private until you remove it.", TextRole.BodyMedium),
+                            Ui.Text("Recovering this log’s identity keeps its visits and unsynced changes on this device and syncs them afterwards. Recovering a different identity moves the current log to “Other logs on this device”, where it stays private until you remove it.", TextRole.BodyMedium),
                             Ui.Text("Importing this recovery code deactivates the previous device credential for this identity. Other devices using it will no longer be able to sync until recovered again. The code you import will stop working immediately and will be replaced by a new recovery code. Save the new code before continuing.", TextRole.BodyMedium),
                             export.WithMargin(new Thickness(-16, 0)),
                             SwitchRow("I understand the old code and device credential will stop working", confirmed)
@@ -154,7 +154,7 @@ public sealed class RecoverPage : AppPage
     private Task Recover() => Run(async () =>
     {
         if (State.HasUnsyncedWork && !await Confirm("Unsynced changes",
-            "This diary has unsynced visits or wishlist actions. Switching identities pauses them in this diary until you recover it. Continue?", "Continue")) return;
+            "This log has unsynced visits or wishlist actions. Switching identities pauses them in this log until you recover it. Continue?", "Continue")) return;
         var value = code.Text?.Trim() ?? "";
         var identity = await Session.AuthenticateAsync(value);
         code.Text = "";
@@ -223,7 +223,7 @@ public sealed class RecoveryCodePage : AppPage
             {
                 var identityId = identity?.IdentityId;
                 if (string.IsNullOrEmpty(identityId))
-                    throw new InvalidOperationException("The diary identity is unavailable. Copy your recovery code and save it manually.");
+                    throw new InvalidOperationException("The log identity is unavailable. Copy your recovery code and save it manually.");
                 if (await DeviceServices.SavePasswordAsync($"TheaterLog recovery code · {identityId}", code))
                     Toast("Recovery code saved to your password manager.");
             }, save));

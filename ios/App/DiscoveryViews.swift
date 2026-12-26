@@ -90,7 +90,7 @@ struct FeedView: View {
                         VStack(alignment: .leading, spacing: 18) {
                             Image(systemName: "person.3.sequence.fill").font(.system(size: 56)).foregroundStyle(theme.accent)
                             Text("A little circle.\nA lot of cinema.").font(.system(.largeTitle, design: theme.isRetro ? .rounded : .serif).bold())
-                            Text("Create a private group with your friends or join with an invite code. Your diary works on its own, too.")
+                            Text("Create a private group with your friends or join with an invite code. Your log works on its own, too.")
                                 .foregroundStyle(.secondary)
                             Button("Create or join a circle") { setup = true }.theaterPrimaryButton(theme: theme)
                                 .disabled(!model.isAuthenticated)

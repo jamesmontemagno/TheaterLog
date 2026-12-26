@@ -287,7 +287,7 @@ struct DiaryOpeningStatus: View {
                 .foregroundStyle(theme.accent)
                 .accessibilityHidden(true)
             ProgressView {
-                Text("Opening your diary…").foregroundStyle(.primary)
+                Text("Opening your log…").foregroundStyle(.primary)
             }
             .tint(theme.accent)
         }

@@ -36,7 +36,7 @@ SCREENS = [
      "Make every viewing a memory.",
      "Log a movie night, at the cinema or at home."),
     ("04-personal-diary", "iphone-diary", "ipad-diary",
-     "A diary of every movie night.",
+     "A log of every movie night.",
      "Keep your personal movie story close."),
     ("05-find-your-next-film", "iphone-discover", "ipad-discover",
      "The next movie night starts here.",
@@ -49,7 +49,7 @@ ANDROID_SCREENS = [
     ("phone-circle", "Your movie nights,\nmade memorable."),
     ("phone-movie-detail", "See what your\nfriends loved."),
     ("phone-log-form", "Make every viewing\na memory."),
-    ("phone-diary", "A diary of every\nmovie night."),
+    ("phone-diary", "A log of every\nmovie night."),
     ("phone-discover", "The next movie night\nstarts here."),
 ]
 PLAY_PHONE = (1080, 1920)
@@ -270,7 +270,7 @@ def marketing_art(size: tuple[int, int]) -> Image.Image:
               "A private circle turns movie nights into shared memories.",
               font=font(ARIAL, round(height * 0.041)), fill=MUTED)
     draw.text((margin, round(height * 0.83)),
-              "A PRIVATE MOVIE DIARY  •  YOUR CIRCLE  •  EVERY VIEWING",
+              "A PRIVATE MOVIE LOG  •  YOUR CIRCLE  •  EVERY VIEWING",
               font=font(ARIAL_BOLD, round(height * 0.022)), fill=GOLD)
     return canvas.convert("RGB")
 
@@ -420,7 +420,7 @@ def feature_graphic() -> Image.Image:
     draw.text((left + 62, 90), "THEATERLOG", font=font(ARIAL_BOLD, 27), fill=GOLD)
     draw.text((left, 166), "The good stuff,", font=font(GEORGIA_BOLD, 64), fill=WHITE)
     draw.text((left, 240), "together.", font=font(GEORGIA_BOLD, 64), fill=WHITE)
-    draw.text((left, 344), "A private movie diary for your circle.",
+    draw.text((left, 344), "A private movie log for your circle.",
               font=font(ARIAL, 25), fill=(222, 216, 236))
     return canvas.convert("RGB")
 

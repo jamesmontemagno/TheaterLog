@@ -42,7 +42,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
     public const int RecentResultLimit = 100;
     public static readonly TimeSpan MetadataLifetime = TimeSpan.FromDays(1);
 
-    private const string Unreadable = "TheaterLog could not read its local diary. Nothing was erased. Export from a working build or keep your recovery code before resetting app data.";
+    private const string Unreadable = "TheaterLog could not read its local log. Nothing was erased. Export from a working build or keep your recovery code before resetting app data.";
     private const string DeletedElsewhere = "Deleted on another device. A deleted visit cannot be restored; keep your changes as a new private visit or discard them.";
     private readonly SQLiteConnection connection;
     private readonly TimeProvider clock;
@@ -718,7 +718,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         connection.CreateTable<MetaRow>();
         var version = int.TryParse(connection.Find<MetaRow>("schema")?.Value, out var stored) ? stored : 0;
         if (version > CurrentSchemaVersion)
-            throw new StorageException("This diary was created by a newer TheaterLog. Update the app to open it.");
+            throw new StorageException("This log was created by a newer TheaterLog. Update the app to open it.");
         // Future schema changes add explicit, transactional upgrade steps here keyed by the stored version.
         if (version < CurrentSchemaVersion)
         {
@@ -865,7 +865,7 @@ public sealed partial class LocalStore : IAsyncDisposable, IDisposable
         SQLiteException { Result: SQLite3.Result.Full } or IOException =>
             "TheaterLog could not save because the device storage is full or unavailable. Nothing was changed.",
         SQLiteException { Result: SQLite3.Result.Corrupt or SQLite3.Result.NonDBFile } => Unreadable,
-        _ => "TheaterLog could not update its local diary. Nothing was changed; try again."
+        _ => "TheaterLog could not update its local log. Nothing was changed; try again."
     }, error);
 
     private sealed class IdentityCount

@@ -157,7 +157,7 @@ public sealed class CirclePage : DestinationPage
                 {
                     StoreFailurePage.Badge(Icons.Groups),
                     headline,
-                    Ui.Secondary("Create a private group with your friends or join with an invite code. Your diary works on its own, too.", TextRole.BodyLarge),
+                    Ui.Secondary("Create a private group with your friends or join with an invite code. Your log works on its own, too.", TextRole.BodyLarge),
                     setup
                 }
             }

@@ -108,7 +108,7 @@ struct TheaterLogApp: App {
                         await model.start()
                     }
             } else {
-                ContentUnavailableView("Your diary is safe", systemImage: "externaldrive.badge.exclamationmark",
+                ContentUnavailableView("Your log is safe", systemImage: "externaldrive.badge.exclamationmark",
                     description: Text("The local store could not open. No data was reset. Restart the app or contact support.\n\(startupError ?? "")"))
                     .preferredColorScheme(theme.preferredColorScheme)
             }
@@ -222,7 +222,7 @@ struct RootView: View {
                     Tab("Log", systemImage: "plus.circle.fill", value: 2) {
                         SearchView(loggingMode: true).theaterContentColors(theme: theme)
                     }
-                    Tab("Diary", systemImage: "ticket.fill", value: 3) {
+                    Tab("My Log", systemImage: "ticket.fill", value: 3) {
                         DiaryView().theaterContentColors(theme: theme)
                     }
                 }

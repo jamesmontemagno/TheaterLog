@@ -18,11 +18,11 @@ struct WelcomeView: View {
                     Text("Keep the\nbig-screen feeling.")
                         .font(.system(.largeTitle, design: theme.isRetro ? .rounded : .serif).weight(.bold))
                         .accessibilityIdentifier("welcomeTitle")
-                    Text("Your cinema diary. Your people.\nLog the nights that stay with you, and see what your circle thinks.")
+                    Text("Your movie log. Your people.\nLog the nights that stay with you, and see what your circle thinks.")
                         .font(.title3).foregroundStyle(.secondary)
                     VStack(spacing: 14) {
                         Button { Task { await model.authenticate() } } label: {
-                            Label(model.isBusy ? "Creating your diary…" : "Start my diary", systemImage: "ticket")
+                            Label(model.isBusy ? "Creating your log…" : "Start My Log", systemImage: "ticket")
                                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
                         .theaterPrimaryButton(theme: theme).disabled(model.isBusy).accessibilityIdentifier("createIdentity")
@@ -157,14 +157,14 @@ struct RecoverIdentityView: View {
                 }
                 Section {
                     if model.pendingCount > 0 {
-                        Label("\(model.pendingCount) pending changes across your diary and circles will be lost.",
+                        Label("\(model.pendingCount) pending changes across your log and circles will be lost.",
                               systemImage: "exclamationmark.triangle")
                     }
-                    Text("Recovery replaces every local diary entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost. Personal wishlists stay private and are kept separately for each identity on this device.")
+                    Text("Recovery replaces every local log entry, pending change, group cache, and sync cursor with the recovered identity. Unsynced changes will be lost. Personal wishlists stay private and are kept separately for each identity on this device.")
                     Text("Importing this recovery code deactivates the previous device credential for this identity. Other devices using it will no longer be able to sync until recovered again. The code you import will stop working immediately and will be replaced by a new recovery code. Save the new code before continuing.")
                         .accessibilityIdentifier("recoveryCredentialWarning")
                     if model.hasIdentity {
-                        ShareLink("Export local diary first", item: model.diaryExport)
+                        ShareLink("Export local log first", item: model.diaryExport)
                     }
                     Toggle("I understand the old code and device credential will stop working, and saved any unsynced work", isOn: $confirmed)
                         .accessibilityIdentifier("recoveryConsent")

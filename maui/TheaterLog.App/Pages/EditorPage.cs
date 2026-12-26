@@ -153,7 +153,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
                             Ui.Overline("Share with circles"),
                             audienceNotice.WithMargin(new Thickness(16, 0)),
                             Ui.Card(shareRow, new Thickness(0, 4)),
-                            Ui.Secondary("Turn off every circle to keep it private. Shared visits include your reaction, rating, review, date, and location. Your diary is saved on this device first; sharing happens when sync succeeds.", TextRole.BodySmall)
+                            Ui.Secondary("Turn off every circle to keep it private. Shared visits include your reaction, rating, review, date, and location. Your log is saved on this device first; sharing happens when sync succeeds.", TextRole.BodySmall)
                                 .WithMargin(new Thickness(16, 0))
                         }
                     },
@@ -248,7 +248,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
             if (viewingId is not null && existing is null)
             {
                 allowClose = true;
-                await DisplayAlertAsync("TheaterLog", "This visit is no longer in your diary.", "OK");
+                await DisplayAlertAsync("TheaterLog", "This visit is no longer in your log.", "OK");
                 await Close();
                 return;
             }
@@ -362,7 +362,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
     {
         if (existing is null) return;
         var destinations = State.Destinations(existing);
-        var removal = destinations.Count == 0 ? "your diary" : $"your diary and {DiaryMath.JoinNames(destinations.Select(State.CircleLabel))}";
+        var removal = destinations.Count == 0 ? "your log" : $"your log and {DiaryMath.JoinNames(destinations.Select(State.CircleLabel))}";
         if (!await Confirm("Delete this cinema visit?", $"It will be removed from {removal} after syncing. Deletion cannot be undone.", "Delete visit"))
             return;
         draftTimer?.Cancel();
@@ -484,7 +484,7 @@ public sealed class EditorPage : AppPage, IQueryAttributable
                 shareRow.Content = new Grid
                 {
                     AutomationId = "PrivateVisit",
-                    Children = { Ui.ListItem("Private · only in your diary", "Join or create a circle to share visits", Icons.Lock) }
+                    Children = { Ui.ListItem("Private · only in your log", "Join or create a circle to share visits", Icons.Lock) }
                 };
             return;
         }

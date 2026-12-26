@@ -269,7 +269,7 @@ public sealed class LaunchPage : ContentPage
                 new ActivityIndicator { IsRunning = true, WidthRequest = 32, HeightRequest = 32 }
             }
         };
-        SemanticProperties.SetDescription(Content, "Opening your diary");
+        SemanticProperties.SetDescription(Content, "Opening your log");
     }
 }
 
@@ -287,7 +287,7 @@ public sealed class StoreFailurePage : ContentPage
                 Children =
                 {
                     Badge(Icons.Error),
-                    Ui.Heading("Your diary is safe", TextRole.HeadlineMedium),
+                    Ui.Heading("Your log is safe", TextRole.HeadlineMedium),
                     Ui.Secondary("The local store could not open. No data was reset. Restart the app or contact support.", TextRole.BodyLarge),
                     Ui.Secondary(host.StartError, TextRole.BodyMedium),
                     retry

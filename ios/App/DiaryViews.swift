@@ -85,7 +85,7 @@ struct DiaryView: View {
                 }
             }
             .scrollContentBackground(.hidden).theaterBackground()
-            .navigationTitle("Your diary")
+            .navigationTitle("My Log")
             .navigationDestination(for: Destination.self) { destination in
                 switch destination {
                 case .favorites: FavoritesView()
@@ -98,20 +98,20 @@ struct DiaryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Picker("Sort diary", selection: $sort) {
+                        Picker("Sort log", selection: $sort) {
                             ForEach(DiarySort.allCases, id: \.self) { value in
                                 Text(value.title).tag(value)
                             }
                         }
                     } label: {
-                        Label("Sort diary", systemImage: "arrow.up.arrow.down")
+                        Label("Sort log", systemImage: "arrow.up.arrow.down")
                     }
                     .foregroundStyle(theme.accent)
                     .accessibilityIdentifier("sortDiary")
                     .accessibilityValue(sort.title)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: model.diaryExport) { Label("Export diary", systemImage: "square.and.arrow.up") }
+                    ShareLink(item: model.diaryExport) { Label("Export log", systemImage: "square.and.arrow.up") }
                         .foregroundStyle(theme.accent)
                 }
             }
@@ -128,8 +128,8 @@ struct DiaryView: View {
             } message: {
                 let circles = deleting.map(model.circles) ?? []
                 if !circles.isEmpty {
-                    Text("It will be removed from your diary and \(DiaryMath.joinNames(circles.map(model.directory.name))) after syncing. Deletion cannot be undone.")
-                } else { Text("It will be removed from your diary. Deletion cannot be undone.") }
+                    Text("It will be removed from your log and \(DiaryMath.joinNames(circles.map(model.directory.name))) after syncing. Deletion cannot be undone.")
+                } else { Text("It will be removed from your log. Deletion cannot be undone.") }
             }
         }
     }
@@ -402,7 +402,7 @@ struct LogVisitView: View {
                             shown = model.groups
                         }
                     } else if shown.isEmpty {
-                        Label("Private · only in your diary", systemImage: "lock.fill")
+                        Label("Private · only in your log", systemImage: "lock.fill")
                     } else {
                         ForEach(shown) { circle in
                             Toggle(isOn: Binding(
@@ -422,7 +422,7 @@ struct LogVisitView: View {
                 } header: {
                     Text("Share with circles")
                 } footer: {
-                    Text("Turn off every circle to keep it private. Shared visits include your reaction, rating, review, date, and location. Your diary is saved on this device first; sharing happens when sync succeeds.")
+                    Text("Turn off every circle to keep it private. Shared visits include your reaction, rating, review, date, and location. Your log is saved on this device first; sharing happens when sync succeeds.")
                 }
                 if let savingError { Section { Text(savingError).foregroundStyle(.red) } }
             }

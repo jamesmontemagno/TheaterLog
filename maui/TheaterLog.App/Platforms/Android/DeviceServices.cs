@@ -62,7 +62,7 @@ public static class DeviceServices
         await File.WriteAllTextAsync(path, json);
         await Share.Default.RequestAsync(new ShareFileRequest
         {
-            Title = "Export TheaterLog diary",
+            Title = "Export TheaterLog log",
             File = new ShareFile(path, "application/json")
         });
     }

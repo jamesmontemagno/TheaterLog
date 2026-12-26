@@ -13,9 +13,9 @@ public sealed record StatusBanner(StatusKind Kind, string Text)
         switch (state.Status)
         {
             case AccountStatus.Revoked:
-                return new(StatusKind.Revoked, "Credential revoked · diary kept on this device");
+                return new(StatusKind.Revoked, "Credential revoked · log kept on this device");
             case AccountStatus.MissingCredential:
-                return new(StatusKind.MissingCredential, "Credential missing · diary kept on this device");
+                return new(StatusKind.MissingCredential, "Credential missing · log kept on this device");
             case AccountStatus.Onboarding:
                 return null;
         }

@@ -5,7 +5,7 @@ import TheaterLogCore
 import CryptoKit
 
 @MainActor @Observable final class AppModel {
-    static let revokedCredentialMessage = "Your credential was revoked. Your private diary and unsynced visits remain on this device. Open Settings to export any unsynced work before recovering; recovery replaces the local diary. Personal wishlists are kept separately for each identity."
+    static let revokedCredentialMessage = "Your credential was revoked. Your private log and unsynced visits remain on this device. Open Settings to export any unsynced work before recovering; recovery replaces the local log. Personal wishlists are kept separately for each identity."
     let store: LocalStore
     let api: APIClient
     private(set) var isDemo = false

@@ -217,7 +217,7 @@ public sealed class DemoBackend : HttpMessageHandler
         var after = query.TryGetValue("cursor", out var cursor) && long.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
             ? parsed : 0;
         var limit = Math.Clamp(Number(query, "limit", 50), 1, 100);
-        if (after > events.Count) throw new DemoError(HttpStatusCode.BadRequest, "bad_request", "Cursor is ahead of this diary.");
+        if (after > events.Count) throw new DemoError(HttpStatusCode.BadRequest, "bad_request", "Cursor is ahead of this log.");
         var page = events.Skip((int)after).Take(limit).ToList();
         var next = after + page.Count;
         return new SyncPage(page, next.ToString(CultureInfo.InvariantCulture), next < events.Count);

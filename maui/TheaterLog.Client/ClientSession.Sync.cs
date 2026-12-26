@@ -428,7 +428,7 @@ public sealed partial class ClientSession
             Guard(epoch);
             var me = await api.GetAsync("me", ClientJson.Default.Me, cancellation);
             Guard(epoch);
-            if (id != me.IdentityId) throw new ApiException(HttpStatusCode.Unauthorized, "identity_changed", "Recover your diary to continue.");
+            if (id != me.IdentityId) throw new ApiException(HttpStatusCode.Unauthorized, "identity_changed", "Recover your log to continue.");
             await store.ReconcileAsync(me);
             await PublishAsync();
         }

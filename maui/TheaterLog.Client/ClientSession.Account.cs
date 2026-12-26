@@ -154,7 +154,7 @@ public sealed partial class ClientSession
         await operation.WaitAsync();
         try
         {
-            if (orphanIdentityId == scopeIdentityId) throw new InvalidOperationException("The active diary cannot be forgotten here.");
+            if (orphanIdentityId == scopeIdentityId) throw new InvalidOperationException("The active log cannot be forgotten here.");
             await store.DeleteIdentityDataAsync(orphanIdentityId);
         }
         finally { operation.Release(); }

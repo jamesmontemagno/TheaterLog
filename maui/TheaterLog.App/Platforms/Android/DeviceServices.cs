@@ -1,4 +1,5 @@
 using Android.Content;
+using Android.Media;
 using Android.OS;
 using Android.Views;
 using AndroidX.Core.Content;
@@ -12,6 +13,44 @@ namespace TheaterLog.App.Services;
 public static class DeviceServices
 {
     private static int secureScreens;
+    private static MediaPlayer? wrappedMusic;
+
+    /// <summary>Starts the locally bundled Wrapped soundtrack in a loop.</summary>
+    public static void StartWrappedMusic()
+    {
+        StopWrappedMusic();
+        var player = MediaPlayer.Create(Android.App.Application.Context, Resource.Raw.wrapped_score)
+            ?? throw new InvalidOperationException("The Wrapped soundtrack could not be loaded.");
+        player.Looping = true;
+        player.SetVolume(0.45f, 0.45f);
+        try
+        {
+            player.Start();
+            wrappedMusic = player;
+        }
+        catch
+        {
+            player.Release();
+            throw;
+        }
+    }
+
+    /// <summary>Changes the Wrapped soundtrack volume without interrupting playback.</summary>
+    public static void SetWrappedMusicMuted(bool muted)
+    {
+        var player = wrappedMusic ?? throw new InvalidOperationException("The Wrapped soundtrack is not playing.");
+        player.SetVolume(muted ? 0f : 0.45f, muted ? 0f : 0.45f);
+    }
+
+    /// <summary>Stops and releases the Wrapped soundtrack when the story closes.</summary>
+    public static void StopWrappedMusic()
+    {
+        var player = wrappedMusic;
+        wrappedMusic = null;
+        if (player is null) return;
+        player.Stop();
+        player.Release();
+    }
 
     /// <summary>Writes the diary export to the private cache and opens the Android share sheet.</summary>
     public static async Task ShareExportAsync(string json)
@@ -33,7 +72,7 @@ public static class DeviceServices
         Android.Provider.Settings.Global.AnimatorDurationScale, 1f) == 0f;
 
     /// <summary>Writes a PNG to the private cache and opens the Android share sheet.</summary>
-    public static async Task ShareImageAsync(Stream png, string fileName, string title)
+    public static async Task ShareImageAsync(System.IO.Stream png, string fileName, string title)
     {
         var folder = Path.Combine(FileSystem.CacheDirectory, "images");
         Directory.CreateDirectory(folder);

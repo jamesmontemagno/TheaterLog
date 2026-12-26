@@ -34,6 +34,7 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(TheaterLogCompileCheck)' != 'true'">
     <Compile Remove="CompileCheck\**" />
+    <AndroidResource Include="..\..\ios\App\wrapped_score.wav" Link="Resources\raw\wrapped_score.wav" />
     <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.1" GeneratePathProperty="true" />
     <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
     <PackageReference Include="Xamarin.AndroidX.Credentials" Version="1.6.0.1" />

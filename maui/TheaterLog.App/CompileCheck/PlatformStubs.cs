@@ -10,6 +10,9 @@ namespace TheaterLog.App.Services;
 public static class DeviceServices
 {
     public static Task ShareExportAsync(string json) => throw new PlatformNotSupportedException();
+    public static void StartWrappedMusic() => throw new PlatformNotSupportedException();
+    public static void SetWrappedMusicMuted(bool muted) => throw new PlatformNotSupportedException();
+    public static void StopWrappedMusic() => throw new PlatformNotSupportedException();
     public static bool ReduceMotion => false;
     public static Task ShareImageAsync(Stream png, string fileName, string title) => throw new PlatformNotSupportedException();
     public static IDisposable ProtectScreen() => throw new PlatformNotSupportedException();

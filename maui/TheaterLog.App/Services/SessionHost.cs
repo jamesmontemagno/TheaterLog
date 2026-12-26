@@ -19,6 +19,7 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
     private PushCoordinator? notifications;
     private string? notificationScope;
     private DateTimeOffset? notificationSync;
+    internal CircleWrappedCache WrappedCache { get; } = new();
     public PushCoordinator Notifications => notifications ?? throw new InvalidOperationException("Notifications have not initialized.");
 
     /// <summary>Raised on the main thread with the latest committed state.</summary>
@@ -128,6 +129,7 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
         MainThread.BeginInvokeOnMainThread(() =>
         {
             Volatile.Write(ref dispatchQueued, 0);
+            WrappedCache.SetScope(CircleMatchPresentation.Scope(State));
             Changed?.Invoke(State);
             if (notifications is null || IsDemo) return;
             // Refresh on membership/credential changes and after sync for retries, not for every

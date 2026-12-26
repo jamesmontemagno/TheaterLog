@@ -34,6 +34,7 @@
 		F00394517B2EAC7AB6DF6CCB /* TheaterLogCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0F31152BC1E65EF3F7DBF1 /* TheaterLogCore */; };
 		F7AD50B4EAD52A8A68938E4A /* PasswordManagerSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA7287A2981142BF3D7AD95F /* PasswordManagerSave.swift */; };
 		F8FCBC99EAB0D0D60E252036 /* MovieExtendedDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 998C3AB97AC52F20D3CB557D /* MovieExtendedDetailsView.swift */; };
+		0A1B2C3D4E5F60718293A4B5 /* wrapped_score.wav in Resources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F708192A3B4C5 /* wrapped_score.wav */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -82,6 +83,7 @@
 		F1A6A14E37793BE5E6C983CC /* Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
 		F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		FB9BCBE835B0DDE22B4BDB3D /* Persistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Persistence.swift; sourceTree = "<group>"; };
+		1A2B3C4D5E6F708192A3B4C5 /* wrapped_score.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "wrapped_score.wav"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -174,6 +176,7 @@
 				F948C473AFE0AC1CFABDEB01 /* SettingsView.swift */,
 				2C9D18D50EE6EC05560722F5 /* TheaterLogApp.swift */,
 				332799673E0FA5A5A9928570 /* UITestFixture.swift */,
+				1A2B3C4D5E6F708192A3B4C5 /* wrapped_score.wav */,
 				D4CFA74B7A8A916786E158D2 /* WrappedViews.swift */,
 			);
 			path = App;
@@ -290,6 +293,7 @@
 			files = (
 				D4C45B15CD28AB862CEED15D /* Assets.xcassets in Resources */,
 				8E1ABEEC65E0AE735F0AE4F6 /* PrivacyInfo.xcprivacy in Resources */,
+				0A1B2C3D4E5F60718293A4B5 /* wrapped_score.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

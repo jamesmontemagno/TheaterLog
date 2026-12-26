@@ -21,7 +21,7 @@ public static class DeviceServices
         StopWrappedMusic();
         var player = MediaPlayer.Create(Android.App.Application.Context, Resource.Raw.wrapped_score)
             ?? throw new InvalidOperationException("The Wrapped soundtrack could not be loaded.");
-        player.IsLooping = true;
+        player.SetLooping(true);
         player.SetVolume(0.45f, 0.45f);
         try
         {

@@ -1,8 +1,35 @@
 import Foundation
+import AVFoundation
 import SwiftData
 import Testing
 import TheaterLogCore
 @testable import TheaterLog
+
+@Suite("Wrapped music") @MainActor
+struct WrappedMusicTests {
+    @Test func playbackMixesWithOtherAudioAndRestoresSession() {
+        let session = AVAudioSession.sharedInstance()
+        let previousCategory = session.category
+        let previousMode = session.mode
+        let previousOptions = session.categoryOptions
+        let music = WrappedMusic()
+        defer { music.stop() }
+
+        music.start()
+        #expect(session.category == .playback)
+        #expect(session.categoryOptions.contains(.mixWithOthers))
+        #expect(!music.isMuted)
+        music.toggle()
+        #expect(music.isMuted)
+        music.toggle()
+        #expect(!music.isMuted)
+
+        music.stop()
+        #expect(session.category == previousCategory)
+        #expect(session.mode == previousMode)
+        #expect(session.categoryOptions == previousOptions)
+    }
+}
 
 @Suite("Recovery code identity") @MainActor
 struct RecoveryCodeIdentityTests {

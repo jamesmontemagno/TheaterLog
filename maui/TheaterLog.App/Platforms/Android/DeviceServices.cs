@@ -72,7 +72,7 @@ public static class DeviceServices
         Android.Provider.Settings.Global.AnimatorDurationScale, 1f) == 0f;
 
     /// <summary>Writes a PNG to the private cache and opens the Android share sheet.</summary>
-    public static async Task ShareImageAsync(Stream png, string fileName, string title)
+    public static async Task ShareImageAsync(System.IO.Stream png, string fileName, string title)
     {
         var folder = Path.Combine(FileSystem.CacheDirectory, "images");
         Directory.CreateDirectory(folder);

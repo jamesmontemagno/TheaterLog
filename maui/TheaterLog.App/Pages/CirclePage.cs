@@ -13,6 +13,7 @@ public sealed class CirclePage : DestinationPage
     private readonly RefreshView refresh = new();
     private readonly CollectionView feed;
     private readonly ReplyDrafts drafts = new();
+    private readonly HashSet<string> expandedReviews = new(StringComparer.Ordinal);
     private readonly Label groupName = Ui.Text(null, TextRole.HeadlineLarge).Lines(2);
     private readonly PressableView choose;
     private readonly Button retry;
@@ -21,6 +22,14 @@ public sealed class CirclePage : DestinationPage
     private readonly Label members = Ui.Secondary(null, TextRole.BodyMedium);
     private readonly Label feedError = Ui.Text(null, TextRole.BodySmall, Palette.Error);
     private readonly Button loadMore;
+    private readonly HorizontalStackLayout loadingEarlier = Busy("Loading earlier visits…");
+    private readonly HorizontalStackLayout refreshingCircle = Busy("Refreshing visits…");
+    private readonly PressableView wrappedBanner;
+    private readonly Border wrappedCard;
+    private readonly Label wrappedTitle = Ui.Text(null, TextRole.LabelLarge, Palette.OnGoldContainer);
+    private readonly Label wrappedDetail = Ui.Text(null, TextRole.BodySmall, Palette.OnGoldContainer);
+    private readonly ImageButton wrapped;
+    private bool loadingMore;
     private readonly View noGroup;
     private readonly Button setup;
     private IReadOnlyList<FeedItem>? shown;
@@ -47,8 +56,25 @@ public sealed class CirclePage : DestinationPage
         choose.ActionAutomationId = "ChooseCircle";
         retry = Ui.Button("Retry", ButtonKind.Tonal, Icons.Refresh, async (_, _) => await Run(() => Session.SyncAsync(refreshWatched: true)));
         retry.AutomationId = "RetryCircle";
-        loadMore = Ui.Button("Load earlier visits", ButtonKind.Tonal, Icons.History, async (_, _) => await Run(() => Session.LoadMoreFeedAsync(), loadMore, "Loading…"));
-        loadMore.Margin = new Thickness(Theme.PagePadding, 4, Theme.PagePadding, 24);
+        loadMore = Ui.Button("Load earlier visits", ButtonKind.Tonal, Icons.History, async (_, _) => await LoadEarlierAsync());
+        loadMore.AutomationId = "LoadEarlierVisits";
+        loadingEarlier.AutomationId = "LoadingEarlierVisits";
+        loadingEarlier.HorizontalOptions = LayoutOptions.Center;
+        refreshingCircle.AutomationId = "RefreshingCircle";
+        var wrappedRow = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnSpacing = 12,
+            Padding = new Thickness(16, 12)
+        };
+        wrappedRow.Add(Icons.Glyph(Icons.Slideshow, Palette.OnGoldContainer, 22), 0);
+        wrappedRow.Add(new VerticalStackLayout { Spacing = 2, Children = { wrappedTitle, wrappedDetail } }, 1);
+        wrappedRow.Add(Icons.Glyph(Icons.ChevronRight, Palette.OnGoldContainer), 2);
+        wrappedBanner = Ui.Pressable(wrappedRow, "", async (_, _) => await Nav.OpenWrapped(WrappedKind.Circle), Theme.CardRadius,
+            hint: "Opens your circle's year in review");
+        wrappedBanner.ActionAutomationId = "OpenCircleWrapped";
+        wrappedCard = Ui.Card(wrappedBanner, new Thickness(0), Palette.GoldContainer);
+        wrappedCard.IsVisible = false;
 
         feed = new CollectionView
         {
@@ -59,12 +85,16 @@ public sealed class CirclePage : DestinationPage
                 var card = new FeedCard(me: () => State.IdentityId, react: (item, kind) => Run(() => Session.ReactAsync(item, kind)),
                     reply: (item, text, id) => Run(() => Session.CommentAsync(item, text, id)),
                     deleteReply: (item, comment) => Run(() => Session.DeleteCommentAsync(item, comment)), drafts: drafts,
-                    scope: () => CircleMatchPresentation.Scope(State))
+                    scope: () => CircleMatchPresentation.Scope(State), expandedReviews: expandedReviews)
                     { Margin = new Thickness(Theme.PagePadding, 0) };
                 card.Clicked += async (_, _) => { if (card.Item is { } item) await Nav.OpenMovie(item.Movie); };
                 return card;
             }),
-            Footer = loadMore,
+            Footer = new VerticalStackLayout
+            {
+                Margin = new Thickness(Theme.PagePadding, 4, Theme.PagePadding, 24),
+                Children = { loadMore, loadingEarlier }
+            },
             EmptyView = Ui.EmptyState(Icons.Ticket, "The first ticket is yours",
                 "Search for a film and log a visit. Shared visits from your circle appear here.")
         };
@@ -140,20 +170,64 @@ public sealed class CirclePage : DestinationPage
         }));
         var settings = Ui.IconButton(Icons.Settings, "Settings", async (_, _) => await Nav.Go(Routes.Settings));
         settings.AutomationId = "OpenSettings";
+        wrapped = Ui.IconButton(Icons.Slideshow, "Year in review", async (_, _) => await Nav.OpenWrapped(WrappedKind.Circle));
+        wrapped.AutomationId = "CircleYearInReview";
         Body = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)],
             Children =
             {
-                Header("Your circle", sync, settings),
+                Header("Your circle", wrapped, sync, settings),
                 Row(new VerticalStackLayout
                 {
                     Padding = new Thickness(Theme.PagePadding, 8), Spacing = 8,
-                    Children = { choose, members, sections, wishlistStatus, feedError, retry }
+                    Children = { choose, members, refreshingCircle, wrappedCard, sections, wishlistStatus, feedError, retry }
                 }, 1),
                 Row(refresh, 2), Row(noGroup, 2)
             }
         };
+    }
+
+    private static HorizontalStackLayout Busy(string text)
+    {
+        var label = Ui.Secondary(text, TextRole.BodyMedium);
+        label.VerticalOptions = LayoutOptions.Center;
+        return new()
+        {
+            Spacing = 12,
+            MinimumHeightRequest = 48,
+            IsVisible = false,
+            Children =
+            {
+                new ActivityIndicator { Color = Palette.Gold, WidthRequest = 24, HeightRequest = 24, VerticalOptions = LayoutOptions.Center },
+                label
+            }
+        };
+    }
+
+    private static void SetBusy(HorizontalStackLayout row, bool busy)
+    {
+        row.IsVisible = busy;
+        if (row.Children[0] is ActivityIndicator spinner) spinner.IsRunning = busy;
+    }
+
+    private Task LoadEarlierAsync() => Run(async () =>
+    {
+        loadingMore = true;
+        UpdateLoadMore(State);
+        SemanticScreenReader.Default.Announce("Loading earlier visits");
+        try { await Session.LoadMoreFeedAsync(); }
+        finally
+        {
+            loadingMore = false;
+            UpdateLoadMore(State);
+        }
+    });
+
+    private void UpdateLoadMore(SessionState state)
+    {
+        loadMore.IsVisible = state.FeedHasMore && !loadingMore;
+        SetBusy(loadingEarlier, loadingMore);
     }
 
     private async Task ChooseAsync()
@@ -194,6 +268,10 @@ public sealed class CirclePage : DestinationPage
         choose.IsVisible = state.Groups.Count > 0;
         choose.IsEnabled = state.CanEdit;
         members.IsVisible = hasGroup || state.Groups.Count > 0 || !noGroup.IsVisible;
+        wrapped.IsVisible = hasGroup;
+        SetBusy(refreshingCircle, hasGroup && state.Sync.RefreshingCircle == state.Group?.MembershipId);
+        var now = DateTime.Now;
+        wrappedCard.IsVisible = hasGroup && WrappedPresentation.InSeason(now);
         var showingWishlist = sections.SelectedIndex == 1;
         feedError.Text = state.Sync.LastError ?? (showingWishlist ? Session.WishlistError : state.Sync.FeedError);
         feedError.IsVisible = feedError.Text is not null;
@@ -213,6 +291,9 @@ public sealed class CirclePage : DestinationPage
             return;
         }
         groupName.Text = state.CircleLabel(group);
+        wrappedTitle.Text = $"{WrappedPresentation.DefaultYear(now)} Wrapped is here";
+        wrappedDetail.Text = $"Relive {groupName.Text}'s year at the movies";
+        wrappedBanner.Description = $"{wrappedTitle.Text}. {wrappedDetail.Text}";
         choose.Description = $"Active circle: {groupName.Text}";
         members.Text = $"{Formats.Plural(group.Members.Count, "person", "people")} · a shared love of the big screen";
         if (!state.Sync.IsOnline) members.Text += " · Offline · Cached";
@@ -224,7 +305,7 @@ public sealed class CirclePage : DestinationPage
                 : feedKey == "loading" ? Ui.EmptyState(Icons.Schedule, "Loading visits…", "Checking for shared visits.")
                 : Ui.EmptyState(Icons.CloudOff, "Visits unavailable", "Reconnect or retry to see this circle’s visits.");
         }
-        loadMore.IsVisible = state.FeedHasMore;
+        UpdateLoadMore(state);
         if (!ReferenceEquals(shown, state.Feed))
         {
             if (!switched && feed.ItemsSource is ObservableCollection<FeedItem> visits &&

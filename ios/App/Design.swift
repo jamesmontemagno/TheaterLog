@@ -366,6 +366,9 @@ struct FeedCard: View {
     var allowsReviewExpansion = false
     /// When false the caller supplies the card background, so reactions can sit outside a navigation link.
     var framed = true
+    /// In lists, opens the movie when the summary is tapped. The review toggle then sits below the summary, outside
+    /// that button, so the two never compete for the same tap.
+    var onOpen: (() -> Void)? = nil
     @State private var isReviewExpanded = false
     @State private var reviewHeights: [ReviewMeasurementKey: CGFloat] = [:]
     private var reviewIsTruncated: Bool {
@@ -373,7 +376,41 @@ struct FeedCard: View {
               let full = reviewHeights[ReviewMeasurementKey(itemID: item.id, height: .full)] else { return false }
         return full > collapsed + 1
     }
+    private var showsReviewToggle: Bool { allowsReviewExpansion && (reviewIsTruncated || isReviewExpanded) }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let onOpen {
+                Button(action: onOpen) { summary.contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens movie details")
+                if showsReviewToggle {
+                    // Aligned with the review text: card padding, poster width and spacing.
+                    reviewToggle.padding(.leading, 16 + 94 + 16).padding(.bottom, 12).padding(.top, -8)
+                }
+            } else {
+                summary
+            }
+        }
+        .onPreferenceChange(ReviewTextHeightsPreferenceKey.self) { reviewHeights = $0 }
+        .background(framed ? theme.surface : .clear, in: .rect(cornerRadius: theme.radius(22)))
+        .overlay {
+            if framed && theme.isRetro {
+                Rectangle().strokeBorder(theme.border, lineWidth: 2)
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private var reviewToggle: some View {
+        Button(isReviewExpanded ? "Show less" : "Read full review") {
+            isReviewExpanded.toggle()
+        }
+        .font(.caption.weight(.semibold))
+        .accessibilityIdentifier("expand-review-\(item.id)")
+    }
+
+    private var summary: some View {
         HStack(alignment: .top, spacing: 16) {
             MovieArtwork(movie: item.movie)
                 .frame(width: 94, height: 141).clipShape(.rect(cornerRadius: theme.radius(12)))
@@ -416,13 +453,7 @@ struct FeedCard: View {
                                     }
                             }
                         }
-                    if allowsReviewExpansion && (reviewIsTruncated || isReviewExpanded) {
-                        Button(isReviewExpanded ? "Show less" : "Read full review") {
-                            isReviewExpanded.toggle()
-                        }
-                        .font(.caption.weight(.semibold))
-                        .accessibilityIdentifier("expand-review-\(item.id)")
-                    }
+                    if onOpen == nil && showsReviewToggle { reviewToggle }
                 }
                 Text(item.seenDate, format: .dateTime.month(.abbreviated).day().year())
                     .font(theme.labelFont(.caption))
@@ -433,15 +464,7 @@ struct FeedCard: View {
             }
             Spacer(minLength: 0)
         }
-        .onPreferenceChange(ReviewTextHeightsPreferenceKey.self) { reviewHeights = $0 }
         .padding(16)
-        .background(framed ? theme.surface : .clear, in: .rect(cornerRadius: theme.radius(22)))
-        .overlay {
-            if framed && theme.isRetro {
-                Rectangle().strokeBorder(theme.border, lineWidth: 2)
-            }
-        }
-        .foregroundStyle(.primary)
     }
 }
 

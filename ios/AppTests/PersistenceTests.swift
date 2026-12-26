@@ -157,6 +157,28 @@ struct CirclePersistenceTests {
         #expect(model.feedCursor == "15")
     }
 
+    @Test func switchingRefreshesACircleOnlyWhenItsWatchedFeedIsStale() async throws {
+        let transport = try DirectoryTransport(groups: [a, b], feed: watchedVisits())
+        let model = try model(transport)
+        await model.retryFeed()
+        #expect(!model.needsCircleRefresh(a))
+        #expect(model.needsCircleRefresh(b))
+
+        #expect(model.selectCircle(b))
+        await model.refreshCircleIfStale()
+        #expect(await transport.requests.filter { $0.hasSuffix("/feed") }
+            == ["/api/v1/groups/\(a.id)/feed", "/api/v1/groups/\(b.id)/feed"])
+        #expect(await transport.requests.contains { $0.hasSuffix("/groups/\(b.id)/wishlist") })
+        #expect(model.feed.count == 15)
+        #expect(!model.isRefreshingCircle)
+
+        // Switching back within five minutes keeps the saved pages without another request.
+        #expect(model.selectCircle(a))
+        await model.refreshCircleIfStale()
+        #expect(await transport.requests.filter { $0.hasSuffix("/feed") }.count == 2)
+        #expect(model.needsCircleRefresh(a, now: .now.addingTimeInterval(AppModel.circleRefreshInterval)))
+    }
+
     @Test func inactiveWritesSurviveRestartAndUseOriginalMembershipOnReconnect() async throws {
         let transport = MultiCircleTransport()
         let model = try model(transport)

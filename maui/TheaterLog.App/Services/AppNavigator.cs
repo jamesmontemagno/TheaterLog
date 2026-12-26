@@ -84,10 +84,18 @@ public sealed class AppNavigator(SessionHost host, IServiceProvider services)
         {
             var page = shell.CurrentPage;
             bool Ready() => window?.Page == shell && shell.CurrentPage == page && shell.CanOpenAlert;
-            var open = await host.Session.OpenNotificationAsync(membershipId, async label => Ready() &&
-                await page.DisplayAlertAsync($"Switch to {label}?", $"New shares will go to {label}.", "Switch", "Cancel") && Ready());
-            if (open && Ready() && host.State.Group?.MembershipId == membershipId)
-                await shell.GoToAsync("//circle/circleroot");
+            // The tap is the user's choice of circle: switch without asking, then say so.
+            var open = await host.Session.OpenNotificationAsync(membershipId, Ready);
+            if (open.Outcome == NotificationOutcome.Deferred)
+            {
+                pendingMembership ??= membershipId;
+                return;
+            }
+            if (open.Outcome is NotificationOutcome.Unavailable || window?.Page != shell || !shell.CanOpenAlert ||
+                host.State.Group?.MembershipId != membershipId) return;
+            await shell.GoToAsync("//circle/circleroot");
+            if (open is { Outcome: NotificationOutcome.Switched, Circle: { } circle } && shell.CurrentPage is AppPage circlePage)
+                circlePage.Toast($"Switched to {host.State.CircleLabel(circle)}");
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {

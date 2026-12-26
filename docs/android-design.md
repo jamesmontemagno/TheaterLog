@@ -90,5 +90,6 @@ Implementation rules learned on device:
 - **Edge-to-edge.** Pages draw behind the status bar where artwork benefits (movie detail backdrop) and pad elsewhere. Movie detail fades in a `SurfaceLow` top app bar with the title once the hero scrolls away.
 - **Accessibility.** Decorative artwork is excluded from the accessibility tree, icon buttons are 48 dp with descriptions, headings carry semantic levels, and snackbars are announced.
 - **Privacy.** Recents thumbnails are disabled on Android 13+ (best-effort cover on older versions), and the recovery-code page sets `FLAG_SECURE`.
+- **Story screens.** `WrappedPage` (year in review) intentionally uses fixed dark gradients instead of the theme palette, with white text at 4.5:1 contrast or better on every card. Entrances (count-ups, growing month bars, popping posters, confetti) use MAUI view animations and are skipped when Android's **Remove animations** setting is on (`DeviceServices.ReduceMotion`). Tap zones and swipes move between cards; visible **Back**/**Next** buttons and an announcement of each card keep it usable with TalkBack. Sharing captures only the card area.
 
 Destructive action-sheet buttons use the platform accent color; MAUI does not expose per-button styling for `DisplayActionSheet`.

@@ -122,7 +122,7 @@ struct SentryTransport: HTTPTransport {
     private static let knownSegments: Set<String> = [
         "api", "v1", "identity", "recover", "me", "groups", "join", "membership", "shares", "owner", "name", "invite",
         "feed", "members", "wishlist", "viewings", "reaction", "comments", "movies", "stats", "search", "upcoming",
-        "details", "diary", "sync", "matches"
+        "details", "diary", "sync", "matches", "wrapped"
     ]
     private let inner: any HTTPTransport
 
@@ -186,9 +186,10 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var settings = false
     @State private var selectedTab = 0
-    @State private var proposedCircle: TheaterLogCore.Group?
+    @State private var switchNotice: String?
     @State private var inviteToPresent: PendingInvite?
     private struct PendingInvite: Identifiable {
         let id = UUID()
@@ -197,12 +198,12 @@ struct RootView: View {
     private var readyInvite: String? {
         guard model.startupComplete, model.isAuthenticated, !model.isDemo, scenePhase == .active,
               !model.editingVisit, !model.isBusy, model.recoveryCode == nil, model.errorMessage == nil,
-              proposedCircle == nil, inviteToPresent == nil else { return nil }
+              inviteToPresent == nil else { return nil }
         return model.pendingCircleInvite
     }
     private var readyToOpen: String? {
         guard model.startupComplete, scenePhase == .active, !model.editingVisit, !model.isSyncing, !model.isBusy,
-              model.recoveryCode == nil, model.errorMessage == nil, proposedCircle == nil else { return nil }
+              model.recoveryCode == nil, model.errorMessage == nil else { return nil }
         return model.pendingPushMembership
     }
     var body: some View {
@@ -315,25 +316,31 @@ struct RootView: View {
                 if isPresentingModal { continue }
                 model.pendingPushMembership = nil
                 guard let target else { return }
-                if target.key == model.group?.key { openCircle() }
-                else { proposedCircle = target }
+                // The tap is the user's choice of circle: switch without asking, then say so.
+                if target.key != model.group?.key {
+                    guard !model.editingVisit, model.selectCircle(target) else { return }
+                    announceSwitch(to: model.directory.name(for: target))
+                }
+                openCircle()
                 return
             }
         }
-        .alert("Switch to \(proposedCircle.map(model.directory.name) ?? "")?",
-               isPresented: Binding(get: { proposedCircle != nil }, set: { if !$0 { proposedCircle = nil } }),
-               presenting: proposedCircle) { target in
-            Button("Cancel", role: .cancel) {}
-            Button("Switch") {
-                Task {
-                    guard let verified = await model.verifiedPushTarget(target.membershipId),
-                          verified.key == target.key, verified.name == target.name,
-                          !model.editingVisit, model.selectCircle(verified) else { return }
-                    openCircle()
-                }
+        .overlay(alignment: .top) {
+            if let switchNotice {
+                Label(switchNotice, systemImage: "person.3.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.regularMaterial, in: .capsule)
+                    .padding(.top, 8)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .accessibilityIdentifier("circleSwitchNotice")
             }
-        } message: { target in
-            Text("New shares will go to \(model.directory.name(for: target)).")
+        }
+        .task(id: switchNotice) {
+            guard switchNotice != nil else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            withAnimation(reduceMotion ? nil : .easeInOut) { switchNotice = nil }
         }
         .overlay {
             if scenePhase != .active {
@@ -347,6 +354,12 @@ struct RootView: View {
     private var isPresentingModal: Bool {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
             .contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
+    private func announceSwitch(to name: String) {
+        let message = "Switched to \(name)"
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.4)) { switchNotice = message }
+        AccessibilityNotification.Announcement(message).post()
     }
 
     private func openCircle() {

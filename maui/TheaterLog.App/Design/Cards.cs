@@ -25,8 +25,9 @@ public static class Formats
 }
 
 /// <summary>
-/// A shared visit from the circle. In lists the card opens the movie; on the movie page the review expands in place.
-/// Below the visit, emoji reactions sit on the left, a Reply button on the right, and the reply thread underneath.
+/// A shared visit from the circle. In lists the card opens the movie and, when given the page's expanded reviews, a long
+/// review expands below the summary; on the movie page the review expands in place. Below the visit, emoji reactions
+/// sit on the left, a Reply button on the right, and the reply thread underneath.
 /// </summary>
 public sealed class FeedCard : PressableView
 {
@@ -50,6 +51,7 @@ public sealed class FeedCard : PressableView
     private readonly Func<FeedItem, string, string, Task<bool>>? reply;
     private readonly ReplyDrafts drafts;
     private readonly Func<string>? scope;
+    private readonly ISet<string>? expandedReviews;
     private readonly bool expandable;
     private bool expanded;
     private bool replying;
@@ -59,11 +61,14 @@ public sealed class FeedCard : PressableView
     /// <param name="reply">Sends a reply (visit, text, comment ID) and returns whether it was stored; omit it to hide the Reply button.</param>
     /// <param name="deleteReply">Deletes a reply you may remove; omit it to show replies read-only.</param>
     /// <param name="drafts">Unsent replies, shared by the page so a failed reply survives cards being recycled or rebuilt.</param>
+    /// <param name="expandedReviews">In lists, the visits whose full review is showing, kept by the page so recycled
+    /// cards stay expanded; omit it to keep list reviews collapsed.</param>
     public FeedCard(bool expandable = false, Func<string?>? me = null, Func<FeedItem, string, Task>? react = null,
         Func<FeedItem, string, string, Task<bool>>? reply = null, Func<FeedItem, FeedComment, Task>? deleteReply = null,
-        ReplyDrafts? drafts = null, Func<string>? scope = null) : base(22)
+        ReplyDrafts? drafts = null, Func<string>? scope = null, ISet<string>? expandedReviews = null) : base(22)
     {
         this.expandable = expandable;
+        this.expandedReviews = expandable ? null : expandedReviews;
         this.me = me;
         this.reply = reply;
         this.drafts = drafts ?? new ReplyDrafts();
@@ -84,7 +89,7 @@ public sealed class FeedCard : PressableView
         expand = Ui.Button("Read full review", ButtonKind.Text);
         expand.HorizontalOptions = LayoutOptions.Start;
         expand.Margin = new Thickness(-12, -4, 0, -8);
-        expand.Clicked += (_, _) => SetExpanded(!expanded);
+        expand.Clicked += (_, _) => Toggle();
         expand.IsVisible = false;
 
         var details = new VerticalStackLayout
@@ -123,6 +128,9 @@ public sealed class FeedCard : PressableView
         {
             Body = new ContentView { Padding = new Thickness(16, 16, 16, 10), Content = grid };
             Hint = "Opens movie details";
+            // The toggle sits under the summary, aligned with the review text, outside the card's tap target.
+            expand.Margin = new Thickness(94 + 14 - 12, -14, 0, -6);
+            footer.Insert(0, expand);
         }
         Insert(0, frame);
         Add(footer);
@@ -144,15 +152,15 @@ public sealed class FeedCard : PressableView
         date.Text = Formats.Date(item.SeenDate);
         location.Text = item.Location;
         place.IsVisible = !string.IsNullOrWhiteSpace(item.Location);
-        expand.IsVisible = expandable && (item.Review?.Length ?? 0) > 140;
-        SetExpanded(false);
+        expand.IsVisible = (expandable || expandedReviews is not null) && IsLong(item.Review);
+        SetExpanded(expand.IsVisible && expandedReviews?.Contains(ReviewKey(item)) == true);
         reactions.Show(item);
         replies.Show(item);
         var identity = me?.Invoke();
         replyButton.IsVisible = reply is not null && identity is not null;
         SemanticProperties.SetDescription(replyButton, item.IdentityId == identity ? "Reply to your visit" : $"Reply to {item.DisplayName}'s visit");
         actions.IsVisible = reactions.IsVisible || replyButton.IsVisible;
-        footer.IsVisible = actions.IsVisible || replies.IsVisible;
+        footer.IsVisible = actions.IsVisible || replies.IsVisible || (!expandable && expand.IsVisible);
         var parts = new[]
         {
             $"{item.DisplayName} saw {item.Movie.Title}", DiaryMath.ReactionLabel(item.Reaction),
@@ -170,11 +178,26 @@ public sealed class FeedCard : PressableView
         if (BindingContext is FeedItem item) Show(item);
     }
 
+    private static bool IsLong(string? text) =>
+        text is not null && (text.Length > 140 || text.Count(c => c == '\n') >= CollapsedLines);
+
+    private string ReviewKey(FeedItem item) => $"{scope?.Invoke()}/{item.IdentityId}/{item.Id}";
+
+    private void Toggle()
+    {
+        SetExpanded(!expanded);
+        if (expandedReviews is null || Item is not { } item) return;
+        if (expanded) expandedReviews.Add(ReviewKey(item));
+        else expandedReviews.Remove(ReviewKey(item));
+    }
+
     private void SetExpanded(bool value)
     {
         expanded = value;
         review.MaxLines = value ? -1 : CollapsedLines;
         expand.Text = value ? "Show less" : "Read full review";
+        if (Item is { } item && !expandable)
+            SemanticProperties.SetDescription(expand, value ? $"Collapse {item.DisplayName}'s review" : $"Read {item.DisplayName}'s full review");
     }
 
     private async Task Reply()

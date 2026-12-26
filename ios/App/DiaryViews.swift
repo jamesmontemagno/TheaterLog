@@ -11,6 +11,7 @@ struct DiaryView: View {
     @State private var editing: AppModel.ViewingEdit?
     @State private var deleting: Viewing?
     @State private var sort = DiarySort.newestSeen
+    @State private var showWrapped = false
     private var sortedEntries: [Viewing] { sort.sorted(model.diaryEntries, favoriteMovieIDs: model.favorites) }
     private var years: [Int] {
         let values = Array(Set(sortedEntries.map { Calendar.current.component(.year, from: $0.seenDate) }))
@@ -27,6 +28,24 @@ struct DiaryView: View {
                         Spacer()
                     }.padding(.vertical, 12)
                 }.listRowBackground(Color.clear)
+                if !model.diaryEntries.isEmpty {
+                    Section {
+                        Button { showWrapped = true } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Year in review · \(String(WrappedPresentation.defaultYear(.now))) Wrapped")
+                                        .foregroundStyle(.primary)
+                                    Text(WrappedPresentation.inSeason(.now) ? "Your year in film is ready to play" : "Your year in film so far")
+                                        .font(.subheadline).foregroundStyle(theme.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "sparkles").foregroundStyle(theme.accent)
+                            }
+                        }
+                        .accessibilityHint("Opens your year in review")
+                        .accessibilityIdentifier("openDiaryWrapped")
+                    }
+                }
                 Section {
                     NavigationLink(value: Destination.favorites) {
                         Label("Favorites · \(model.favorites.count) \(model.favorites.count == 1 ? "film" : "films")",
@@ -96,6 +115,7 @@ struct DiaryView: View {
                         .foregroundStyle(theme.accent)
                 }
             }
+            .fullScreenCover(isPresented: $showWrapped) { WrappedView(kind: .diary) }
             .sheet(item: $editing) { edit in
                 let entry = edit.original
                 LogVisitView(movie: model.movies[entry.movieId] ?? Movie(id: entry.movieId, title: "Saved movie"), edit: edit)

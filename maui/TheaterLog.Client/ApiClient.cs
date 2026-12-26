@@ -131,7 +131,7 @@ public sealed class ApiClient
         if (route is ["groups", _, "wishlist"] or ["groups", _, "wishlist", _])
             return method == HttpMethod.Get || method == HttpMethod.Put;
         if (method != HttpMethod.Get) return false;
-        return route[0] == "movies" || route is ["groups", _, "feed"] or ["groups", _, "matches"] ||
+        return route[0] == "movies" || route is ["groups", _, "feed"] or ["groups", _, "matches"] or ["groups", _, "wrapped"] ||
             route is ["groups", _, "movies", _, "stats"];
     }
 }

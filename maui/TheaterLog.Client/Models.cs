@@ -168,8 +168,9 @@ public sealed record EditorDraft(string? ViewingId, int MovieId, DateTimeOffset 
     IReadOnlyList<VisitAudience>? Audiences = null, IReadOnlyDictionary<string, string?>? CopyBaseVersions = null,
     string? HomeDetail = null);
 
+/// <param name="RefreshingCircle">The membership ID of a circle being refreshed right after it was selected.</param>
 public sealed record SyncStatus(bool IsSyncing, bool IsOnline, DateTimeOffset? LastSyncedAt, string? LastError,
-    string? FeedError)
+    string? FeedError, string? RefreshingCircle = null)
 {
     public static readonly SyncStatus Initial = new(false, true, null, null, null);
 }
@@ -292,6 +293,7 @@ public sealed record SessionState
 [JsonSerializable(typeof(PutWishlist))]
 [JsonSerializable(typeof(Page<WishlistItem>), TypeInfoPropertyName = "WishlistPage")]
 [JsonSerializable(typeof(Page<CircleMatch>), TypeInfoPropertyName = "CircleMatchPage")]
+[JsonSerializable(typeof(Wrapped))]
 [JsonSerializable(typeof(SharedWishlistData))]
 [JsonSerializable(typeof(PushConfiguration))]
 [JsonSerializable(typeof(PutPushDevice))]

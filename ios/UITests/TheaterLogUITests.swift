@@ -637,6 +637,38 @@ import XCTest
         XCTAssertEqual(expandButton.label, "Read full review")
     }
 
+    func testCircleFeedReviewExpandsInPlace() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+
+        let expandButton = app.buttons["expand-review-demo-sam-arrival"]
+        XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
+        reveal(expandButton, in: app)
+        XCTAssertEqual(expandButton.label, "Read full review")
+        expandButton.tap()
+        XCTAssertEqual(expandButton.label, "Show less")
+        XCTAssertFalse(app.navigationBars["Arrival"].exists)
+    }
+
+    func testDiaryYearInReviewPlaysStoryCards() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Diary"].tap()
+
+        let open = app.buttons["openDiaryWrapped"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let next = app.buttons["wrappedNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["wrappedPrevious"].isEnabled)
+        next.tap()
+        XCTAssertTrue(app.buttons["wrappedPrevious"].isEnabled)
+        app.buttons["closeWrapped"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+    }
+
     func testMovieDetailsShowsFullReleaseDate() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

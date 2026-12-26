@@ -142,6 +142,13 @@ public sealed class DemoBackend : HttpMessageHandler
             return Ok(new Page<CircleMatch>(items, next < all.Count ? next.ToString(CultureInfo.InvariantCulture) : null),
                 ClientJson.Default.CircleMatchPage);
         }
+        if (get && path is ["groups", var wrappedGroup, "wrapped"])
+        {
+            var group = RequireGroup(wrappedGroup);
+            if (query.GetValueOrDefault("membershipId") != group.MembershipId)
+                throw new DemoError(HttpStatusCode.Conflict, "conflict", "Membership changed.");
+            return Ok(CircleWrapped(group, query), ClientJson.Default.Wrapped);
+        }
         if (path is ["groups", var wishlistGroup, "wishlist", ..])
         {
             var group = RequireGroup(wishlistGroup);
@@ -322,6 +329,34 @@ public sealed class DemoBackend : HttpMessageHandler
         .Select(f => comments.TryGetValue(f.Id, out var list) ? f with { Comments = [.. list] } : f)
         .OrderByDescending(f => f.UpdatedAt).ThenBy(f => f.Id, StringComparer.Ordinal)
         .ToList();
+
+    /// <summary>The same summary the server builds, from the demo circle's activity.</summary>
+    private Wrapped CircleWrapped(Group group, Dictionary<string, string> query)
+    {
+        if (!int.TryParse(query.GetValueOrDefault("year"), NumberStyles.None, CultureInfo.InvariantCulture, out var year) ||
+            year is < WrappedMath.MinYear or > WrappedMath.MaxYear ||
+            !int.TryParse(query.GetValueOrDefault("offsetMinutes", "0"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var offset) ||
+            offset is < -840 or > 840)
+            throw new DemoError(HttpStatusCode.BadRequest, "invalid_request", "A valid year and offset are required.");
+        var zone = TimeZoneInfo.CreateCustomTimeZone("wrapped", TimeSpan.FromMinutes(offset), "wrapped", "wrapped");
+        var feed = AllFeed(group).Where(f => TimeZoneInfo.ConvertTime(f.SeenDate, zone).Year == year).ToList();
+        var movies = feed.Select(f => f.Movie).DistinctBy(m => m.Id).ToDictionary(m => m.Id);
+        var talked = feed.Where(f => f.Reactions.Count + f.Comments.Count > 0)
+            .OrderByDescending(f => f.Reactions.Count + f.Comments.Count).ThenByDescending(f => f.Comments.Count)
+            .ThenByDescending(f => f.UpdatedAt).ThenBy(f => f.Id, StringComparer.Ordinal).FirstOrDefault();
+        var roster = group.Members.Select(m => m.IdentityId).ToList();
+        var visits = feed.OrderBy(f => roster.IndexOf(f.IdentityId) is var i && i >= 0 ? i : roster.Count).ThenBy(f => f.SeenDate)
+            .Select(f => new WrappedVisit(f.IdentityId, f.DisplayName, f.Id, f.Movie.Id, f.SeenDate, f.RatingHalfStars, f.Reaction,
+                f.Review, f.Location, f.UpdatedAt));
+        return WrappedMath.Compute(year, zone, visits, id => movies[id] with { Runtime = null, Genres = null }, members: true) with
+        {
+            Minutes = null,
+            Genres = null,
+            EmojiReactions = feed.Sum(f => f.Reactions.Count),
+            Replies = feed.Sum(f => f.Comments.Count),
+            MostTalkedAbout = talked
+        };
+    }
 
     private static Group RequireGroup(string groupId) => DemoCatalog.Groups.FirstOrDefault(g => g.Id == groupId)
         ?? throw new DemoError(HttpStatusCode.Forbidden, "forbidden", "You are not a member of this circle.");

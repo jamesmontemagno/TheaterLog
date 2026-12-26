@@ -32,6 +32,14 @@ import CryptoKit
     /// Changes only when the user (or a create/join) explicitly picks the active circle, never for roster refreshes.
     @ObservationIgnored private(set) var selectionRevision = 0
     private(set) var isFeedLoading = false
+    /// True while "Load earlier visits" fetches the next Watched page.
+    private(set) var isLoadingEarlierVisits = false
+    /// True while a circle that was just selected refreshes its Watched feed and wishlist.
+    private(set) var isRefreshingCircle = false
+    /// Switching to a circle refreshes it unless its first Watched page loaded within this interval.
+    static let circleRefreshInterval: TimeInterval = 5 * 60
+    /// When each circle's first Watched page last loaded on this device, by identity, circle and membership.
+    @ObservationIgnored private var feedRefreshedAt: [CircleRefreshKey: Date] = [:]
     private(set) var feedError: String?
     private(set) var wishlistPendingCount = 0
     /// Bumps whenever any circle's wishlist snapshot is persisted so per-circle views refresh.
@@ -212,6 +220,8 @@ import CryptoKit
             feedRequest = UUID()
             endFeedBrowsing()
             isFeedLoading = false
+            isLoadingEarlierVisits = false
+            isRefreshingCircle = false
             feedError = nil
             wishlistEpoch = UUID()
             wishlistError = nil
@@ -332,7 +342,7 @@ import CryptoKit
             try store.context.save()
             selectionRevision += 1
             try reload()
-            if !isolated { Task { await sync() } }
+            if !isolated { Task { await refreshCircleIfStale() } }
             return true
         } catch {
             store.context.rollback()
@@ -380,6 +390,8 @@ import CryptoKit
         for old in invalidated {
             try store.clearFeed(for: old)
             updated.feedCursors.removeValue(forKey: old.membershipId)
+            let access = GroupAccessSignature(old)
+            feedRefreshedAt = feedRefreshedAt.filter { $0.key.access != access }
         }
         if !invalidated.isEmpty {
             let snapshots = try store.sharedWishlists().compactMap { saved -> SharedWishlist? in
@@ -876,6 +888,7 @@ import CryptoKit
             updated.feedCursors[group.membershipId] = page.nextCursor
             try store.setDirectory(updated)
             try store.context.save(); try reload()
+            if cursor == nil { feedRefreshedAt[refreshKey(identityId, group)] = .now }
             readingEarlierVisits = cursor != nil && visit == feedVisit
         } catch {
             guard epoch == generation, request == feedRequest else { return }
@@ -887,8 +900,43 @@ import CryptoKit
 
     func loadMoreFeed() async {
         guard let cursor = feedCursor, !isFeedLoading else { return }
+        let epoch = circleEpoch
+        isLoadingEarlierVisits = true
+        defer { if circleEpoch == epoch { isLoadingEarlierVisits = false } }
         do { try await refreshFeed(cursor: cursor) }
         catch { await handle(error) }
+    }
+
+    /// Keyed like the saved feed: a roster or name change clears that cache, so it also forgets the refresh.
+    struct CircleRefreshKey: Hashable {
+        let identityId: String
+        let access: GroupAccessSignature
+    }
+
+    private func refreshKey(_ identityId: String, _ group: Group) -> CircleRefreshKey {
+        CircleRefreshKey(identityId: identityId, access: GroupAccessSignature(group))
+    }
+
+    /// True unless this circle's first Watched page loaded on this device within `circleRefreshInterval`.
+    func needsCircleRefresh(_ group: Group, now: Date = .now) -> Bool {
+        guard let identityId, let refreshed = feedRefreshedAt[refreshKey(identityId, group)] else { return true }
+        return now.timeIntervalSince(refreshed) >= Self.circleRefreshInterval
+    }
+
+    /// Refreshes the active circle's Watched feed, then its wishlist, unless they loaded recently. Called right after
+    /// switching circles so a circle you haven't looked at for a while doesn't show stale visits until the next sync.
+    func refreshCircleIfStale() async {
+        guard let group, !isDemo, isOnline, isAuthenticated, !isBusy, needsCircleRefresh(group) else { return }
+        let epoch = circleEpoch
+        isRefreshingCircle = true
+        defer { if circleEpoch == epoch { isRefreshingCircle = false } }
+        do { try await refreshFeed() }
+        catch {
+            // Watched shows transient failures inline with Retry; revoked access still needs handling.
+            if !SyncFailurePolicy.isTransient(error) { await handle(error) }
+        }
+        guard circleEpoch == epoch else { return }
+        await syncWishlist()
     }
 
     func retryFeed() async {
@@ -1121,6 +1169,37 @@ import CryptoKit
             guard epoch == generation, identityId == requester,
                   circleEpoch == signature else { throw CancellationError() }
             return page
+        } catch {
+            guard epoch == generation, identityId == requester,
+                  circleEpoch == signature else { throw CancellationError() }
+            if let error = error as? APIError, error.status == 401 || error.status == 403 {
+                await handle(error)
+            }
+            throw error
+        }
+    }
+
+    /// The active circle's year in review, or nil without a circle. Stale responses (identity or circle access changed)
+    /// throw `CancellationError`. Demo mode summarizes the loaded sample feed.
+    func circleWrapped(year: Int) async throws -> Wrapped? {
+        guard let group, let requester = identityId, isAuthenticated else { return nil }
+        if isDemo { return WrappedPresentation.circle(feed: feed, group: group, year: year) }
+        guard isOnline else {
+            throw APIError(status: 0, code: "offline", message: "Connect to see your circle's year in review.")
+        }
+        let signature = circleEpoch
+        let epoch = generation
+        let query = [
+            URLQueryItem(name: "membershipId", value: group.membershipId),
+            URLQueryItem(name: "year", value: String(year)),
+            URLQueryItem(name: "offsetMinutes", value: String(WrappedPresentation.offsetMinutes(year: year)))
+        ]
+        do {
+            let wrapped: Wrapped = try await api.get("groups/\(group.id)/wrapped", query: query)
+            try Task.checkCancellation()
+            guard epoch == generation, identityId == requester,
+                  circleEpoch == signature else { throw CancellationError() }
+            return wrapped
         } catch {
             guard epoch == generation, identityId == requester,
                   circleEpoch == signature else { throw CancellationError() }

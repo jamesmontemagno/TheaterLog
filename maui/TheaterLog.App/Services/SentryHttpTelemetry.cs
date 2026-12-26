@@ -12,7 +12,7 @@ internal sealed class SentryHttpTelemetry(HttpMessageHandler inner) : Delegating
     {
         "api", "v1", "identity", "recover", "me", "groups", "join", "membership", "shares", "owner", "name", "invite",
         "feed", "members", "wishlist", "viewings", "reaction", "comments", "movies", "stats", "search", "upcoming",
-        "details", "diary", "sync", "matches"
+        "details", "diary", "sync", "matches", "wrapped"
     };
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

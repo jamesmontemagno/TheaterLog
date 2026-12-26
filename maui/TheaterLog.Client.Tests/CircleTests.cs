@@ -362,33 +362,72 @@ public sealed class CircleTests
     }
 
     [Fact]
-    public async Task TapsRequireExactLiveRecipientAndRecheckAfterConfirmation()
+    public async Task TapsSwitchOnlyToTheExactLiveRecipientWithoutAsking()
     {
         await using var h = await Open();
         await h.Session.SelectGroupAsync(A);
-        Assert.True(await h.Session.OpenNotificationAsync(A.MembershipId, _ => throw new Exception()));
-        Assert.False(await h.Session.OpenNotificationAsync(null, _ => throw new Exception()));
-        Assert.False(await h.Session.OpenNotificationAsync("retired", _ => throw new Exception()));
-        Assert.False(await h.Session.OpenNotificationAsync(B.MembershipId, name =>
-        {
-            Assert.Equal(B.Name, name);
-            return Task.FromResult(false);
-        }));
+        Opened(NotificationOutcome.AlreadyActive, A, await h.Session.OpenNotificationAsync(A.MembershipId));
+        Assert.Equal(NotificationTarget.Unavailable, await h.Session.OpenNotificationAsync(null));
+        Assert.Equal(NotificationTarget.Unavailable, await h.Session.OpenNotificationAsync("retired"));
+        // A form is open: the circle is resolved but the switch waits.
+        Opened(NotificationOutcome.Deferred, B, await h.Session.OpenNotificationAsync(B.MembershipId, () => false));
         Assert.Equal(A.Id, h.State.Group!.Id);
         h.Server.Offline = true;
-        Assert.False(await h.Session.OpenNotificationAsync(B.MembershipId, _ => throw new Exception()));
+        Assert.Equal(NotificationTarget.Unavailable, await h.Session.OpenNotificationAsync(B.MembershipId));
         h.Server.Offline = false;
-        Assert.False(await h.Session.OpenNotificationAsync(B.MembershipId, _ =>
-        {
-            h.Server.Groups = [A];
-            return Task.FromResult(true);
-        }));
+        // The fresh directory read decides: a departed membership never becomes active.
+        h.Server.Groups = [A];
+        Assert.Equal(NotificationTarget.Unavailable, await h.Session.OpenNotificationAsync(B.MembershipId));
         Assert.Equal(A.Id, h.State.Group!.Id);
         var rejoin = B with { MembershipId = "rejoin" };
         h.Server.Groups = [A, rejoin];
-        Assert.False(await h.Session.OpenNotificationAsync(B.MembershipId, _ => throw new Exception()));
-        Assert.True(await h.Session.OpenNotificationAsync(rejoin.MembershipId, _ => Task.FromResult(true)));
+        Assert.Equal(NotificationTarget.Unavailable, await h.Session.OpenNotificationAsync(B.MembershipId));
+        Opened(NotificationOutcome.Switched, rejoin, await h.Session.OpenNotificationAsync(rejoin.MembershipId, () => true));
         Assert.Equal(rejoin.MembershipId, h.State.Group!.MembershipId);
+
+        static void Opened(NotificationOutcome outcome, Group circle, NotificationTarget actual)
+        {
+            Assert.Equal(outcome, actual.Outcome);
+            Assert.Equal(circle.MembershipId, actual.Circle?.MembershipId);
+        }
+    }
+
+    [Fact]
+    public async Task SwitchingRefreshesACircleOnlyWhenItsFeedIsStale()
+    {
+        await using var h = await Open();
+        await h.Session.SelectGroupAsync(A);
+        await h.Session.SyncAsync();
+        Assert.False(h.Session.NeedsCircleRefresh(A));
+        Assert.True(h.Session.NeedsCircleRefresh(B));
+        await h.Session.SelectGroupAsync(B);
+        h.Server.Group = B;
+        var feeds = h.Server.Requests(HttpMethod.Get, "groups/group-b/feed").Count();
+        h.Server.Feed.Add(new("fresh", "lee", "Lee", TestData.Film, TestData.Start, 8, null, null, null, TestData.Start));
+
+        Assert.True(await h.Session.RefreshCircleIfStaleAsync());
+
+        Assert.Equal(feeds + 1, h.Server.Requests(HttpMethod.Get, "groups/group-b/feed").Count());
+        Assert.NotEmpty(h.Server.Requests(HttpMethod.Get, "groups/group-b/wishlist"));
+        Assert.Equal("fresh", Assert.Single(h.State.Feed).Id);
+        Assert.Null(h.State.Sync.RefreshingCircle);
+        // Switching back within five minutes keeps the saved pages without another request.
+        await h.Session.SelectGroupAsync(A);
+        Assert.False(await h.Session.RefreshCircleIfStaleAsync());
+        // A newcomer in Family clears its saved pages, so it refreshes on the next switch even within five minutes.
+        h.Server.Group = A;
+        h.Server.Groups = [A, B with { Members = [.. B.Members, new("kim", "Kim")] }];
+        await h.Session.SyncAsync();
+        Assert.False(h.Session.NeedsCircleRefresh(A));
+        Assert.True(h.Session.NeedsCircleRefresh(h.State.Groups.Single(g => g.Id == B.Id)));
+        h.Clock.Advance(ClientSession.CircleRefreshInterval);
+        Assert.True(h.Session.NeedsCircleRefresh(A));
+        h.Server.Group = A;
+        h.Server.Intercept = r => r.Path.StartsWith("groups/group-a/feed", StringComparison.Ordinal)
+            ? TestData.Error(HttpStatusCode.ServiceUnavailable, "storage_unavailable", "Storage is temporarily unavailable.") : null;
+        Assert.True(await h.Session.RefreshCircleIfStaleAsync());
+        Assert.Equal("Storage is temporarily unavailable.", h.State.Sync.FeedError);
+        Assert.True(h.Session.NeedsCircleRefresh(A));
     }
 
     private static ViewingInput Visit(Harness h, string? id, string review, params Group[] circles) =>

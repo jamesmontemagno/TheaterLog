@@ -162,11 +162,9 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
     {
         visible = true;
         base.OnAppearing();
-        if (!musicMuted)
-        {
-            try { DeviceServices.StartWrappedMusic(); }
-            catch (Exception error) { _ = ShowError(error); }
-        }
+        App.Backgrounded += OnBackgrounded;
+        App.Foregrounded += OnForegrounded;
+        OnForegrounded();
         StartDrift();
         if (pendingPlay is { } play)
         {
@@ -185,6 +183,8 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
     protected override void OnDisappearing()
     {
         visible = false;
+        App.Backgrounded -= OnBackgrounded;
+        App.Foregrounded -= OnForegrounded;
         DeviceServices.StopWrappedMusic();
         loading?.Cancel();
         this.AbortAnimation("drift");
@@ -203,12 +203,24 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
 
     private static bool ReduceMotion => DeviceServices.ReduceMotion;
 
+    private void OnBackgrounded() => DeviceServices.StopWrappedMusic();
+
+    private void OnForegrounded()
+    {
+        if (!visible || !App.IsForeground || musicMuted) return;
+        try { DeviceServices.StartWrappedMusic(); }
+        catch (Exception error) { _ = ShowError(error); }
+    }
+
     private void ToggleMusic()
     {
         try
         {
-            if (musicMuted) DeviceServices.StartWrappedMusic();
-            else DeviceServices.SetWrappedMusicMuted(true);
+            if (visible && App.IsForeground)
+            {
+                if (musicMuted) DeviceServices.StartWrappedMusic();
+                else DeviceServices.SetWrappedMusicMuted(true);
+            }
             musicMuted = !musicMuted;
             musicButton.Text = musicMuted ? "🔇" : "♫";
             SemanticProperties.SetDescription(musicButton, musicMuted ? "Unmute music" : "Mute music");

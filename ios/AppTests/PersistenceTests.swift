@@ -717,6 +717,146 @@ struct BackgroundSyncErrorTests {
     }
 }
 
+@Suite("Wrapped membership reconciliation") @MainActor
+struct WrappedMembershipTests {
+    @Test(arguments: [200, 503])
+    func conflictClearsEveryCachedYearAndRefreshesDirectory(_ directoryStatus: Int) async throws {
+        let transport = WrappedMembershipTransport(directoryStatus: directoryStatus)
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "viewer"
+        try store.setGroup(WishlistTestTransport.group())
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isAuthenticated = true
+        try model.reload()
+
+        _ = try await model.circleWrapped(year: 2024)
+        _ = try await model.circleWrapped(year: 2025)
+        #expect(model.cachedCircleWrapped(year: 2024) != nil)
+        #expect(model.cachedCircleWrapped(year: 2025) != nil)
+        do {
+            _ = try await model.circleWrapped(year: 2025)
+            Issue.record("Expected a membership conflict")
+        } catch { #expect(error is APIError) }
+
+        #expect(model.cachedCircleWrapped(year: 2024) == nil)
+        #expect(model.cachedCircleWrapped(year: 2025) == nil)
+        #expect(await transport.paths().contains("/api/v1/me"))
+        if directoryStatus == 200 {
+            #expect(model.group?.membershipId == "new-membership")
+            _ = try await model.circleWrapped(year: 2025)
+            #expect(await transport.queries().last?.contains("membershipId=new-membership") == true)
+        } else {
+            #expect(model.group?.membershipId == "membership")
+        }
+    }
+
+    @Test func transientWrappedFailureRetainsCachedSummary() async throws {
+        let transport = WrappedMembershipTransport(wrappedFailure: 503)
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "viewer"
+        try store.setGroup(WishlistTestTransport.group())
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isAuthenticated = true
+        try model.reload()
+
+        _ = try await model.circleWrapped(year: 2024)
+        _ = try await model.circleWrapped(year: 2025)
+        do {
+            _ = try await model.circleWrapped(year: 2025)
+            Issue.record("Expected a transient failure")
+        } catch { #expect(error is APIError) }
+        #expect(model.cachedCircleWrapped(year: 2025) != nil)
+        #expect(!(await transport.paths()).contains("/api/v1/me"))
+    }
+
+    @Test func inFlightSummaryCannotRestoreCacheAfterConflict() async throws {
+        let transport = WrappedMembershipTransport(directoryStatus: 503, holdSecond: true)
+        let store = try LocalStore(inMemory: true)
+        store.state.identityId = "viewer"
+        try store.setGroup(WishlistTestTransport.group())
+        try store.context.save()
+        let api = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)
+        let model = AppModel(store: store, isolated: true, apiClient: api)
+        model.isAuthenticated = true
+        try model.reload()
+
+        _ = try await model.circleWrapped(year: 2024)
+        let oldRequest = Task { try await model.circleWrapped(year: 2024) }
+        await transport.waitForHeldRequest()
+        do {
+            _ = try await model.circleWrapped(year: 2025)
+            Issue.record("Expected a membership conflict")
+        } catch { #expect(error is APIError) }
+        await transport.releaseRequest()
+        do {
+            _ = try await oldRequest.value
+            Issue.record("Expected the old request to be cancelled")
+        } catch { #expect(error is CancellationError) }
+        #expect(model.cachedCircleWrapped(year: 2024) == nil)
+    }
+}
+
+private actor WrappedMembershipTransport: HTTPTransport {
+    private let directoryStatus: Int
+    private let wrappedFailure: Int
+    private let holdSecond: Bool
+    private var requestedPaths: [String] = []
+    private var requestedQueries: [String] = []
+    private var wrappedCalls = 0
+    private var gate: CheckedContinuation<Void, Never>?
+    private var observer: CheckedContinuation<Void, Never>?
+
+    init(directoryStatus: Int = 200, wrappedFailure: Int = 409, holdSecond: Bool = false) {
+        self.directoryStatus = directoryStatus
+        self.wrappedFailure = wrappedFailure
+        self.holdSecond = holdSecond
+    }
+
+    func paths() -> [String] { requestedPaths }
+    func queries() -> [String] { requestedQueries }
+    func waitForHeldRequest() async {
+        if gate != nil { return }
+        await withCheckedContinuation { observer = $0 }
+    }
+    func releaseRequest() { gate?.resume(); gate = nil }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        requestedPaths.append(url.path)
+        func response(_ data: Data, _ status: Int = 200) -> (Data, HTTPURLResponse) {
+            (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        if url.lastPathComponent == "me" {
+            guard directoryStatus == 200 else {
+                return response(Data(#"{"code":"unavailable","message":"Try again"}"#.utf8), directoryStatus)
+            }
+            let group = try Wire.encoder().encode(WishlistTestTransport.group("new-membership"))
+            return response(Data("{\"identityId\":\"viewer\",\"group\":\(String(decoding: group, as: UTF8.self))}".utf8))
+        }
+        requestedQueries.append(url.query ?? "")
+        wrappedCalls += 1
+        let call = wrappedCalls
+        if call == 2 && holdSecond {
+            await withCheckedContinuation { continuation in
+                gate = continuation
+                observer?.resume(); observer = nil
+            }
+        }
+        if call == 3 {
+            return response(Data(#"{"code":"conflict","message":"Membership changed"}"#.utf8), wrappedFailure)
+        }
+        let yearValue = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "year" }?.value ?? ""
+        let year = Int(yearValue) ?? 2025
+        let wrapped = WrappedPresentation.circle(feed: [], group: try WishlistTestTransport.group(), year: year)
+        return response(try Wire.encoder().encode(wrapped))
+    }
+}
+
 @Suite("Wishlist crew statistics isolation") @MainActor
 struct CrewStatisticsTests {
     private let movie = Movie(id: 42, title: "Wishlist movie")

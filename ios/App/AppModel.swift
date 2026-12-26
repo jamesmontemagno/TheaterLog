@@ -41,6 +41,7 @@ import CryptoKit
     /// When each circle's first Watched page last loaded on this device, by identity, circle and membership.
     @ObservationIgnored private var feedRefreshedAt: [CircleRefreshKey: Date] = [:]
     @ObservationIgnored private var wrappedYears: [Int: Wrapped] = [:]
+    @ObservationIgnored private var wrappedRequestEpoch = UUID()
     private(set) var feedError: String?
     private(set) var wishlistPendingCount = 0
     /// Bumps whenever any circle's wishlist snapshot is persisted so per-circle views refresh.
@@ -1201,6 +1202,7 @@ import CryptoKit
         }
         let signature = circleEpoch
         let epoch = generation
+        let requestEpoch = wrappedRequestEpoch
         let query = [
             URLQueryItem(name: "membershipId", value: group.membershipId),
             URLQueryItem(name: "year", value: String(year)),
@@ -1210,15 +1212,25 @@ import CryptoKit
             let wrapped: Wrapped = try await api.get("groups/\(group.id)/wrapped", query: query)
             try Task.checkCancellation()
             guard epoch == generation, identityId == requester,
-                  circleEpoch == signature else { throw CancellationError() }
+                  circleEpoch == signature, wrappedRequestEpoch == requestEpoch else { throw CancellationError() }
             wrappedYears[year] = wrapped
             return wrapped
         } catch {
             guard epoch == generation, identityId == requester,
-                  circleEpoch == signature else { throw CancellationError() }
+                  circleEpoch == signature, wrappedRequestEpoch == requestEpoch else { throw CancellationError() }
             if let error = error as? APIError, error.status == 401 || error.status == 403 {
+                wrappedRequestEpoch = UUID()
                 wrappedYears.removeAll()
                 await handle(error)
+            } else if let error = error as? APIError, error.status == 409 {
+                wrappedRequestEpoch = UUID()
+                wrappedYears.removeAll()
+                do {
+                    try await refreshDirectory()
+                } catch {
+                    if let failure = error as? APIError, failure.status == 401 { await handle(failure) }
+                    throw error
+                }
             }
             throw error
         }

@@ -70,6 +70,9 @@ struct WrappedView: View {
             else { hasAppeared = true }
         }
         .onDisappear { music.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) {
+            music.interruption($0)
+        }
     }
 
     private var header: some View {
@@ -257,9 +260,15 @@ private final class WrappedMusic: ObservableObject {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.refractored.theaterlog", category: "WrappedMusic")
     private var player: AVAudioPlayer?
     private var previousAudioSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    private var isActive = false
+    private var isInterrupted = false
+    private var mayResume = true
 
     func start() {
+        isActive = true
         guard player == nil else { return }
+        isInterrupted = false
+        mayResume = true
         let session = AVAudioSession.sharedInstance()
         previousAudioSession = (session.category, session.mode, session.categoryOptions)
         do {
@@ -271,8 +280,8 @@ private final class WrappedMusic: ObservableObject {
             }
             let player = try AVAudioPlayer(contentsOf: url)
             player.numberOfLoops = -1
-            player.volume = isMuted ? 0 : 0.45
-            guard player.prepareToPlay(), player.play() else {
+            player.volume = 0.45
+            guard player.prepareToPlay(), isMuted || player.play() else {
                 logger.error("Wrapped soundtrack playback could not start")
                 restoreAudioSession()
                 return
@@ -286,10 +295,39 @@ private final class WrappedMusic: ObservableObject {
 
     func toggle() {
         isMuted.toggle()
-        player?.setVolume(isMuted ? 0 : 0.45, fadeDuration: 0.2)
+        if isMuted { player?.pause() }
+        else { resume() }
+    }
+
+    func interruption(_ notification: Notification) {
+        guard isActive,
+              let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        switch type {
+        case .began:
+            isInterrupted = true
+        case .ended:
+            isInterrupted = false
+            let options = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            mayResume = AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
+            resume()
+        @unknown default:
+            break
+        }
+    }
+
+    private func resume() {
+        guard isActive, !isMuted, !isInterrupted, mayResume, let player else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            if !player.play() { logger.error("Wrapped soundtrack playback could not resume") }
+        } catch {
+            logger.error("Could not resume Wrapped soundtrack: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func stop() {
+        isActive = false
         player?.stop()
         player = nil
         restoreAudioSession()

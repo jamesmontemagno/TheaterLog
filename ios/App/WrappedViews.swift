@@ -273,7 +273,7 @@ private final class WrappedMusic: ObservableObject {
         previousAudioSession = (session.category, session.mode, session.categoryOptions)
         do {
             try session.setCategory(.ambient, options: [.mixWithOthers])
-            guard let url = Bundle.main.url(forResource: "wrapped-score", withExtension: "wav") else {
+            guard let url = Bundle.main.url(forResource: "wrapped_score", withExtension: "wav") else {
                 logger.error("Wrapped soundtrack is missing from the app bundle")
                 restoreAudioSession()
                 return

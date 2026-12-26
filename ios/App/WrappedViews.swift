@@ -254,7 +254,7 @@ struct WrappedView: View {
 }
 
 @MainActor
-private final class WrappedMusic: ObservableObject {
+final class WrappedMusic: ObservableObject {
     @Published private(set) var isMuted = false
 
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.refractored.theaterlog", category: "WrappedMusic")
@@ -272,7 +272,7 @@ private final class WrappedMusic: ObservableObject {
         let session = AVAudioSession.sharedInstance()
         previousAudioSession = (session.category, session.mode, session.categoryOptions)
         do {
-            try session.setCategory(.ambient, options: [.mixWithOthers])
+            try session.setCategory(.playback, options: [.mixWithOthers])
             guard let url = Bundle.main.url(forResource: "wrapped_score", withExtension: "wav") else {
                 logger.error("Wrapped soundtrack is missing from the app bundle")
                 restoreAudioSession()

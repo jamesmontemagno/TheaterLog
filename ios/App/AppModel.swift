@@ -40,6 +40,7 @@ import CryptoKit
     static let circleRefreshInterval: TimeInterval = 5 * 60
     /// When each circle's first Watched page last loaded on this device, by identity, circle and membership.
     @ObservationIgnored private var feedRefreshedAt: [CircleRefreshKey: Date] = [:]
+    @ObservationIgnored private var wrappedYears: [Int: Wrapped] = [:]
     private(set) var feedError: String?
     private(set) var wishlistPendingCount = 0
     /// Bumps whenever any circle's wishlist snapshot is persisted so per-circle views refresh.
@@ -155,6 +156,7 @@ import CryptoKit
         guard isDemo else { return }
         do {
             try DemoStore.seed(store)
+            wrappedYears.removeAll()
             errorMessage = nil
             try reload()
         } catch { show(error) }
@@ -217,6 +219,7 @@ import CryptoKit
         if identityChanged || GroupAccessSignature(group) != GroupAccessSignature(saved.active) {
             loadedIdentity = identityId
             circleEpoch = UUID()
+            wrappedYears.removeAll()
             feedRequest = UUID()
             endFeedBrowsing()
             isFeedLoading = false
@@ -1179,11 +1182,20 @@ import CryptoKit
         }
     }
 
+    func cachedCircleWrapped(year: Int) -> Wrapped? {
+        guard group != nil, identityId != nil, isAuthenticated else { return nil }
+        return wrappedYears[year]
+    }
+
     /// The active circle's year in review, or nil without a circle. Stale responses (identity or circle access changed)
     /// throw `CancellationError`. Demo mode summarizes the loaded sample feed.
     func circleWrapped(year: Int) async throws -> Wrapped? {
         guard let group, let requester = identityId, isAuthenticated else { return nil }
-        if isDemo { return WrappedPresentation.circle(feed: feed, group: group, year: year) }
+        if isDemo {
+            let wrapped = WrappedPresentation.circle(feed: feed, group: group, year: year)
+            wrappedYears[year] = wrapped
+            return wrapped
+        }
         guard isOnline else {
             throw APIError(status: 0, code: "offline", message: "Connect to see your circle's year in review.")
         }
@@ -1199,11 +1211,13 @@ import CryptoKit
             try Task.checkCancellation()
             guard epoch == generation, identityId == requester,
                   circleEpoch == signature else { throw CancellationError() }
+            wrappedYears[year] = wrapped
             return wrapped
         } catch {
             guard epoch == generation, identityId == requester,
                   circleEpoch == signature else { throw CancellationError() }
             if let error = error as? APIError, error.status == 401 || error.status == 403 {
+                wrappedYears.removeAll()
                 await handle(error)
             }
             throw error

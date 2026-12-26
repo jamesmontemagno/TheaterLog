@@ -1,6 +1,8 @@
 import SwiftUI
 import TheaterLogCore
 import UniformTypeIdentifiers
+import AVFoundation
+import os
 
 /// Year in review ("Wrapped") for your diary or the active circle, told as full-screen story cards. Numbers roll up,
 /// month bars grow, posters pop in and rows slide in over a glowing backdrop, with emoji confetti on the first and last
@@ -15,9 +17,11 @@ struct WrappedView: View {
     @State private var index = 0
     @State private var phase = Phase.loading
     @State private var attempt = 0
-    @State private var cache: [String: Wrapped] = [:]
+    @State private var refreshRequested = false
+    @State private var hasAppeared = false
+    @StateObject private var music = WrappedMusic()
 
-    private enum Phase: Equatable { case loading, ready, failed(String) }
+    private enum Phase: Equatable { case loading, choose, ready, failed(String) }
 
     private struct LoadKey: Hashable {
         let year: Int
@@ -60,6 +64,12 @@ struct WrappedView: View {
             guard slides.indices.contains(position) else { return }
             AccessibilityNotification.Announcement(slides[position].accessibilityText).post()
         }
+        .onAppear {
+            music.start()
+            if hasAppeared { attempt += 1 }
+            else { hasAppeared = true }
+        }
+        .onDisappear { music.stop() }
     }
 
     private var header: some View {
@@ -98,6 +108,12 @@ struct WrappedView: View {
                 .accessibilityLabel("Year")
                 .accessibilityValue(String(resolvedYear))
                 .accessibilityIdentifier("wrappedYear")
+                Button { music.toggle() } label: {
+                    Image(systemName: music.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.headline).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(music.isMuted ? "Unmute music" : "Mute music")
+                .accessibilityIdentifier("wrappedMusic")
                 if phase == .ready, let slide = current, !["empty", "noCircle"].contains(slide.id) {
                     ShareLink(item: WrappedShareImage(slide: slide, index: index, title: title),
                               preview: SharePreview(title, image: Image(systemName: "sparkles"))) {
@@ -121,12 +137,25 @@ struct WrappedView: View {
         case .loading:
             WrappedStatus(emoji: "🎞️", title: "Rolling the credits…",
                           detail: "Adding up everything your circle shared this year.", showsProgress: true)
+        case .choose:
+            WrappedStatus(emoji: "🎞️", title: "Refresh your Wrapped?",
+                          detail: "Your circle may have shared more since you last looked.") {
+                Button("Refresh") { requestRefresh() }
+                    .buttonStyle(.borderedProminent).tint(WrappedPalette.accent).foregroundStyle(.black)
+                    .accessibilityIdentifier("refreshWrapped")
+                Button("View previous") { showCached() }
+                    .accessibilityIdentifier("useCachedWrapped")
+            }
         case .failed(let message):
             WrappedStatus(emoji: model.isOnline ? "🎞️" : "📡",
                           title: model.isOnline ? "Couldn’t load this year" : "You’re offline", detail: message) {
-                Button("Try again") { attempt += 1 }
+                Button("Try again") { requestRefresh() }
                     .buttonStyle(.borderedProminent).tint(WrappedPalette.accent).foregroundStyle(.black)
                     .accessibilityIdentifier("retryWrapped")
+                if model.cachedCircleWrapped(year: resolvedYear) != nil {
+                    Button("View previous") { showCached() }
+                        .accessibilityIdentifier("useCachedWrapped")
+                }
             }
         case .ready:
             GeometryReader { proxy in
@@ -178,8 +207,23 @@ struct WrappedView: View {
         phase = .ready
     }
 
+    private func requestRefresh() {
+        refreshRequested = true
+        attempt += 1
+    }
+
+    private func showCached() {
+        guard let wrapped = model.cachedCircleWrapped(year: resolvedYear), model.group != nil else {
+            requestRefresh()
+            return
+        }
+        show(WrappedPresentation.slides(wrapped, kind: .circle, circleName: circleName, me: model.identityId))
+    }
+
     private func load() async {
         let year = resolvedYear
+        let refresh = refreshRequested
+        refreshRequested = false
         let noCircle = [WrappedSlide(id: "noCircle", eyebrow: "Year in review", headline: "Choose a circle first",
                                      caption: "Pick an active circle to see the year you shared.")]
         if kind == .diary {
@@ -188,22 +232,76 @@ struct WrappedView: View {
         }
         guard let group = model.group else { show(noCircle); return }
         let name = model.directory.name(for: group)
-        let key = "\(model.circleEpoch)/\(year)"
-        if let cached = cache[key] {
-            show(WrappedPresentation.slides(cached, kind: .circle, circleName: name, me: model.identityId))
+        if !refresh, model.cachedCircleWrapped(year: year) != nil {
+            phase = .choose
             return
         }
         phase = .loading
         do {
             guard let wrapped = try await model.circleWrapped(year: year) else { show(noCircle); return }
             guard !Task.isCancelled else { return }
-            cache[key] = wrapped
             show(WrappedPresentation.slides(wrapped, kind: .circle, circleName: name, me: model.identityId))
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled else { return }
             phase = .failed(error.localizedDescription)
+        }
+    }
+}
+
+@MainActor
+private final class WrappedMusic: ObservableObject {
+    @Published private(set) var isMuted = false
+
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.refractored.theaterlog", category: "WrappedMusic")
+    private var player: AVAudioPlayer?
+    private var previousAudioSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+
+    func start() {
+        guard player == nil else { return }
+        let session = AVAudioSession.sharedInstance()
+        previousAudioSession = (session.category, session.mode, session.categoryOptions)
+        do {
+            try session.setCategory(.ambient, options: [.mixWithOthers])
+            guard let url = Bundle.main.url(forResource: "wrapped-score", withExtension: "wav") else {
+                logger.error("Wrapped soundtrack is missing from the app bundle")
+                restoreAudioSession()
+                return
+            }
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.numberOfLoops = -1
+            player.volume = isMuted ? 0 : 0.45
+            guard player.prepareToPlay(), player.play() else {
+                logger.error("Wrapped soundtrack playback could not start")
+                restoreAudioSession()
+                return
+            }
+            self.player = player
+        } catch {
+            logger.error("Could not start Wrapped soundtrack: \(error.localizedDescription, privacy: .public)")
+            restoreAudioSession()
+        }
+    }
+
+    func toggle() {
+        isMuted.toggle()
+        player?.setVolume(isMuted ? 0 : 0.45, fadeDuration: 0.2)
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+        restoreAudioSession()
+    }
+
+    private func restoreAudioSession() {
+        guard let (category, mode, options) = previousAudioSession else { return }
+        previousAudioSession = nil
+        do {
+            try AVAudioSession.sharedInstance().setCategory(category, mode: mode, options: options)
+        } catch {
+            logger.error("Could not restore the previous audio session: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

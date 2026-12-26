@@ -43,12 +43,12 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
     private readonly Grid progress = new() { ColumnSpacing = 4, HeightRequest = 4 };
     private readonly Label heading = Ui.Text(null, TextRole.TitleSmall, Colors.White).Lines(1);
     private readonly Button yearButton;
+    private readonly Button musicButton;
     private readonly ImageButton share;
     private readonly Button previous;
     private readonly Button next;
     private readonly Label position = Ui.Text(null, TextRole.LabelMedium, Soft);
     private readonly Label watermark = Ui.Text(null, TextRole.LabelSmall, Colors.White.WithAlpha(0.6f));
-    private readonly Dictionary<string, Wrapped> circleYears = new(StringComparer.Ordinal);
     private WrappedKind kind = WrappedKind.Diary;
     private int year = WrappedPresentation.DefaultYear(DateTime.Now);
     private IReadOnlyList<WrappedSlide> slides = [];
@@ -57,6 +57,7 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
     private CancellationTokenSource? loading;
     private int generation;
     private bool visible;
+    private bool musicMuted;
     private DateTime lastStep;
     private bool pendingBurst;
     private (int Generation, List<Entrance> Entrances)? pendingPlay;
@@ -72,15 +73,22 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
         yearButton.BorderColor = Colors.White.WithAlpha(0.5f);
         yearButton.HeightRequest = yearButton.MinimumHeightRequest = 40;
         yearButton.AutomationId = "WrappedYear";
+        musicButton = Ui.Button("♫", ButtonKind.Text, clicked: (_, _) => ToggleMusic());
+        musicButton.TextColor = Colors.White;
+        musicButton.WidthRequest = 40;
+        musicButton.MinimumWidthRequest = 40;
+        musicButton.AutomationId = "WrappedMusic";
+        SemanticProperties.SetDescription(musicButton, "Mute music");
         share = Ui.IconButton(Icons.Share, "Share this card", async (_, _) => await Run(ShareAsync), Colors.White);
         share.AutomationId = "ShareWrapped";
         var close = Ui.IconButton(Icons.Close, "Close year in review", async (_, _) => await Nav.Back(), Colors.White);
         close.AutomationId = "CloseWrapped";
-        var bar = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 4 };
+        var bar = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 4 };
         bar.Add(heading, 0);
         bar.Add(yearButton, 1);
-        bar.Add(share, 2);
-        bar.Add(close, 3);
+        bar.Add(musicButton, 2);
+        bar.Add(share, 3);
+        bar.Add(close, 4);
         heading.VerticalOptions = LayoutOptions.Center;
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
         chromeTop.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
@@ -154,6 +162,11 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
     {
         visible = true;
         base.OnAppearing();
+        if (!musicMuted)
+        {
+            try { DeviceServices.StartWrappedMusic(); }
+            catch (Exception error) { _ = ShowError(error); }
+        }
         StartDrift();
         if (pendingPlay is { } play)
         {
@@ -172,6 +185,7 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
     protected override void OnDisappearing()
     {
         visible = false;
+        DeviceServices.StopWrappedMusic();
         loading?.Cancel();
         this.AbortAnimation("drift");
         base.OnDisappearing();
@@ -189,7 +203,20 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
 
     private static bool ReduceMotion => DeviceServices.ReduceMotion;
 
-    private async Task LoadAsync()
+    private void ToggleMusic()
+    {
+        try
+        {
+            if (musicMuted) DeviceServices.StartWrappedMusic();
+            else DeviceServices.SetWrappedMusicMuted(true);
+            musicMuted = !musicMuted;
+            musicButton.Text = musicMuted ? "🔇" : "♫";
+            SemanticProperties.SetDescription(musicButton, musicMuted ? "Unmute music" : "Mute music");
+        }
+        catch (Exception error) { _ = ShowError(error); }
+    }
+
+    private async Task LoadAsync(bool refresh = false)
     {
         loading?.Cancel();
         var cancel = loading = new CancellationTokenSource();
@@ -215,30 +242,49 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
             Show(noCircle);
             return;
         }
-        var key = $"{scope}/{year}";
-        if (!circleYears.TryGetValue(key, out var summary))
+        var summary = Host.WrappedCache.Get(scope, year);
+        if (summary is not null && !refresh)
         {
-            ShowLoading();
-            try
+            ShowRefreshChoice();
+            return;
+        }
+        ShowLoading();
+        try
+        {
+            summary = await Session.CircleWrappedAsync(year, WrappedPresentation.OffsetMinutes(year, TimeZoneInfo.Local), cancel.Token);
+            if (summary is null)
             {
-                summary = await Session.CircleWrappedAsync(year, WrappedPresentation.OffsetMinutes(year, TimeZoneInfo.Local), cancel.Token);
-                if (summary is null)
+                if (!cancel.IsCancellationRequested)
                 {
-                    if (!cancel.IsCancellationRequested) Show(noCircle);
-                    return;
+                    Host.WrappedCache.SetScope("");
+                    Show(noCircle);
                 }
-                circleYears[key] = summary;
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception error)
-            {
-                if (cancel.IsCancellationRequested) return;
-                ShowFailure(error);
                 return;
             }
+            if (cancel.IsCancellationRequested || scope != CircleMatchPresentation.Scope(State)) return;
+            Host.WrappedCache.Store(scope, year, summary);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error)
+        {
+            if (cancel.IsCancellationRequested) return;
+            ShowFailure(error);
+            return;
         }
         if (summary is null || cancel.IsCancellationRequested || loadedScope != CircleMatchPresentation.Scope(State)) return;
         Show(WrappedPresentation.Slides(summary, WrappedKind.Circle, TimeZoneInfo.Local, name, state.IdentityId));
+    }
+
+    private void ShowCached()
+    {
+        var state = State;
+        var scope = CircleMatchPresentation.Scope(state);
+        if (scope != loadedScope || state.Group is null || Host.WrappedCache.Get(scope, year) is not { } summary)
+        {
+            _ = LoadAsync();
+            return;
+        }
+        Show(WrappedPresentation.Slides(summary, WrappedKind.Circle, TimeZoneInfo.Local, state.CircleLabel(state.Group), state.IdentityId));
     }
 
     private async Task ChooseYearAsync()
@@ -286,6 +332,25 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
             Caption("Adding up everything your circle shared this year."), spinner), "Loading your circle’s year in review", 0);
     }
 
+    private void ShowRefreshChoice()
+    {
+        slides = [];
+        progress.IsVisible = false;
+        share.IsVisible = false;
+        previous.IsVisible = next.IsVisible = false;
+        position.Text = null;
+        var refresh = Ui.Button("Refresh", ButtonKind.Filled, Icons.Refresh, async (_, _) => await LoadAsync(refresh: true));
+        refresh.AutomationId = "RefreshWrapped";
+        refresh.HorizontalOptions = LayoutOptions.Center;
+        var cached = Ui.Button("View previous", ButtonKind.Text, clicked: (_, _) => ShowCached());
+        cached.TextColor = Colors.White;
+        cached.AutomationId = "UseCachedWrapped";
+        cached.HorizontalOptions = LayoutOptions.Center;
+        Present(Centered(Big("🎞️", 56), Headline("Refresh your Wrapped?", 32),
+            Caption("Your circle may have shared more since you last looked."), refresh, cached),
+            "Refresh your Wrapped? Your circle may have shared more since you last looked.", 0);
+    }
+
     private void ShowFailure(Exception error)
     {
         slides = [];
@@ -294,12 +359,21 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
         previous.IsVisible = next.IsVisible = false;
         position.Text = null;
         var offline = !State.Sync.IsOnline || error is HttpRequestException;
-        var retry = Ui.Button("Try again", ButtonKind.Filled, Icons.Refresh, async (_, _) => await LoadAsync());
+        var retry = Ui.Button("Try again", ButtonKind.Filled, Icons.Refresh, async (_, _) => await LoadAsync(refresh: true));
         retry.AutomationId = "RetryWrapped";
         retry.HorizontalOptions = LayoutOptions.Center;
         var title = offline ? "You’re offline" : "Couldn’t load this year";
         var detail = offline ? "Connect to the internet to see your circle’s year in review." : ClientSession.Describe(error);
-        Present(Centered(Big(offline ? "📡" : "🎞️", 56), Headline(title, 32), Caption(detail), retry), $"{title}. {detail}", 2);
+        var contents = Centered(Big(offline ? "📡" : "🎞️", 56), Headline(title, 32), Caption(detail), retry);
+        if (Host.WrappedCache.Get(CircleMatchPresentation.Scope(State), year) is not null)
+        {
+            var cached = Ui.Button("View previous", ButtonKind.Text, clicked: (_, _) => ShowCached());
+            cached.TextColor = Colors.White;
+            cached.AutomationId = "UseCachedWrapped";
+            cached.HorizontalOptions = LayoutOptions.Center;
+            contents.Children.Add(cached);
+        }
+        Present(contents, $"{title}. {detail}", 2);
     }
 
     private void Step(int delta)
@@ -635,7 +709,7 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
 
     private static Label Caption(string text) => Ui.Text(text, TextRole.TitleMedium, Soft);
 
-    private static View Centered(params View[] children)
+    private static VerticalStackLayout Centered(params View[] children)
     {
         var stack = new VerticalStackLayout { Padding = new Thickness(28, 48), Spacing = 16 };
         foreach (var child in children) stack.Add(child);

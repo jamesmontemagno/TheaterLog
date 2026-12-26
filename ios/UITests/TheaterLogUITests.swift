@@ -669,6 +669,40 @@ import XCTest
         XCTAssertTrue(open.waitForExistence(timeout: 5))
     }
 
+    func testCircleWrappedOffersPreviousOrRefreshWhenReopened() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Circle"].tap()
+
+        func openWrapped() {
+            let switcher = app.buttons["circleSwitcher"]
+            XCTAssertTrue(switcher.waitForExistence(timeout: 10))
+            switcher.tap()
+            let open = app.buttons["circleYearInReview"]
+            XCTAssertTrue(open.waitForExistence(timeout: 5))
+            open.tap()
+        }
+
+        openWrapped()
+        XCTAssertTrue(app.buttons["wrappedNext"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["useCachedWrapped"].exists)
+        app.buttons["closeWrapped"].tap()
+
+        openWrapped()
+        let previous = app.buttons["useCachedWrapped"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 5))
+        previous.tap()
+        XCTAssertTrue(app.buttons["wrappedNext"].waitForExistence(timeout: 5))
+        app.buttons["closeWrapped"].tap()
+
+        openWrapped()
+        let refresh = app.buttons["refreshWrapped"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        refresh.tap()
+        XCTAssertTrue(app.buttons["wrappedNext"].waitForExistence(timeout: 5))
+    }
+
     func testMovieDetailsShowsFullReleaseDate() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

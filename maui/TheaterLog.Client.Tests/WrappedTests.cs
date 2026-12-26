@@ -5,6 +5,23 @@ public sealed class WrappedTests
     private static readonly TimeZoneInfo Eastern = TimeZoneInfo.CreateCustomTimeZone("wrapped-test", TimeSpan.FromHours(-5), "Test", "Test");
 
     [Fact]
+    public void CircleCacheKeepsYearsOnlyForCurrentAccessScope()
+    {
+        var cache = new CircleWrappedCache();
+        var first = WrappedPresentation.Diary([], new Dictionary<int, Movie>(), 2026, Eastern);
+        var second = WrappedPresentation.Diary([], new Dictionary<int, Movie>(), 2025, Eastern);
+
+        cache.Store("identity|circle-a", 2026, first);
+        cache.Store("identity|circle-a", 2025, second);
+        Assert.Same(first, cache.Get("identity|circle-a", 2026));
+        Assert.Same(second, cache.Get("identity|circle-a", 2025));
+        Assert.Null(cache.Get("identity|circle-b", 2026));
+        Assert.Null(cache.Get("identity|circle-a", 2026));
+        cache.Store("", 2026, first);
+        Assert.Null(cache.Get("", 2026));
+    }
+
+    [Fact]
     public async Task DiaryWrappedUsesTheLocalYearAndBuildsDiarySlides()
     {
         await using var h = await Harness.CreateAsync();

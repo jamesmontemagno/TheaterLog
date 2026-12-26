@@ -134,6 +134,15 @@ public sealed partial class ClientSession
 
     private const int CircleMatchPageSize = 30;
 
+    /// <summary>
+    /// The active circle's year in review, computed by the server from every visit live members share with it. Null when
+    /// there is no circle (or membership was just lost). <paramref name="offsetMinutes"/> sets where the year starts.
+    /// </summary>
+    public Task<Wrapped?> CircleWrappedAsync(int year, int offsetMinutes, CancellationToken cancellation = default) =>
+        CircleReadAsync(group => $"groups/{Uri.EscapeDataString(group.Id)}/wrapped?membershipId={Uri.EscapeDataString(group.MembershipId)}" +
+            $"&year={year.ToString(CultureInfo.InvariantCulture)}&offsetMinutes={offsetMinutes.ToString(CultureInfo.InvariantCulture)}",
+            ClientJson.Default.Wrapped, cancellation);
+
     private async Task<T?> CircleReadAsync<T>(Func<Group, string> path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
         CancellationToken cancellation) where T : class
     {
@@ -211,6 +220,51 @@ public sealed partial class ClientSession
 
     private volatile FeedPaging feedPaging = new();
 
+    /// <summary>Switching to a circle refreshes it unless its Watched feed loaded within this interval.</summary>
+    public static readonly TimeSpan CircleRefreshInterval = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> feedRefreshedAt = new(StringComparer.Ordinal);
+
+    // Keyed like the saved feed: a roster or name change clears that cache, so it also forgets the refresh.
+    private static string RefreshKey(string identityId, Group group) => $"{identityId}/{DiaryMath.SharingSignature(group)}";
+
+    /// <summary>True unless this circle's first Watched page loaded on this device within <see cref="CircleRefreshInterval"/>.</summary>
+    public bool NeedsCircleRefresh(Group group) => State.IdentityId is not { } id ||
+        !feedRefreshedAt.TryGetValue(RefreshKey(id, group), out var at) || clock.GetUtcNow() - at >= CircleRefreshInterval;
+
+    /// <summary>
+    /// Refreshes the active circle's Watched feed and Wishlist unless they were refreshed recently, for example right after
+    /// switching circles. <see cref="SyncStatus.RefreshingCircle"/> names the circle while it runs; failures are reported
+    /// through <see cref="SyncStatus.FeedError"/> and the wishlist status rather than thrown. Returns true when it ran.
+    /// </summary>
+    public async Task<bool> RefreshCircleIfStaleAsync(CancellationToken cancellation = default)
+    {
+        var expected = State;
+        if (expected.Status != AccountStatus.Active || !expected.Sync.IsOnline || expected.Group is not { } group ||
+            expected.FeedLoaded && !NeedsCircleRefresh(group)) return false;
+        sync = sync with { RefreshingCircle = group.MembershipId };
+        await PublishSafelyAsync();
+        try
+        {
+            try { await RefreshFeedAsync(cancellation); }
+            catch (Exception error) when (error is not OperationCanceledException && SameSelection(expected))
+            {
+                sync = sync with { FeedError = Describe(error) };
+            }
+            if (SameSelection(expected))
+            {
+                try { await RefreshWishlistAsync(cancellation: cancellation); }
+                catch (Exception error) when (error is not OperationCanceledException) { /* Shown as the wishlist status. */ }
+            }
+        }
+        catch (Exception) { /* Best effort: a changed circle or account refreshes itself, and a revoked credential is already published. */ }
+        finally
+        {
+            if (sync.RefreshingCircle == group.MembershipId) sync = sync with { RefreshingCircle = null };
+            await PublishSafelyAsync();
+        }
+        return true;
+    }
+
     public void EndFeedBrowsing() => Interlocked.Increment(ref feedPaging.Visit);
 
     public async Task RefreshFeedAsync(CancellationToken cancellation = default)
@@ -275,6 +329,7 @@ public sealed partial class ClientSession
             var current = await store.ScopeAsync(identityId);
             if (DiaryMath.SharingSignature(current.Group) != signature) return false;
             await store.StoreFeedAsync(identityId, signature, page.Items, page.NextCursor, append: false, revision);
+            feedRefreshedAt[RefreshKey(identityId, group)] = clock.GetUtcNow();
             paging.ReadingVisit = null;
             return true;
         }

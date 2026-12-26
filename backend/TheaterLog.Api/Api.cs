@@ -113,6 +113,12 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
                 return await groups.Matches(user.Id, g, request.Query["membershipId"] ?? "", request.Query["cursor"],
                     Number(request.Query["limit"], 30));
             }
+            if (method == "GET" && action == "wrapped")
+            {
+                await throttle.Check("movies", user.Id, 60);
+                return await groups.Wrapped(user.Id, g, request.Query["membershipId"] ?? "", Number(request.Query["year"]),
+                    Number(request.Query["offsetMinutes"], 0));
+            }
         }
         if (method == "DELETE" && path is ["groups", var group, "members", var member])
         { await directory.Leave(user.Id, group, member); return null; }

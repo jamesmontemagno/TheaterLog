@@ -18,6 +18,10 @@ public sealed class DiaryPage : DestinationPage
     private readonly View attention;
     private readonly PressableView favoritesLink;
     private readonly Label favoritesText = Ui.Text(null, TextRole.LabelLarge);
+    private readonly PressableView wrappedLink;
+    private readonly View wrapped;
+    private readonly Label wrappedText = Ui.Text(null, TextRole.LabelLarge);
+    private readonly Label wrappedDetail = Ui.Secondary(null, TextRole.BodySmall);
     private readonly Label attentionText = Ui.Text(null, TextRole.LabelLarge, Palette.OnGoldContainer);
     private IReadOnlyList<DiaryEntry>? shownDiary;
     private IReadOnlyDictionary<int, Movie>? shownMovies;
@@ -59,6 +63,19 @@ public sealed class DiaryPage : DestinationPage
         favoritesLink.AutomationId = "OpenFavorites";
         var favorites = Ui.Card(favoritesLink, new Thickness(0), radius: 16);
 
+        var wrappedRow = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnSpacing = 12,
+            Padding = new Thickness(16, 12)
+        };
+        wrappedRow.Add(Icons.Glyph(Icons.Slideshow, Palette.Gold, 20), 0);
+        wrappedRow.Add(new VerticalStackLayout { Spacing = 2, Children = { wrappedText, wrappedDetail } }, 1);
+        wrappedRow.Add(Icons.Glyph(Icons.ChevronRight, Palette.OnSurfaceVariant), 2);
+        wrappedLink = Ui.Pressable(wrappedRow, "", async (_, _) => await Nav.OpenWrapped(WrappedKind.Diary), hint: "Opens your year in review");
+        wrappedLink.ActionAutomationId = "OpenDiaryWrapped";
+        wrapped = Ui.Card(wrappedLink, new Thickness(0), radius: 16);
+
         var stats = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 12 };
         stats.Add(Stat(visits, "cinema visits"), 0);
         stats.Add(Stat(films, "unique films"), 1);
@@ -67,7 +84,7 @@ public sealed class DiaryPage : DestinationPage
         {
             IsGrouped = true,
             SelectionMode = SelectionMode.None,
-            Header = new VerticalStackLayout { Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8), Spacing = 16, Children = { stats, favorites, attention } },
+            Header = new VerticalStackLayout { Padding = new Thickness(Theme.PagePadding, 8, Theme.PagePadding, 8), Spacing = 16, Children = { stats, wrapped, favorites, attention } },
             GroupHeaderTemplate = new DataTemplate(() => new SectionHeader()),
             ItemTemplate = new DataTemplate(() => new DiaryRow(() => Host.State, Edit, entry => _ = Menu(entry),
                 () => sort is DiarySort.HighestRating or DiarySort.LowestRating)),
@@ -102,6 +119,11 @@ public sealed class DiaryPage : DestinationPage
         films.Text = counts.Films.ToString(System.Globalization.CultureInfo.CurrentCulture);
         favoritesText.Text = $"Favorites · {Formats.Plural(state.Favorites.Count, "film", "films")}";
         favoritesLink.Description = favoritesText.Text;
+        var now = DateTime.Now;
+        wrapped.IsVisible = state.Diary.Count > 0;
+        wrappedText.Text = $"Year in review · {WrappedPresentation.DefaultYear(now)} Wrapped";
+        wrappedDetail.Text = WrappedPresentation.InSeason(now) ? "Your year in film is ready to play" : "Your year in film so far";
+        wrappedLink.Description = $"{wrappedText.Text}. {wrappedDetail.Text}";
         attention.IsVisible = state.AttentionCount > 0;
         attentionText.Text = state.AttentionCount == 1 ? "1 change needs your decision" : $"{state.AttentionCount} changes need your decision";
         if (attention is Border { Content: PressableView pressable }) pressable.Description = attentionText.Text;

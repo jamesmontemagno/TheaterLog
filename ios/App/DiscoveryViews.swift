@@ -12,6 +12,7 @@ struct FeedView: View {
     @State private var managing = false
     @State private var pushIntro: PushIntroMode?
     @State private var section = "Watched"
+    @State private var showWrapped = false
 
     private var pushIntroMembership: String? {
         guard isSelected, scenePhase == .active, path.isEmpty, !showSettings, !managing, !setup,
@@ -29,7 +30,14 @@ struct FeedView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             circleMenu
                             Text("\(group.members.count) \(group.members.count == 1 ? "person" : "people") · a shared love of the big screen").foregroundStyle(.secondary)
+                            if model.isRefreshingCircle {
+                                LoadingStatus("Refreshing visits…", systemImage: "arrow.triangle.2.circlepath")
+                                    .accessibilityIdentifier("refreshingCircle")
+                            }
                         }.padding(.vertical)
+                        if WrappedPresentation.inSeason(.now) {
+                            wrappedBanner(model.directory.name(for: group))
+                        }
                         Picker("Circle content", selection: $section) {
                             Text("Watched").tag("Watched")
                             Text("Wishlist").tag("Wishlist")
@@ -53,13 +61,23 @@ struct FeedView: View {
                             }
                             ForEach(model.feed) { item in
                                 CircleFeedCard(item: item, audience: model.circleEpoch) {
-                                    NavigationLink(value: item.movie) { FeedCard(item: item, framed: false) }.buttonStyle(.plain)
+                                    FeedCard(item: item, allowsReviewExpansion: true, framed: false) { path.append(item.movie) }
                                 }
                             }
                             if model.feedCursor != nil {
-                                Button("Load earlier visits") { Task { await model.loadMoreFeed() } }
-                                    .buttonStyle(.glass).frame(maxWidth: .infinity)
-                                    .disabled(model.isFeedLoading || !model.isOnline)
+                                Button { Task { await model.loadMoreFeed() } } label: {
+                                    if model.isLoadingEarlierVisits {
+                                        HStack(spacing: 10) {
+                                            ProgressView().tint(theme.accent)
+                                            Text("Loading earlier visits…")
+                                        }
+                                    } else {
+                                        Text("Load earlier visits")
+                                    }
+                                }
+                                .buttonStyle(.glass).frame(maxWidth: .infinity)
+                                .disabled(model.isFeedLoading || !model.isOnline)
+                                .accessibilityIdentifier("loadEarlierVisits")
                             }
                         }
                     } else if !model.groups.isEmpty {
@@ -122,12 +140,33 @@ struct FeedView: View {
             }
             .sheet(isPresented: $setup) { GroupSetupView() }
             .sheet(item: $pushIntro) { mode in CircleNotificationIntro(mode: mode) }
+            .fullScreenCover(isPresented: $showWrapped) { WrappedView(kind: .circle) }
             .task(id: pushIntroMembership) {
                 guard let membership = pushIntroMembership else { return }
                 let mode = await model.pushIntroMode()
                 if !Task.isCancelled, pushIntroMembership == membership { pushIntro = mode }
             }
         }
+    }
+
+    private func wrappedBanner(_ name: String) -> some View {
+        Button { showWrapped = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.title2).foregroundStyle(theme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(String(WrappedPresentation.defaultYear(.now))) Wrapped is here").font(.headline)
+                    Text("Relive \(name)'s year at the movies").font(.subheadline).foregroundStyle(theme.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(theme.secondary)
+            }
+            .padding(14)
+            .background(theme.surface, in: .rect(cornerRadius: theme.radius(18)))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens your circle's year in review")
+        .accessibilityIdentifier("openCircleWrapped")
     }
 
     private var circleMenu: some View {
@@ -151,6 +190,10 @@ struct FeedView: View {
                 }
             }
             Divider()
+            if model.group != nil {
+                Button("Year in Review", systemImage: "sparkles") { showWrapped = true }
+                    .accessibilityIdentifier("circleYearInReview")
+            }
             Button("Manage Circles", systemImage: "person.3") { managing = true }
                 .accessibilityIdentifier("manageCirclesShortcut")
         } label: {

@@ -76,6 +76,7 @@ public sealed class SafeTelemetryProcessor(ITelemetryProcessor next) : ITelemetr
         ("DELETE", ["groups", _, "shares"]) => "groups.unshare",
         ("GET", ["groups", _, "feed"]) => "groups.feed",
         ("GET", ["groups", _, "matches"]) => "groups.matches",
+        ("GET", ["groups", _, "wrapped"]) => "groups.wrapped",
         ("GET", ["groups", _, "wishlist"]) => "groups.wishlist",
         ("GET", ["groups", _, "wishlist", _]) => "groups.wishlist.get",
         ("PUT", ["groups", _, "wishlist", _]) => "groups.wishlist.put",

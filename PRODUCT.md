@@ -25,7 +25,7 @@ People discover films, log a cinema or at-home visit, and optionally share it wi
 ## Capabilities and Constraints
 
 - Native iOS app built with SwiftUI and SwiftData; a .NET Azure Functions API supports shared groups and sync.
-- Supports repeat visits, optional half-star ratings and reviews, reactions, dates, venues, offline logging, and diary export.
+- Supports repeat visits, optional half-star ratings and reviews, reactions, dates, venues, offline logging, diary export, and an animated year in review ("Wrapped") for the diary and each circle.
 - No streaming integration, public profiles, followers, ads, GPS tracking, or algorithmic recommendations. Discover's Circle Matches only filters the private circle's shared 4+ star ratings to films you haven't logged. Replies to shared visits stay inside the private circle.
 - Movie metadata and artwork use TMDB and require current attribution and licensing review before distribution.
 - One identity can own or join five circles combined, each with up to 20 members. The active circle on this device is preselected for new visits. A visit can be shared with any set of circles; each circle gets a linked copy, and the diary shows one entry. Turning off every circle keeps it private. Switching never redirects existing or queued shares. Wishlist sharing and notification consent are independent per circle.

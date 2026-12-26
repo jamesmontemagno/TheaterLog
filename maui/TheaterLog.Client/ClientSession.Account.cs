@@ -8,12 +8,13 @@ public sealed partial class ClientSession
     public const int MaxGroupNameLength = 80;
     public const int MaxDisplayNameLength = 60;
 
-    // Local selection must not wait for network work (including a slow background sync).
+    // Local selection must not wait for network work (including a slow background sync). A circle whose Watched feed
+    // loaded recently shows its saved pages; any other circle refreshes right away instead of waiting for the next sync.
     public async Task SelectGroupAsync(Group target, long? expectedRevision = null)
     {
         await store.SelectAsync(RequireActive(), target, expectedRevision);
         await PublishAsync();
-        RequestSync();
+        if (AutomaticSync) _ = RefreshCircleIfStaleAsync(lifetime.Token);
     }
 
     private void CheckCapacity()

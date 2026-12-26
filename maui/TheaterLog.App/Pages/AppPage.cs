@@ -18,6 +18,7 @@ public static class Routes
     public const string RecoveryCode = "recoverycode";
     public const string Licenses = "licenses";
     public const string Favorites = "favorites";
+    public const string Wrapped = "wrapped";
 }
 
 /// <summary>Shell navigation helpers. Repeated taps while a push is in flight are ignored.</summary>
@@ -26,6 +27,8 @@ public static class Nav
     private static bool navigating;
 
     public static Task OpenMovie(Movie movie) => Go(Routes.Movie, new ShellNavigationQueryParameters { ["movie"] = movie });
+
+    public static Task OpenWrapped(WrappedKind kind) => Go(Routes.Wrapped, new ShellNavigationQueryParameters { ["kind"] = kind });
 
     public static Task OpenEditor(Movie movie, string? viewingId = null)
     {

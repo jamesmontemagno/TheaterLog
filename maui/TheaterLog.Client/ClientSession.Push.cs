@@ -46,38 +46,48 @@ public sealed partial class ClientSession
         finally { operation.Release(); }
     }
 
-    /// <summary>Only a user tap may invoke this. Never infer the recipient from the current selection or cached roster.</summary>
-    public async Task<bool> OpenNotificationAsync(string? membershipId, Func<string, Task<bool>> confirm,
+    /// <summary>
+    /// Opens the circle a tapped notification belongs to, making it active. Only a user tap may invoke this. Never infer
+    /// the recipient from the current selection or cached roster: the membership is resolved from a fresh directory read.
+    /// <paramref name="canSwitch"/> is checked just before changing the active circle; returning false defers the switch
+    /// (for example while a form is open).
+    /// </summary>
+    public async Task<NotificationTarget> OpenNotificationAsync(string? membershipId, Func<bool>? canSwitch = null,
         CancellationToken cancellation = default)
     {
-        if (IsDemo || string.IsNullOrWhiteSpace(membershipId) || !State.CanEdit || !State.Sync.IsOnline) return false;
+        if (IsDemo || string.IsNullOrWhiteSpace(membershipId) || !State.CanEdit || !State.Sync.IsOnline) return NotificationTarget.Unavailable;
         var signedIn = Identity;
-        async Task<Group?> Resolve()
+        try
         {
+            Group? target;
+            SessionState resolved;
             await operation.WaitAsync(cancellation);
             try
             {
-                if (signedIn != Identity || !State.CanEdit) return null;
+                if (signedIn != Identity || !State.CanEdit) return NotificationTarget.Unavailable;
                 await RefreshDirectoryAsync(RequireActive(), Interlocked.Read(ref generation), cancellation);
-                return State.Groups.SingleOrDefault(g => g.MembershipId == membershipId);
+                resolved = State;
+                target = resolved.Groups.SingleOrDefault(g => g.MembershipId == membershipId);
             }
             finally { operation.Release(); }
-        }
-        try
-        {
-            if (await Resolve() is not { } target) return false;
-            var current = State;
-            if (current.Group?.MembershipId == membershipId) return true;
-            var label = current.CircleLabel(target);
-            if (!await confirm(label) || !SameSelection(current) || await Resolve() is not { } refreshed ||
-                !SameSelection(current) || State.CircleLabel(refreshed) != label || refreshed.Id != target.Id) return false;
-            await SelectGroupAsync(refreshed, current.CircleRevision);
-            return true;
+            if (target is null) return NotificationTarget.Unavailable;
+            if (resolved.Group?.MembershipId == membershipId) return new(NotificationOutcome.AlreadyActive, target);
+            if (canSwitch?.Invoke() == false) return new(NotificationOutcome.Deferred, target);
+            await SelectGroupAsync(target, resolved.CircleRevision);
+            return new(NotificationOutcome.Switched, target);
         }
         catch (Exception error) when (error is ApiException or HttpRequestException or OperationCanceledException or
             InvalidOperationException or System.Text.Json.JsonException or StorageException)
         {
-            return false;
+            return NotificationTarget.Unavailable;
         }
     }
+}
+
+public enum NotificationOutcome { Unavailable, Deferred, AlreadyActive, Switched }
+
+/// <summary>What opening a tapped notification did, and the circle it belongs to.</summary>
+public sealed record NotificationTarget(NotificationOutcome Outcome, Group? Circle)
+{
+    public static readonly NotificationTarget Unavailable = new(NotificationOutcome.Unavailable, null);
 }

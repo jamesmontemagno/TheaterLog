@@ -28,6 +28,21 @@ public static class DeviceServices
         });
     }
 
+    /// <summary>True when Android's "Remove animations" accessibility setting is on.</summary>
+    public static bool ReduceMotion => Android.Provider.Settings.Global.GetFloat(Android.App.Application.Context.ContentResolver,
+        Android.Provider.Settings.Global.AnimatorDurationScale, 1f) == 0f;
+
+    /// <summary>Writes a PNG to the private cache and opens the Android share sheet.</summary>
+    public static async Task ShareImageAsync(Stream png, string fileName, string title)
+    {
+        var folder = Path.Combine(FileSystem.CacheDirectory, "images");
+        Directory.CreateDirectory(folder);
+        foreach (var stale in Directory.EnumerateFiles(folder)) File.Delete(stale);
+        var path = Path.Combine(folder, fileName);
+        await using (var file = File.Create(path)) await png.CopyToAsync(file);
+        await Share.Default.RequestAsync(new ShareFileRequest { Title = title, File = new ShareFile(path, "image/png") });
+    }
+
     /// <summary>
     /// Blocks screenshots, screen recording and the recents thumbnail while a secret is visible. Nested callers are
     /// reference-counted; dispose the result when the secret is hidden.

@@ -240,6 +240,30 @@ public sealed class HttpTests
     }
 
     [Fact]
+    public async Task CircleWrappedRouteUsesCamelCaseContract()
+    {
+        var f = new Fixture();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, new FakeMovies(), f.Throttle, new(f.Store, f.Directory, new FakeMovies()));
+        var owner = await f.Directory.CreateIdentity();
+        var group = await f.Directory.CreateGroup(owner.IdentityId, "Cinema", "Owner");
+        await f.Diary.Put(owner.IdentityId, Security.Id(), f.Input(group, 9));
+        var read = new Request("GET", query: $"?membershipId={group.MembershipId}&year=2026&offsetMinutes=-300");
+        read.Headers.Add("Authorization", "Bearer " + owner.Credential);
+
+        var response = await api.Run(read, $"groups/{group.Id}/wrapped");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = Read(response);
+        Assert.Contains("\"year\":2026,\"visits\":1,\"films\":1,\"months\":[1,0,0,0,0,0,0,0,0,0,0,0]", json);
+        Assert.Contains($"\"members\":[{{\"identityId\":\"{owner.IdentityId}\",\"displayName\":\"Owner\",\"visits\":1", json);
+        Assert.Contains("\"emojiReactions\":0,\"replies\":0,\"mostTalkedAbout\":null", json);
+        Assert.Equal(2026, JsonSerializer.Deserialize<Wrapped>(json, Json.Options)!.Year);
+        var missing = new Request("GET", query: "?membershipId=" + group.MembershipId);
+        missing.Headers.Add("Authorization", "Bearer " + owner.Credential);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.Run(missing, $"groups/{group.Id}/wrapped")).StatusCode);
+    }
+
+    [Fact]
     public async Task ReactionRoutesUseCamelCaseContract()
     {
         var f = new Fixture();

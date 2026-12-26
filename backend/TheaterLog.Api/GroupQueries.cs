@@ -112,6 +112,107 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
         return new(items, ranked.Length > limit ? Cursor.Encode(scope, page[^1].Key) : null);
     }
 
+    /// <summary>
+    /// The circle's year in review: every visit live members currently share with the circle whose seen date falls in
+    /// <paramref name="year"/> at the caller's UTC offset, plus the reactions and replies shown on those visits. Reads each
+    /// member's full share index (and reaction/reply rows for members with visits that year) in bounded batches, rechecks
+    /// the live roster, then fetches metadata only for the ranked films.
+    /// </summary>
+    public async Task<Wrapped> Wrapped(string identityId, string groupId, string membershipId, int year, int offsetMinutes)
+    {
+        Security.Uuid(membershipId);
+        if (year is < WrappedMath.MinYear or > WrappedMath.MaxYear)
+            throw ApiException.Bad($"year must be between {WrappedMath.MinYear} and {WrappedMath.MaxYear}.");
+        if (offsetMinutes is < -840 or > 840) throw ApiException.Bad("offsetMinutes must be between -840 and 840.");
+        var group = await AuthorizeMembership(identityId, groupId, membershipId);
+        var offset = TimeSpan.FromMinutes(offsetMinutes);
+        var from = new DateTimeOffset(year, 1, 1, 0, 0, 0, offset);
+        var to = from.AddYears(1);
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = 8 };
+        var shares = new ConcurrentBag<(Membership Member, Viewing Viewing)>();
+        var reactions = new ConcurrentBag<(Membership Owner, string ViewingId, LogReaction Reaction)>();
+        var replies = new ConcurrentBag<(Membership Owner, string ViewingId, LogComment Comment)>();
+        await Parallel.ForEachAsync(group.Members, parallel, async (member, _) =>
+        {
+            var prefix = DiaryService.SharePrefix(groupId, member.MembershipId);
+            var found = false;
+            await ReadAll(member.IdentityId, prefix, prefix + "~", row =>
+            {
+                var viewing = row.As<Viewing>();
+                if (viewing.Deleted || viewing.GroupId != groupId || viewing.MembershipId != member.MembershipId ||
+                    viewing.SeenDate < from || viewing.SeenDate >= to) return;
+                shares.Add((member, viewing));
+                found = true;
+            });
+            if (!found) return;
+            await ReadAll(member.IdentityId, "k_", "k`", row => reactions.Add((member, LogId(row.Key), row.As<LogReaction>())));
+            await ReadAll(member.IdentityId, "c_", "c`", row => replies.Add((member, LogId(row.Key), row.As<LogComment>())));
+        });
+        // Recheck the live roster after storage reads, so removed/rejoined members cannot leak old shares.
+        var fresh = await AuthorizeMembership(identityId, groupId, membershipId);
+        var roster = fresh.Members.ToList();
+        bool Live(Membership m) => roster.Any(r => r.IdentityId == m.IdentityId && r.MembershipId == m.MembershipId);
+        string Name(string id) => roster.First(r => r.IdentityId == id).DisplayName;
+        var live = shares.Where(s => Live(s.Member))
+            .OrderBy(s => roster.FindIndex(r => r.IdentityId == s.Member.IdentityId)).ThenBy(s => s.Viewing.SeenDate)
+            .ThenBy(s => s.Viewing.Id, StringComparer.Ordinal).ToList();
+        var logs = live.ToDictionary(s => (s.Member.IdentityId, s.Viewing.Id), s => s.Viewing);
+
+        var chatter = new Dictionary<(string Owner, string Log), (int Reactions, int Replies)>();
+        foreach (var (owner, log, reaction) in reactions)
+        {
+            if (!logs.TryGetValue((owner.IdentityId, log), out var viewing) || reaction.ReactorIdentityId == owner.IdentityId ||
+                reaction.GroupId != viewing.GroupId || reaction.OwnerMembershipId != viewing.MembershipId ||
+                !ReactionKinds.All.Contains(reaction.Kind) ||
+                !roster.Any(m => m.IdentityId == reaction.ReactorIdentityId && m.MembershipId == reaction.ReactorMembershipId)) continue;
+            var count = chatter.GetValueOrDefault((owner.IdentityId, log));
+            chatter[(owner.IdentityId, log)] = (count.Reactions + 1, count.Replies);
+        }
+        foreach (var (owner, log, reply) in replies)
+        {
+            if (!logs.TryGetValue((owner.IdentityId, log), out var viewing) || !Visible(reply, viewing, roster)) continue;
+            var count = chatter.GetValueOrDefault((owner.IdentityId, log));
+            chatter[(owner.IdentityId, log)] = (count.Reactions, count.Replies + 1);
+        }
+        var talked = chatter.OrderByDescending(c => c.Value.Reactions + c.Value.Replies).ThenByDescending(c => c.Value.Replies)
+            .ThenByDescending(c => logs[c.Key].UpdatedAt).ThenBy(c => c.Key.Log, StringComparer.Ordinal)
+            .Select(c => (KeyValuePair<(string Owner, string Log), (int Reactions, int Replies)>?)c).FirstOrDefault();
+
+        var zone = TimeZoneInfo.CreateCustomTimeZone("wrapped", offset, "wrapped", "wrapped");
+        var visits = live.Select(s => new WrappedVisit(s.Member.IdentityId, Name(s.Member.IdentityId), s.Viewing.Id, s.Viewing.MovieId,
+            s.Viewing.SeenDate, s.Viewing.RatingHalfStars, s.Viewing.Reaction, s.Viewing.Review, s.Viewing.Location, s.Viewing.UpdatedAt)).ToList();
+        var ranked = WrappedMath.Compute(year, zone, visits, Placeholder, members: true);
+        var ids = WrappedMath.MovieIds(ranked).ToHashSet();
+        if (talked is { } top) ids.Add(logs[top.Key].MovieId);
+        var metadata = new ConcurrentDictionary<int, Movie>();
+        await Parallel.ForEachAsync(ids, parallel, async (movieId, _) => metadata[movieId] = await MovieOrPlaceholder(movieId));
+        Movie Lookup(int id) => metadata.TryGetValue(id, out var movie) ? movie : Placeholder(id);
+        FeedItem? mostTalkedAbout = null;
+        if (talked is { } item)
+        {
+            var owner = roster.First(r => r.IdentityId == item.Key.Owner);
+            var viewing = logs[item.Key];
+            mostTalkedAbout = await Map(owner, viewing, Lookup(viewing.MovieId), roster);
+        }
+        // Circle totals never include runtimes or genres: only the ranked films' metadata is fetched.
+        return WrappedMath.Compute(year, zone, visits, Lookup, members: true) with
+        {
+            Minutes = null,
+            Genres = null,
+            EmojiReactions = chatter.Values.Sum(c => c.Reactions),
+            Replies = chatter.Values.Sum(c => c.Replies),
+            MostTalkedAbout = mostTalkedAbout
+        };
+    }
+
+    /// <summary>The viewing ID in a <c>k_&lt;viewingId&gt;_…</c> or <c>c_&lt;viewingId&gt;_…</c> key; viewing IDs never contain '_'.</summary>
+    private static string LogId(string key)
+    {
+        var rest = key[2..];
+        var end = rest.IndexOf('_');
+        return end < 0 ? rest : rest[..end];
+    }
+
     private async Task<GroupState> AuthorizeMembership(string identityId, string groupId, string membershipId)
     {
         var group = await directory.AuthorizeGroup(identityId, groupId);
@@ -139,9 +240,10 @@ public sealed class GroupQueries(IStore store, DirectoryService directory, IMovi
     private async Task<Movie> MovieOrPlaceholder(int movieId)
     {
         try { return await movies.Get(movieId); }
-        catch (ApiException e) when (e.Status is 404 or 429 or 503)
-        { return new Movie(movieId, "Movie unavailable", "", null, null, null); }
+        catch (ApiException e) when (e.Status is 404 or 429 or 503) { return Placeholder(movieId); }
     }
+
+    private static Movie Placeholder(int movieId) => new(movieId, "Movie unavailable", "", null, null, null);
 
     private async Task<FeedItem[]> MapPage((Membership Member, Viewing Viewing)[] page, IReadOnlyList<Membership> roster)
     {

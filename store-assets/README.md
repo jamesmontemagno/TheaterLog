@@ -1,10 +1,10 @@
 # TheaterLog store assets
 
-Run `python3 store-assets/generate_assets.py` from the repository root to regenerate every composition from the raw captures in `ios/source-captures/` and `android/source-captures/`. The generator uses Pillow and the Georgia/Arial fonts included with macOS.
+Run `python3 store-assets/generate_assets.py` from the repository root to regenerate every composition from the raw captures in `ios/source-captures/` and `android/source-captures/`. The generator uses Pillow and the Georgia/Arial fonts included with macOS, falling back to the Windows copies (also from WSL).
 
 The compositions retain demo-mode app screens but crop out the status bar and the demo-only banner. Demo movies use fictional titles and original artwork from `website/images/fictional/`. They are portrait screenshots; no landscape screenshots are included.
 
-The checked-in captures and compositions still show the former Diary label and pre-fictional demo catalog. Recapture both apps and regenerate the compositions before publishing.
+The checked-in captures were taken before the fictional demo catalog and the My Log rename, then retouched to match: posters, backdrops, titles, years, and overviews were replaced with the fictional catalog, and the Diary tab and heading were relabelled My Log. Fresh captures from the current demo build can replace them at any time.
 
 ## iOS (`ios/`)
 
@@ -56,4 +56,4 @@ The generator expects the 1080 × 2424 layout: it drops the 142 px status bar an
 
 ## Artwork rights
 
-The updated demo catalog uses fictional movie titles and original artwork in `website/images/fictional/`. The checked-in captures still contain TMDB-supplied posters and backdrops and should be replaced with captures from the updated demo. Production search results still use movie information and artwork from TMDB, subject to TMDB's current API terms and the rights of the underlying artwork owners. The product-page header, search art, and Play feature graphic use original vector shapes and typography and contain no movie artwork.
+The demo catalog uses fictional movie titles and original artwork in `website/images/fictional/`, and the checked-in captures and compositions show only that artwork. Production search results still use movie information and artwork from TMDB, subject to TMDB's current API terms and the rights of the underlying artwork owners. The product-page header, search art, and Play feature graphic use original vector shapes and typography and contain no movie artwork.

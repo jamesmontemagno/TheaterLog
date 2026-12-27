@@ -127,7 +127,7 @@ dotnet build maui/TheaterLog.App/TheaterLog.App.csproj -c Release -p:TheaterLogD
 adb shell am start -n com.refractored.theaterlog/com.refractored.theaterlog.MainActivity --ez demo true   # Debug builds only
 ```
 
-Like the Swift demo, it skips onboarding and opens the shared sample circle, movies, and visits from `DemoCatalog`. An in-process demo backend replaces the network, so the real outbox, sync, feed, statistics, and wishlist code paths run against an **in-memory SQLite store**. Secure storage, the real log, and the server are never touched. Changes reset on each launch, and **Settings → Reset demo data** restores the samples. Identity recovery/deletion, circle administration, and revealing a recovery code are disabled, and a persistent banner identifies demo mode. Artwork still loads from TMDB over HTTPS when online.
+Like the Swift demo, it skips onboarding and opens the shared sample circle, fictional movies, and visits from `DemoCatalog`. An in-process demo backend replaces the API, so the real outbox, sync, feed, statistics, and wishlist code paths run against an **in-memory SQLite store**. Secure storage, the real log, and the server are never touched. Changes reset on each launch, and **Settings → Reset demo data** restores the samples. Identity recovery/deletion, circle administration, and revealing a recovery code are disabled, and a persistent banner identifies demo mode. Fictional poster and backdrop artwork loads from TheaterLog's website over HTTPS and may need a connection if it is not cached.
 
 Recovery currently follows the backend's actual `{ "recoveryCode": "..." }` request contract. The replacement-secret replay protocol described later in this README is not implemented by the current backend. If the recovery response is lost, the old code may already have rotated: do not blindly retry. Save the newly returned recovery code from Settings before resetting or moving devices.
 
@@ -214,7 +214,7 @@ Acceptance checks for each platform:
 
 Set `AppConfiguration.demoMode` to `true` in `ios/App/DemoMode.swift`, then rebuild and launch. The flag defaults to `false`; keep it disabled for production builds.
 
-Demo mode skips onboarding and opens a sample circle with movies, friends, ratings, reviews, theater locations, and repeat visits. Discover searches only the sample catalog. Logging, editing, deleting, private/shared visits, and movie statistics work locally without Azure, TMDB credentials, or connectivity. Sample poster and backdrop paths are included locally; artwork loads from TMDB over HTTPS and falls back to built-in placeholders when unavailable. An internet connection is needed to fetch artwork that is not already cached.
+Demo mode skips onboarding and opens a sample circle with fictional movies, friends, ratings, reviews, theater locations, and repeat visits. Discover searches only the sample catalog. Logging, editing, deleting, private/shared visits, and movie statistics work locally without Azure or TMDB credentials. Fictional poster and backdrop artwork loads from TheaterLog's website over HTTPS and falls back to built-in placeholders when unavailable; an internet connection is needed if the artwork is not cached.
 
 The demo uses a separate **in-memory SwiftData store** and never reads or writes Keychain credentials or the real log. Changes reset on each launch; **Settings → Reset demo data** also restores the samples. Group administration, identity recovery/deletion, and server sync are disabled. A persistent banner identifies demo mode. Turn the flag off and rebuild to return to the normal app.
 
@@ -389,3 +389,7 @@ There are no publish-profile credentials. Storage shared-key access and anonymou
 This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Movie information and artwork are provided by [The Movie Database](https://www.themoviedb.org/). Review TMDB's current [API Terms of Use](https://www.themoviedb.org/api-terms-of-use), attribution/logo, and licensing requirements before distributing the app.
 
 Extended metadata uses one TMDB request with appended credits, release dates and videos after an explicit user action. Certification is labelled **US** and is not a worldwide age rating. Trailer links open YouTube only when a valid video key is available. Region-specific streaming/watch providers are intentionally excluded from v1: adding them would require a region/freshness policy and [JustWatch attribution](https://developer.themoviedb.org/reference/movie-watch-providers). Existing TMDB logo and notice attribution remain required; see [TMDB's attribution FAQ](https://developer.themoviedb.org/docs/faq).
+
+## License
+
+The source code is licensed under the [MIT License](LICENSE). The license does not grant rights to use the TheaterLog name or app icon, and it does not cover third-party artwork, including movie posters and backdrops shown in screenshots or provided through TMDB. That artwork remains subject to the rights of its respective owners.

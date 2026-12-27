@@ -42,6 +42,9 @@ public struct Movie: Codable, Sendable, Identifiable, Hashable {
     public func artworkURL(backdrop: Bool = false) -> URL? {
         guard let path = backdrop ? backdropPath : posterPath, path.hasPrefix("/"),
               !path.contains(".."), !path.contains("?") else { return nil }
+        if path.hasPrefix("/fictional/") {
+            return URL(string: "https://theaterlog.app/images\(path)")
+        }
         return URL(string: "https://image.tmdb.org/t/p/\(backdrop ? "w780" : "w500")\(path)")
     }
 }

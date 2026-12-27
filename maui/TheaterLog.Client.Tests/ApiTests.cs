@@ -117,6 +117,14 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public void FictionalDemoArtworkUsesTheWebsiteAssets()
+    {
+        var movie = TestData.Film with { PosterPath = "/fictional/tideglass.webp", BackdropPath = "/fictional/tideglass.webp" };
+        Assert.Equal("https://theaterlog.app/images/fictional/tideglass.webp", movie.PosterUrl());
+        Assert.Equal("https://theaterlog.app/images/fictional/tideglass.webp", movie.BackdropUrl());
+    }
+
+    [Fact]
     public void RequestBudgetHonoursLimitReserveAndBlocks()
     {
         var clock = new ManualClock(TestData.Start);

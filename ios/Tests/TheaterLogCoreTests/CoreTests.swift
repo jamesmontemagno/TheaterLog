@@ -132,6 +132,8 @@ struct WireTests {
         #expect(movie.formattedRuntime == nil)
         #expect(movie.artworkURL() == nil)
         #expect(Movie(id: 8, title: "X", posterPath: "/poster.jpg").artworkURL()?.host == "image.tmdb.org")
+        #expect(Movie(id: 8, title: "X", posterPath: "/fictional/tideglass.webp").artworkURL()?.absoluteString
+                == "https://theaterlog.app/images/fictional/tideglass.webp")
         #expect(Movie(id: 8, title: "X", posterPath: "/../../secret").artworkURL() == nil)
     }
 

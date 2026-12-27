@@ -35,7 +35,7 @@ struct CircleMatchesTests {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let logged = Set(DemoCatalog.viewings(now: now).filter { !$0.deleted }.map(\.movieId))
         let matches = CircleMatches.from(feed: DemoCatalog.friendFeed(now: now), excluding: logged, me: DemoCatalog.identityId)
-        #expect(matches.map(\.movie.title) == ["Parasite"])
+        #expect(matches.map(\.movie.title) == ["Winter Platform"])
         #expect(matches.first?.ratings.map(\.displayName) == ["Priya"])
 
         let movie = Movie(id: 9, title: "Shared")

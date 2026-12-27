@@ -20,10 +20,22 @@ GOLD = (255, 194, 92)
 INK = (7, 9, 15)
 WHITE = (250, 247, 241)
 MUTED = (166, 169, 179)
-GEORGIA = "/System/Library/Fonts/Supplemental/Georgia.ttf"
-GEORGIA_BOLD = "/System/Library/Fonts/Supplemental/Georgia Bold.ttf"
-ARIAL = "/System/Library/Fonts/Supplemental/Arial.ttf"
-ARIAL_BOLD = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+
+
+def system_font(mac_name: str, windows_name: str) -> str:
+    """Use the macOS Supplemental font, falling back to the same family from Windows (also via WSL)."""
+    for candidate in (Path("/System/Library/Fonts/Supplemental") / mac_name,
+                      Path("C:/Windows/Fonts") / windows_name,
+                      Path("/mnt/c/Windows/Fonts") / windows_name):
+        if candidate.exists():
+            return str(candidate)
+    raise FileNotFoundError(f"Install {mac_name} (or {windows_name}) to generate store assets")
+
+
+GEORGIA = system_font("Georgia.ttf", "georgia.ttf")
+GEORGIA_BOLD = system_font("Georgia Bold.ttf", "georgiab.ttf")
+ARIAL = system_font("Arial.ttf", "arial.ttf")
+ARIAL_BOLD = system_font("Arial Bold.ttf", "arialbd.ttf")
 
 SCREENS = [
     ("01-private-circle", "iphone-circle", "ipad-circle",

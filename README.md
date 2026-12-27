@@ -389,3 +389,7 @@ There are no publish-profile credentials. Storage shared-key access and anonymou
 This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Movie information and artwork are provided by [The Movie Database](https://www.themoviedb.org/). Review TMDB's current [API Terms of Use](https://www.themoviedb.org/api-terms-of-use), attribution/logo, and licensing requirements before distributing the app.
 
 Extended metadata uses one TMDB request with appended credits, release dates and videos after an explicit user action. Certification is labelled **US** and is not a worldwide age rating. Trailer links open YouTube only when a valid video key is available. Region-specific streaming/watch providers are intentionally excluded from v1: adding them would require a region/freshness policy and [JustWatch attribution](https://developer.themoviedb.org/reference/movie-watch-providers). Existing TMDB logo and notice attribution remain required; see [TMDB's attribution FAQ](https://developer.themoviedb.org/docs/faq).
+
+## License
+
+The source code is licensed under the [MIT License](LICENSE). The license does not grant rights to use the TheaterLog name or app icon, and it does not cover third-party artwork, including movie posters and backdrops shown in screenshots or provided through TMDB. That artwork remains subject to the rights of its respective owners.

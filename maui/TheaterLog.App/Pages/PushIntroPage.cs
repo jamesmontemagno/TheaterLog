@@ -63,10 +63,10 @@ internal sealed class PushIntroPage : AppPage
                             Ui.Heading("Stay in the circle", TextRole.Display), summary }
                     },
                     Ui.Section(null, [
-                        Row("Movie logs", "James just logged Arrival.", Icons.Movie, logs),
+                        Row("Movie logs", "James just logged Tideglass.", Icons.Movie, logs),
                         Row("Wishlist additions", "Alex added Past Lives to your circle wishlist.", Icons.Gift, wishlist),
-                        Row("Replies", "James replied to your log for Arrival.", Icons.Review, replies),
-                        Row("Reactions to your logs", "James reacted 🍿 to your log for Arrival.", Icons.Favorite, reactions)
+                        Row("Replies", "James replied to your log for Tideglass.", Icons.Review, replies),
+                        Row("Reactions to your logs", "James reacted 🍿 to your log for Tideglass.", Icons.Favorite, reactions)
                     ]),
                     Ui.ListItem("Lock screen previews",
                         "Names and movie titles can appear on your lock screen. Reviews and reply text stay in the app. Change what you receive anytime in Settings.",

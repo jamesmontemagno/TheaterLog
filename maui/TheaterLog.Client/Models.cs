@@ -31,9 +31,16 @@ public static class MoviePresentation
 
     public static bool IsPlaceholder(this Movie movie) => movie == Placeholder(movie.Id);
 
-    private static string? ImageUrl(string? path, string size) => path is not null && path.StartsWith('/') &&
-        !path.Contains("..") && !path.Contains('?') && !path.Contains('#') && !path.Contains('\\')
-        ? $"https://image.tmdb.org/t/p/{size}{path}" : null;
+    private static string? ImageUrl(string? path, string size)
+    {
+        if (path is null || !path.StartsWith('/') || path.Contains("..") || path.Contains('?') ||
+            path.Contains('#') || path.Contains('\\'))
+            return null;
+
+        return path.StartsWith("/fictional/", StringComparison.Ordinal)
+            ? $"https://theaterlog.app/images{path}"
+            : $"https://image.tmdb.org/t/p/{size}{path}";
+    }
 }
 
 public static class DiaryMath

@@ -2,9 +2,9 @@
 
 Run `python3 store-assets/generate_assets.py` from the repository root to regenerate every composition from the raw captures in `ios/source-captures/` and `android/source-captures/`. The generator uses Pillow and the Georgia/Arial fonts included with macOS.
 
-The compositions retain real demo-mode app screens but crop out the status bar and the demo-only banner. They are portrait screenshots; no landscape screenshots are included.
+The compositions retain demo-mode app screens but crop out the status bar and the demo-only banner. Demo movies use fictional titles and original artwork from `website/images/fictional/`. They are portrait screenshots; no landscape screenshots are included.
 
-The checked-in captures and compositions still show the former Diary label. Recapture both apps and regenerate the compositions before publishing the My Log rename.
+The checked-in captures and compositions still show the former Diary label and pre-fictional demo catalog. Recapture both apps and regenerate the compositions before publishing.
 
 ## iOS (`ios/`)
 
@@ -30,7 +30,7 @@ Suggested Play Console alt text:
 | Screenshot | Alt text |
 | --- | --- |
 | `01-private-circle` | Circle feed showing friends' recent movie viewings with reactions, star ratings, and short reviews. |
-| `02-friends-reactions` | Movie detail page for Arrival with a log button, your viewing count, and the circle's 4.8 average rating. |
+| `02-friends-reactions` | Movie detail page with a log button, your viewing count, and the circle's 4.8 average rating. |
 | `03-log-a-viewing` | Log a movie viewing form with reaction choices, a five-star rating, date, and cinema venue. |
 | `04-personal-diary` | Personal log with cinema visit totals and a list of logged movies, ratings, and venues. |
 | `05-find-your-next-film` | Discover screen with movie search, upcoming and recent search tabs, and a grid of sample film posters. |
@@ -56,4 +56,4 @@ The generator expects the 1080 × 2424 layout: it drops the 142 px status bar an
 
 ## Artwork rights
 
-The in-app captures contain movie posters and backdrops supplied by TMDB. The app's existing attribution is visible on its Discover screen, but that attribution alone does not establish a license for App Store or Google Play promotional use. Confirm current TMDB API, attribution, and underlying artwork permissions before submitting these assets. The product-page header, search art, and Play feature graphic use original vector shapes and typography and contain no movie artwork.
+The updated demo catalog uses fictional movie titles and original artwork in `website/images/fictional/`. The checked-in captures still contain TMDB-supplied posters and backdrops and should be replaced with captures from the updated demo. Production search results still use movie information and artwork from TMDB, subject to TMDB's current API terms and the rights of the underlying artwork owners. The product-page header, search art, and Play feature graphic use original vector shapes and typography and contain no movie artwork.

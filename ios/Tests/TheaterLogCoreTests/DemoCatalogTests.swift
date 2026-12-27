@@ -21,17 +21,17 @@ struct DemoCatalogTests {
     }
 
     @Test func searchTrimsAndIgnoresCaseWithoutPagination() {
-        #expect(DemoCatalog.search(" \n aRrIvAl \t").items.map(\.title) == ["Arrival"])
-        #expect(DemoCatalog.search("spider").items.map(\.id) == [569094])
+        #expect(DemoCatalog.search(" \n tIdEgLaSs \t").items.map(\.title) == ["Tideglass"])
+        #expect(DemoCatalog.search("blue hour").items.map(\.id) == [569094])
         #expect(DemoCatalog.search("not a sample title").items.isEmpty)
         #expect(DemoCatalog.search(" \n ").items == DemoCatalog.movies)
         for page in [0, 2, 10] {
-            let result = DemoCatalog.search("Arrival", page: page)
+            let result = DemoCatalog.search("Tideglass", page: page)
             #expect(result.items.isEmpty)
             #expect(result.page == page)
             #expect(!result.hasMore)
         }
-        #expect(DemoCatalog.search("Arrival").page == 1)
+        #expect(DemoCatalog.search("Tideglass").page == 1)
         #expect(!DemoCatalog.search("").hasMore)
     }
 

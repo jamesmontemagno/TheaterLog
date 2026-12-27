@@ -29,11 +29,11 @@ public sealed class DemoModeTests
     {
         await using var session = await CreateAsync();
 
-        var results = await session.SearchAsync("arriv");
+        var results = await session.SearchAsync("tide");
         var details = await session.MovieAsync(129);
         var stats = await session.StatsAsync(329865);
 
-        Assert.Equal("Arrival", Assert.Single(results.Items).Title);
+        Assert.Equal("Tideglass", Assert.Single(results.Items).Title);
         Assert.True(details!.HasDetails());
         Assert.Equal(DemoCatalog.Movies.Count, (await session.UpcomingAsync()).Items.Count);
         Assert.Equal(4.75, stats!.AverageRating);
@@ -45,9 +45,9 @@ public sealed class DemoModeTests
     public async Task LoggingSharingAndDeletingFlowsThroughTheDemoCircle()
     {
         await using var session = await CreateAsync();
-        var inception = DemoCatalog.Movies.Single(m => m.Id == 27205);
+        var deepDream = DemoCatalog.Movies.Single(m => m.Id == 27205);
 
-        var id = await session.SaveViewingAsync(new ViewingInput(null, inception, TestData.Start, 9, "amazing", "Dreams within dreams",
+        var id = await session.SaveViewingAsync(new ViewingInput(null, deepDream, TestData.Start, 9, "amazing", "Dreams within dreams",
             "Moonbeam Picture House", Share: true));
         await session.SyncAsync();
         var first = session.State.Feed[0];
@@ -56,7 +56,7 @@ public sealed class DemoModeTests
         Assert.Equal(EntryStatus.Synced, session.State.Diary.Single(e => e.Id == id).Status);
 
         var synced = session.State.Diary.Single(e => e.Id == id).Value;
-        await session.SaveViewingAsync(new ViewingInput(id, inception, TestData.Start, 9, "amazing", "Dreams within dreams",
+        await session.SaveViewingAsync(new ViewingInput(id, deepDream, TestData.Start, 9, "amazing", "Dreams within dreams",
             "Moonbeam Picture House", Share: false, synced.Version));
         await session.SyncAsync();
         Assert.DoesNotContain(session.State.Feed, f => f.Id == id);
@@ -74,9 +74,9 @@ public sealed class DemoModeTests
 
         var page = await session.CircleMatchesAsync();
 
-        // Sam's 4.5 for Arrival and Jordan's for Spider-Verse are hidden because Alex logged both films.
+        // Sam's 4.5 for Tideglass and Jordan's for Blue Hour are hidden because Alex logged both films.
         var match = Assert.Single(page!.Items);
-        Assert.Equal("Parasite", match.Movie.Title);
+        Assert.Equal("Winter Platform", match.Movie.Title);
         Assert.Equal("Priya \u26055", CircleMatchPresentation.Attribution(match));
         Assert.Equal("Rated 5 stars by Priya", CircleMatchPresentation.AccessibilityText(match));
 
@@ -151,7 +151,7 @@ public sealed class DemoModeTests
 
         var export = session.Export();
 
-        Assert.Contains("Arrival", export);
+        Assert.Contains("Tideglass", export);
         Assert.DoesNotContain(DemoBackend.Identity.Credential, export);
         Assert.DoesNotContain(DemoBackend.Identity.RecoveryCode, export);
     }

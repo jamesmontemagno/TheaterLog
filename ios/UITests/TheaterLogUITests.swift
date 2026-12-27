@@ -1,11 +1,11 @@
 import XCTest
 
 @MainActor final class TheaterLogUITests: XCTestCase {
-    private enum DemoArrivalFixture {
+    private enum DemoTideglassFixture {
         static let buttonIdentifier = "movie-329865"
-        static let releaseDate = "November 10, 2016"
+        static let releaseDate = "June 13, 2025"
         static let runtime = "1 hr 56 min"
-        static let genres = "Drama, Science Fiction, Mystery"
+        static let genres = "Drama, Mystery"
     }
 
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -89,7 +89,7 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        let arrival = app.buttons[DemoArrivalFixture.buttonIdentifier]
+        let arrival = app.buttons[DemoTideglassFixture.buttonIdentifier]
         XCTAssertTrue(arrival.waitForExistence(timeout: 10))
         arrival.tap()
         let save = app.buttons["toggleWishlist"]
@@ -550,7 +550,7 @@ import XCTest
                                "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        let arrival = app.buttons[DemoArrivalFixture.buttonIdentifier]
+        let arrival = app.buttons[DemoTideglassFixture.buttonIdentifier]
         XCTAssertTrue(arrival.waitForExistence(timeout: 10))
         reveal(arrival, in: app)
         arrival.tap()
@@ -575,7 +575,7 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-ui-testing-wishlist-offline"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        let arrival = app.buttons[DemoArrivalFixture.buttonIdentifier]
+        let arrival = app.buttons[DemoTideglassFixture.buttonIdentifier]
         XCTAssertTrue(arrival.waitForExistence(timeout: 10))
         arrival.tap()
         let save = app.buttons["toggleWishlist"]
@@ -604,7 +604,7 @@ import XCTest
         let favorite = app.buttons["toggleFavorite"]
         XCTAssertTrue(favorite.waitForExistence(timeout: 5))
         XCTAssertEqual(favorite.label, "Remove from Favorites")
-        XCTAssertTrue(app.navigationBars["Arrival"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Tideglass"].waitForExistence(timeout: 5))
 
         let favoritesReappeared = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true"), object: app.navigationBars["Favorites"])
@@ -625,7 +625,7 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
+        app.buttons[DemoTideglassFixture.buttonIdentifier].tap()
 
         let expandButton = app.buttons["expand-review-demo-sam-arrival"]
         XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
@@ -649,7 +649,7 @@ import XCTest
         XCTAssertEqual(expandButton.label, "Read full review")
         expandButton.tap()
         XCTAssertEqual(expandButton.label, "Show less")
-        XCTAssertFalse(app.navigationBars["Arrival"].exists)
+        XCTAssertFalse(app.navigationBars["Tideglass"].exists)
     }
 
     func testDiaryYearInReviewPlaysStoryCards() {
@@ -709,14 +709,14 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
+        app.buttons[DemoTideglassFixture.buttonIdentifier].tap()
 
         let releaseDate = app.descendants(matching: .any)["movieReleaseDate"]
         XCTAssertTrue(releaseDate.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["movie-details-disclosure"].exists)
-        XCTAssertEqual(releaseDate.label, "Release date: \(DemoArrivalFixture.releaseDate)")
-        XCTAssertEqual(app.descendants(matching: .any)["movieRuntime"].label, "Runtime: \(DemoArrivalFixture.runtime)")
-        XCTAssertEqual(app.descendants(matching: .any)["movieGenres"].label, "Genres: \(DemoArrivalFixture.genres)")
+        XCTAssertEqual(releaseDate.label, "Release date: \(DemoTideglassFixture.releaseDate)")
+        XCTAssertEqual(app.descendants(matching: .any)["movieRuntime"].label, "Runtime: \(DemoTideglassFixture.runtime)")
+        XCTAssertEqual(app.descendants(matching: .any)["movieGenres"].label, "Genres: \(DemoTideglassFixture.genres)")
     }
 
     func testExtendedDetailsRemainCollapsedUntilRequested() {
@@ -724,7 +724,7 @@ import XCTest
         app.launchArguments = ["-ui-testing", "-ui-testing-demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.tabBars.buttons["Discover"].tap()
-        app.buttons[DemoArrivalFixture.buttonIdentifier].tap()
+        app.buttons[DemoTideglassFixture.buttonIdentifier].tap()
         let disclosure = app.buttons["extendedDetailsDisclosure"]
         for _ in 0..<4 where !disclosure.isHittable { app.swipeUp() }
         XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
@@ -746,7 +746,7 @@ import XCTest
         sections.buttons["Searches"].tap()
         XCTAssertTrue(app.staticTexts["No recent searches"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["movie-329865"].exists)
-        // The demo circle rated Parasite 5 stars; Arrival is hidden because the demo diary already logs it.
+        // The demo circle rated Winter Platform 5 stars; Tideglass is hidden because the demo diary already logs it.
         sections.buttons["Circle Matches"].tap()
         XCTAssertTrue(app.buttons["movie-496243"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["movie-329865"].exists)

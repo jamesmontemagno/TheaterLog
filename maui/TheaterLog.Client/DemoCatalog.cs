@@ -20,23 +20,22 @@ public static class DemoCatalog
 
     public static readonly IReadOnlyList<Movie> Movies =
     [
-        new(329865, "Arrival", "A linguist searches for understanding when mysterious visitors arrive on Earth.",
-            "2016-11-10", "/pEzNVQfdzYDzVK0XqxERIw2x2se.jpg", "/8MUZz7oPXQftFTslZpRP3CVMOoq.jpg",
-            116, ["Drama", "Science Fiction", "Mystery"]),
-        new(129, "Spirited Away", "A girl finds courage and unexpected allies in a strange world of spirits.",
-            "2001-07-20", "/jUo8cNmU400WtZiJss45HNXlQ2e.jpg", "/dyJvKsNs2KP8qQnAXbRwDjblViy.jpg"),
-        new(120467, "The Grand Budapest Hotel", "A hotel concierge and his young colleague are swept into an elaborate adventure.",
-            "2014-02-26", "/eWdyYQreja6JGCzqHWXpWHDrrPo.jpg", "/jK65srQczOKTpW62wPxwwKztGgE.jpg"),
-        new(545611, "Everything Everywhere All at Once", "A family crisis becomes a journey through wildly different possible lives.",
-            "2022-03-24", "/u68AjlvlutfEIcpmbYpKcdi09ut.jpg", "/fIwiFha3WPu5nHkBeMQ4GzEk0Hv.jpg"),
-        new(569094, "Spider-Man: Across the Spider-Verse", "Miles Morales meets new heroes while questioning what his own story can be.",
-            "2023-05-31", "/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg", "/kVd3a9YeLGkoeR50jGEXM6EqseS.jpg"),
-        new(105, "Back to the Future", "A teenager's accidental trip into the past puts his family's future in doubt.",
-            "1985-07-03", "/vN5B5WgYscRGcQpVhHl6p9DDTP0.jpg", "/5bzPWQ2dFUl2aZKkp7ILJVVkRed.jpg"),
-        new(496243, "Parasite", "Two households become entangled in an increasingly tense clash of circumstances.",
-            "2019-05-30", "/7IiTTgloJzvGI1TAYymCfbfl3vT.jpg", "/TU9NIjwzjoKPwQHoHshkFcQUCG.jpg"),
-        new(27205, "Inception", "A team ventures into layered dreams for a risky mission shaped by memory.",
-            "2010-07-15", "/xlaY2zyzMfkhk0HSC5VUwzoZPU1.jpg", "/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg")
+        new(329865, "Tideglass", "A lighthouse keeper follows a strange signal carried in on the tide.",
+            "2025-06-13", "/fictional/tideglass.webp", "/fictional/tideglass.webp", 116, ["Drama", "Mystery"]),
+        new(129, "The Quiet Orbit", "An astronomer spots a wandering star above an abandoned mountain observatory.",
+            "2024-08-16", "/fictional/quiet-orbit.webp", "/fictional/quiet-orbit.webp"),
+        new(120467, "Glass Garden", "A night gardener discovers flowers that bloom only under moonlight.",
+            "2023-04-21", "/fictional/glass-garden.webp", "/fictional/glass-garden.webp"),
+        new(545611, "Lantern House", "A projectionist finds a handwritten message hidden inside an old film reel.",
+            "2022-10-28", "/fictional/lantern-house.webp", "/fictional/lantern-house.webp"),
+        new(569094, "Blue Hour", "A desert radio operator hears a voice repeating tomorrow's weather.",
+            "2026-03-06", "/fictional/blue-hour.webp", "/fictional/blue-hour.webp"),
+        new(105, "Paper Moons", "A quiet harbor town gathers beneath a sky full of drifting lanterns.",
+            "2024-09-20", "/fictional/paper-moons.webp", "/fictional/paper-moons.webp"),
+        new(496243, "Winter Platform", "A late-night train makes one unexpected stop in a snowbound mountain pass.",
+            "2021-12-03", "/fictional/winter-platform.webp", "/fictional/winter-platform.webp"),
+        new(27205, "The Deep Dream", "A traveler follows a staircase through a world suspended among the clouds.",
+            "2022-02-11", "/fictional/deep-dream.webp", "/fictional/deep-dream.webp")
     ];
 
     public static IReadOnlyList<Viewing> Viewings(DateTimeOffset now) =>

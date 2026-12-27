@@ -45,13 +45,13 @@ struct CircleNotificationIntro: View {
 
                 if sameCircle {
                     VStack(alignment: .leading, spacing: 4) {
-                        alertOption("Movie logs", example: "James just logged Arrival.",
+                        alertOption("Movie logs", example: "James just logged Tideglass.",
                                     selection: $logs, enabled: model.currentPushPreferences?.logs == true)
                         alertOption("Wishlist additions", example: "Alex added Past Lives to your circle wishlist.",
                                     selection: $wishlist, enabled: model.currentPushPreferences?.wishlist == true)
-                        alertOption("Replies", example: "James replied to your log for Arrival.",
+                        alertOption("Replies", example: "James replied to your log for Tideglass.",
                                     selection: $replies, enabled: model.currentPushPreferences?.replies == true)
-                        alertOption("Reactions to your logs", example: "James reacted 🍿 to your log for Arrival.",
+                        alertOption("Reactions to your logs", example: "James reacted 🍿 to your log for Tideglass.",
                                     selection: $reactions, enabled: model.currentPushPreferences?.reactions == true)
                     }
                     .disabled(enabling)

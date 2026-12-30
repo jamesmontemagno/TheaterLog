@@ -16,7 +16,6 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     TARGETED_DEVICE_FAMILY: "1,2"
-    THEATERLOG_API_URL: "https://theaterlog-prod-jm20261010.azurewebsites.net/api/v1"
     SENTRY_DSN: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
@@ -28,6 +27,9 @@ targets:
       - package: TheaterLogCore
       - package: Sentry
         product: Sentry
+    configFiles:
+      Debug: Config/TheaterLog.xcconfig
+      Release: Config/TheaterLog.xcconfig
     info:
       path: TheaterLog-Info.plist
       properties:

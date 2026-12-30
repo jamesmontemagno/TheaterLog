@@ -98,6 +98,15 @@ jobs:
           keytool -list -keystore "$keystore" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
           echo "KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
 
+      - name: Check backend URL
+        env:
+          THEATERLOG_API_URL: ${{ secrets.THEATERLOG_API_URL }}
+        run: |
+          case "$THEATERLOG_API_URL" in
+            https://*/api/v1) ;;
+            *) echo "::error::Set the THEATERLOG_API_URL secret to the https backend URL ending in /api/v1"; exit 1 ;;
+          esac
+
       - name: Configure Firebase client
         env:
           FIREBASE_CONFIG_BASE64: ${{ secrets.ANDROID_FIREBASE_CONFIG }}
@@ -128,6 +137,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_PLAYSTORE_KEY_ALIAS }}
           STORE_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_PLAYSTORE_KEY_PASSWORD }}
+          # Read by TheaterLog.App.csproj as TheaterLogApiUrl; the backend URL is not committed.
+          THEATERLOG_API_URL: ${{ secrets.THEATERLOG_API_URL }}
           # Read by TheaterLog.App.csproj as TheaterLogSentryDsn; the app skips Sentry when it is empty.
           SENTRY_DSN: ${{ secrets.SENTRY_MAUI_DSN }}
           # Enables PDB upload to theaterlog-maui for readable stack traces; skipped when empty.

@@ -112,7 +112,7 @@ dotnet build maui\TheaterLog.App\TheaterLog.App.csproj -t:Run -c Debug
 
 Start an emulator or connect a device before `-t:Run`. With multiple devices, add `-p:AdbTarget="-s <device-serial>"`. The Google Play package name is `com.refractored.theaterlog`. It can't change after the first upload to Play.
 
-On first launch, Android connects to the same deployed **HTTPS** `/api/v1` endpoint configured by the Xcode project. Override it for development builds with `-p:TheaterLogApiUrl=https://your-function.azurewebsites.net/api/v1`; use a trusted HTTPS endpoint reachable from the emulator/device. If the configured endpoint is invalid, the app asks for one at startup and saves it as a device preference, which then overrides the build default. HTTP endpoints, embedded credentials, query strings, and redirects are rejected. Never embed a TMDB token or bypass TLS validation.
+The backend URL is not committed. Supply your deployed **HTTPS** `/api/v1` endpoint with `-p:TheaterLogApiUrl=https://your-function.azurewebsites.net/api/v1` or a `THEATERLOG_API_URL` environment variable; use a trusted HTTPS endpoint reachable from the emulator/device. If no valid endpoint is configured, the app asks for one at startup and saves it as a device preference, which then overrides the build default. HTTP endpoints, embedded credentials, query strings, and redirects are rejected. Never embed a TMDB token or bypass TLS validation.
 
 For a local HTTPS backend, Android Debug builds also trust explicitly installed user CA certificates. Install your disposable development CA on the emulator and use an endpoint whose certificate includes the host (typically `10.0.2.2`). Android ignores the network-security `debug-overrides` in Release: only system CAs are trusted, and cleartext remains disabled in both configurations. Remove disposable certificates when testing is finished.
 
@@ -179,7 +179,7 @@ The Android demo mode (above) uses the same sample catalog as the Swift app, so 
 
 Run **Actions → Build & Sign - Android** to produce a Google Play App Bundle. Enter a version name such as `1.0.0` and, optionally, a version code; the run number is used when it is blank. The workflow writes them into `ApplicationDisplayVersion` and `ApplicationVersion` in `TheaterLog.App.csproj` before building (the change is not committed) and checks that the built manifest carries them. Google Play requires every upload to have a higher version code than the last.
 
-The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the production API with demo mode off. It signs the bundle with the upload key from four repository secrets: `ANDROID_PLAYSTORE_KEYSTORE` (the base64-encoded keystore), `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD`, `ANDROID_PLAYSTORE_KEY_ALIAS` and `ANDROID_PLAYSTORE_KEY_PASSWORD`. It then verifies the signature and uploads the bundle as a run artifact. The run summary shows the upload certificate's SHA-256 fingerprint, which should match the upload key on Play Console's **App signing** page.
+The workflow publishes a Release AAB for `arm64-v8a` and `x86_64` against the production API with demo mode off; the API URL comes from the `THEATERLOG_API_URL` repository secret, and the run fails if it is missing. It signs the bundle with the upload key from four repository secrets: `ANDROID_PLAYSTORE_KEYSTORE` (the base64-encoded keystore), `ANDROID_PLAYSTORE_KEYSTORE_PASSWORD`, `ANDROID_PLAYSTORE_KEY_ALIAS` and `ANDROID_PLAYSTORE_KEY_PASSWORD`. It then verifies the signature and uploads the bundle as a run artifact. The run summary shows the upload certificate's SHA-256 fingerprint, which should match the upload key on Play Console's **App signing** page.
 
 ## Run the iOS app
 
@@ -192,7 +192,7 @@ open TheaterLog.xcodeproj
 
 To regenerate the checked-in project after editing its XcodeGen definition or changing source/resource membership, install XcodeGen with `brew install xcodegen` and run `xcodegen generate` from `ios/`. Commit the resulting project changes with the source changes; Xcode Cloud uses this committed project.
 
-Select the **TheaterLog** scheme and an iPhone simulator. Set `THEATERLOG_API_URL` in `ios/project.yml` to the HTTPS Functions URL, including `/api/v1`, and regenerate the project (or override that build setting in Xcode). Select your Apple development team for physical-device builds. `ios/project.yml` remains the source of truth; regenerate and commit the Xcode project whenever you change the definition.
+Select the **TheaterLog** scheme and an iPhone simulator. The backend URL is not committed: copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` (gitignored) and set `THEATERLOG_API_URL` to the HTTPS Functions URL, including `/api/v1`, or pass `THEATERLOG_API_URL=...` to `xcodebuild`. In Xcode Cloud, add a `THEATERLOG_API_URL` workflow environment variable; `ios/ci_scripts/ci_post_clone.sh` writes it into `Info.plist` and fails archives without it. Select your Apple development team for physical-device builds. `ios/project.yml` remains the source of truth; regenerate and commit the Xcode project whenever you change the definition.
 
 Use an HTTPS development endpoint reachable from the simulator/device. The shipping app does not disable App Transport Security or trust arbitrary TLS certificates. Never embed a TMDB token in the app.
 

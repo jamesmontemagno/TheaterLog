@@ -3,10 +3,14 @@ import { AnalyticsError, azureToken, storageAccountFromId } from "./analytics.mj
 const range = prefix => `(RowKey ge '${prefix}_' and RowKey lt '${prefix}\`')`;
 const guid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const directoryKey = new RegExp(`^i_(${guid})$|^pd_(${guid})_.+$`);
-const circleKey = new RegExp(`^g_${guid}$`);
-const identityId = new RegExp(`^${guid}$`);
-const partitionKey = new RegExp(`^(?:d|c)_.+$|^k_${guid}_${guid}$|^w_${guid}_${guid}_[asnm]_.+$`);
-const activeWishlist = new RegExp(`^w_${guid}_${guid}_a_\\d{10}$`);
+const circleKey = new RegExp(`^g_(${guid})$`);
+const canonicalId = new RegExp(`^${guid}$`);
+const partitionKey = new RegExp(`^d_.+$|^[ck]_${guid}_${guid}$|^s_${guid}_${guid}_\\d{19}_${guid}_${guid}$|^w_${guid}_${guid}_[asnm]_.+$`);
+// s_<groupId>_<membershipId>_<activity>_<viewingId>_<ownerId>: the visit's current share incarnation, without its JSON.
+const shareKey = new RegExp(`^s_(${guid})_(${guid})_\\d{19}_(${guid})_(${guid})$`);
+// k_<viewingId>_<reactorId> and c_<viewingId>_<commentId>.
+const chatterKey = new RegExp(`^[ck]_(${guid})_(${guid})$`);
+const activeWishlist = new RegExp(`^w_(${guid})_(${guid})_a_(\\d{10})$`);
 const invalid = () => new AnalyticsError("storage_response", "Azure Table Storage returned an unexpected response.");
 
 export const logBuckets = [
@@ -106,54 +110,97 @@ export function createTableData({ fetcher = fetch, token = azureToken } = {}) {
         // Build both views from one scan so changing the filter never repeats the Azure reads.
         const all = { circles: 0, multiMemberCircles: 0, reactions: 0, replies: 0, wishlist: 0 };
         const standard = { ...all };
+        // Circle ID -> registered member ID -> live membership incarnation.
+        const rosters = new Map();
         // Rosters are embedded in circle JSON. Never request account or device payloads.
         await scan(`PartitionKey eq 'directory' and ${range("g")}`, "RowKey,Json", entity => {
-            if (!circleKey.test(entity?.RowKey) || typeof entity.Json !== "string") throw invalid();
+            const circle = typeof entity?.RowKey === "string" && circleKey.exec(entity.RowKey);
+            if (!circle || typeof entity.Json !== "string") throw invalid();
             let members;
             try { members = JSON.parse(entity.Json)?.members; } catch { throw invalid(); }
             if (!Array.isArray(members) || !members.length) throw invalid();
-            const roster = new Set();
+            const roster = new Map();
             for (const member of members) {
                 const id = member?.identityId;
-                if (typeof id !== "string" || !identityId.test(id)) throw invalid();
+                const membership = member?.membershipId;
+                if (typeof id !== "string" || !canonicalId.test(id) || typeof membership !== "string" || !canonicalId.test(membership)) throw invalid();
                 const account = accounts.get(id);
                 if (!account) continue;
-                roster.add(account);
+                roster.set(id, membership);
                 account.inCircle = true;
             }
             if (!roster.size) return;
+            rosters.set(circle[1], roster);
             all.circles++;
             if (roster.size >= 2) all.multiMemberCircles++;
-            const regularMembers = [...roster].filter(member => !member.automated).length;
+            const regularMembers = [...roster.keys()].filter(id => !accounts.get(id).automated).length;
             if (regularMembers) standard.circles++;
             if (regularMembers >= 2) standard.multiMemberCircles++;
         });
 
+        // Retired incarnations' rows can outlive leaving, unsharing, or circle deletion until cleanup (reactions
+        // indefinitely), so only rows tied to a live roster incarnation count, as in the circle feed and wishlist.
+        const liveShares = new Map();
+        const chatter = [];
+        const movies = { all: new Set(), standard: new Set() };
         // Only rows in live account partitions count: deleted accounts lose their directory row before cleanup.
         if (accounts.size) {
-            await scan(`${range("d")} or ${range("k")} or ${range("c")} or ${range("w")}`, "PartitionKey,RowKey,CommentAuthorId", entity => {
-                const partition = entity?.PartitionKey;
-                const key = entity?.RowKey;
-                if (typeof partition !== "string" || typeof key !== "string") throw invalid();
-                const owner = accounts.get(partition);
-                if (!owner) return;
-                if (!partitionKey.test(key)) throw invalid();
-                if (key[0] === "d") {
-                    owner.logs++;
-                    return;
-                }
-                if (key[0] === "w" && !activeWishlist.test(key)) return;
-                // Reactions and replies live in the log owner's partition, not the author's.
-                const metric = key[0] === "k" ? "reactions" : key[0] === "c" ? "replies" : "wishlist";
-                const author = key[0] === "k" ? key.slice(key.lastIndexOf("_") + 1) : entity.CommentAuthorId;
-                if (author != null) {
-                    if (typeof author !== "string" || !identityId.test(author)) throw invalid();
-                    if (!accounts.has(author)) return;
-                }
-                all[metric]++;
-                if (!owner.automated && !accounts.get(author)?.automated) standard[metric]++;
-            });
+            await scan(`${range("c")} or ${range("d")} or ${range("k")} or ${range("s")} or ${range("w")}`,
+                "PartitionKey,RowKey,CommentAuthorId,AuthorMembershipId,GroupId,OwnerMembershipId", entity => {
+                    const partition = entity?.PartitionKey;
+                    const key = entity?.RowKey;
+                    if (typeof partition !== "string" || typeof key !== "string") throw invalid();
+                    const owner = accounts.get(partition);
+                    if (!owner) return;
+                    if (!partitionKey.test(key)) throw invalid();
+                    if (key[0] === "d") {
+                        owner.logs++;
+                        return;
+                    }
+                    if (key[0] === "s") {
+                        const [, circle, membership, viewing, sharer] = shareKey.exec(key);
+                        if (sharer === partition && rosters.get(circle)?.get(partition) === membership) {
+                            liveShares.set(`${partition}/${viewing}`, { circle, membership });
+                        }
+                        return;
+                    }
+                    if (key[0] === "w") {
+                        const wish = activeWishlist.exec(key);
+                        if (!wish || rosters.get(wish[1])?.get(partition) !== wish[2]) return;
+                        // A circle's wishlist shows each movie once, however many members added it.
+                        const movie = `${wish[1]}/${wish[3]}`;
+                        movies.all.add(movie);
+                        if (!owner.automated) movies.standard.add(movie);
+                        return;
+                    }
+                    // Reactions and replies live in the log owner's partition, not the author's.
+                    const [, viewing, suffix] = chatterKey.exec(key);
+                    const reaction = key[0] === "k";
+                    const author = reaction ? suffix : entity.CommentAuthorId ?? null;
+                    if (author !== null && (typeof author !== "string" || !canonicalId.test(author))) throw invalid();
+                    const projected = [entity.AuthorMembershipId, entity.GroupId, entity.OwnerMembershipId];
+                    let written = null;
+                    if (projected.some(value => value != null)) {
+                        if (!projected.every(value => typeof value === "string" && canonicalId.test(value))) throw invalid();
+                        written = { author: projected[0], circle: projected[1], owner: projected[2] };
+                    }
+                    // Share rows sort after reactions and replies within a partition, so judge these after the scan.
+                    chatter.push({ metric: reaction ? "reactions" : "replies", owner: partition, viewing, author, written });
+                });
         }
+        for (const { metric, owner, viewing, author, written } of chatter) {
+            const share = liveShares.get(`${owner}/${viewing}`);
+            if (!share || (metric === "reactions" && author === owner)) continue;
+            const roster = rosters.get(share.circle);
+            if (author !== null && !roster.has(author)) continue;
+            // Rows written before these columns existed are checked against the live share and current members only.
+            if (written && (written.circle !== share.circle || written.owner !== share.membership
+                || (author !== null && written.author !== roster.get(author)))) continue;
+            all[metric]++;
+            if (!accounts.get(owner).automated && !(author !== null && accounts.get(author).automated)) standard[metric]++;
+        }
+        all.wishlist = movies.all.size;
+        standard.wishlist = movies.standard.size;
 
         const everyone = [...accounts.values()];
         const regular = everyone.filter(account => !account.automated);

@@ -10,12 +10,17 @@ export class AnalyticsError extends Error {
 
 const uuid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 export const isSubscription = value => typeof value === "string" && new RegExp(`^${uuid}$`, "i").test(value);
-const resourcePattern = new RegExp(`^/subscriptions/(${uuid})/resourceGroups/([\\w.()-]{1,90})/providers/Microsoft\\.Insights/components/([\\w.-]{1,260})$`, "i");
+// Azure naming rules: resource groups allow Unicode letters and digits plus _().- and can't end with a period;
+// component names exclude %&\?/ and control characters and can't end with a space or period.
+const resourceGroup = String.raw`[\p{L}\p{Nd}_().-]{0,89}[\p{L}\p{Nd}_()-]`;
+const componentName = String.raw`[^%&\\?/\p{Cc}]{0,259}[^%&\\?/\p{Cc} .]`;
+const resourcePattern = new RegExp(`^/subscriptions/(${uuid})/resourceGroups/(${resourceGroup})/providers/Microsoft\\.Insights/components/(${componentName})$`, "iu");
 export function resourceFromId(id) {
     const match = typeof id === "string" && resourcePattern.exec(id);
     return match ? { id, subscription: match[1], group: match[2], name: match[3] } : null;
 }
-const tableAccountPattern = new RegExp(`^/subscriptions/(${uuid})/resourceGroups/([\\w.()-]{1,90})/providers/Microsoft\\.Storage/storageAccounts/([a-z0-9]{3,24})$`, "i");
+// Storage account names are also DNS labels, so they stay strictly lowercase alphanumeric.
+const tableAccountPattern = new RegExp(`^/subscriptions/(${uuid})/resourceGroups/(${resourceGroup})/providers/Microsoft\\.Storage/storageAccounts/([a-z0-9]{3,24})$`, "iu");
 export function storageAccountFromId(id) {
     const match = typeof id === "string" && tableAccountPattern.exec(id);
     return match ? { id, subscription: match[1], group: match[2], name: match[3].toLowerCase() } : null;
@@ -167,11 +172,17 @@ export function createAzure({ cli = azureCli, fetcher = fetch, clock = Date.now 
             const list = await cli(["resource", "list", "--subscription", subscription, "--resource-type",
                 storage ? "Microsoft.Storage/storageAccounts" : "Microsoft.Insights/components"]);
             if (!Array.isArray(list)) throw badResponse();
-            return list.map(item => {
-                const resource = (storage ? storageAccountFromId : resourceFromId)(item.id);
-                if (resource?.subscription.toLowerCase() !== subscription.toLowerCase()) throw badResponse();
-                return resource;
-            }).sort((a, b) => a.name.localeCompare(b.name) || a.group.localeCompare(b.group));
+            const parse = storage ? storageAccountFromId : resourceFromId;
+            const resources = [];
+            for (const item of list) {
+                if (typeof item?.id !== "string") throw badResponse();
+                const owner = /^\/subscriptions\/([^/]+)\//i.exec(item.id)?.[1];
+                if (owner?.toLowerCase() !== subscription.toLowerCase()) throw badResponse();
+                // Skip an unaddressable ID rather than hiding every other resource in the subscription.
+                const resource = parse(item.id);
+                if (resource) resources.push(resource);
+            }
+            return resources.sort((a, b) => a.name.localeCompare(b.name) || a.group.localeCompare(b.group));
         },
         async usage(id, days) {
             const resource = resourceFromId(id);

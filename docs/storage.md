@@ -39,7 +39,13 @@ The backend uses one Azure table, `TheaterLog` by default. Every entity has:
 
 `IStore` exposes point reads, a row-key range query within one partition, and batched writes. A query uses an inclusive lower bound and an exclusive upper bound. `TableStore` maps writes without an ETag to inserts, writes with an ETag to conditional replacements, and deletes to conditional deletes. Azure conflicts are returned to services as API conflicts.
 
-Two optional columns let the [analytics canvas](../.github/extensions/theaterlog-app-analytics/README.md) filter test activity without reading credential hashes or reply text. `Write.Put` projects `AutomatedTest` (boolean, only when true) from the identity's `automatedTest` flag and `CommentAuthorId` from a reply's `authorIdentityId`. These columns are written on the source row, replaced with it and deleted with it. Older identities are untagged; replies without an author column predate tagging. Reaction keys already identify the reactor.
+Optional projection columns let the [analytics canvas](../.github/extensions/theaterlog-app-analytics/README.md) filter test activity and check shared activity against live circle rosters without reading credential hashes or reply text. `Write.Put` projects:
+
+- `AutomatedTest` (boolean, only when true) from the identity's `automatedTest` flag.
+- `CommentAuthorId` from a reply's `authorIdentityId`. Reaction keys already identify the reactor.
+- `AuthorMembershipId`, `GroupId` and `OwnerMembershipId` from a reaction's or reply's membership incarnations, matching the visibility checks in the circle feed.
+
+These columns are written on the source row, replaced with it and deleted with it. Older identities are untagged. Reactions and replies written before these columns existed are checked only against the visit's live share and current roster.
 
 The test flag is self-reported at account creation only. Recovery and membership edits preserve it. It does not change the identity UUID, credentials, access, throttling, or API telemetry.
 

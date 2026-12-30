@@ -91,14 +91,20 @@ export async function startServer({ store, tableStore, tableData, azure, report 
             response.end(type === "application/json" ? JSON.stringify(value) : value);
         }
         try {
-            if (request.headers.host !== new URL(url).host || request.headers["sec-fetch-site"] === "cross-site"
-                || (request.headers.origin && request.headers.origin !== url)) {
+            if (request.headers.host !== new URL(url).host) {
                 send(403, { error: "Cross-origin requests are not allowed." });
                 return;
             }
             const target = new URL(request.url, url);
             if (target.origin !== url) {
                 send(403, { error: "Invalid request origin." });
+                return;
+            }
+            // A cross-site host may embed the page, but it can't read the nonce; assets and API calls stay same-origin.
+            const embedding = request.method === "GET" && target.pathname === "/" && request.headers["sec-fetch-mode"] === "navigate";
+            if ((request.headers["sec-fetch-site"] === "cross-site" && !embedding)
+                || (request.headers.origin && request.headers.origin !== url)) {
+                send(403, { error: "Cross-origin requests are not allowed." });
                 return;
             }
             const asset = assets.get(target.pathname);

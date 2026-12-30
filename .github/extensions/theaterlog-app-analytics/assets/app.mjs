@@ -248,6 +248,8 @@ function renderUsage(result, days) {
 
 async function loadUsage() {
     const days = selectedDays();
+    // Hide earlier results first, so a failed request can't leave them labeled with the new resource or range.
+    dashboard.hidden = true;
     status.textContent = "Querying Azure Monitor…";
     const result = await api("usage", { days });
     source(result.resource);
@@ -264,6 +266,7 @@ async function loadUsage() {
 }
 
 async function loadStorageTotals() {
+    storageDashboard.hidden = true;
     status.textContent = "Counting records in Azure Table Storage. Large tables can take a minute…";
     storageSnapshot = await api("totals");
     byId("automated-count").textContent = `(${number.format(storageSnapshot.automatedAccounts)})`;

@@ -1,0 +1,2 @@
+// Copy to Local.xcconfig (gitignored). "//" starts a comment in xcconfig files, so write the scheme as https:/$()/
+THEATERLOG_API_URL = https:/$()/your-function.azurewebsites.net/api/v1

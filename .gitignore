@@ -11,6 +11,7 @@
 *.sln.docstates
 *.env
 local.settings.json
+ios/Config/Local.xcconfig
 google-services.json
 .DS_Store
 .build/

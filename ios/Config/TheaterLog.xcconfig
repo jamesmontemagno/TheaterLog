@@ -1,0 +1,5 @@
+// Backend URL for local builds. Copy Local.xcconfig.example to Local.xcconfig (gitignored) and set
+// THEATERLOG_API_URL there; release builds inject it from the THEATERLOG_API_URL environment variable instead.
+THEATERLOG_API_URL =
+
+#include? "Local.xcconfig"

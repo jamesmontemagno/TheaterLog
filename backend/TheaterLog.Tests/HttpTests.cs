@@ -143,6 +143,32 @@ public sealed class HttpTests
     }
 
     [Fact]
+    public async Task TestTagIsPrivateAndStaysWithTheOriginalIdentityThroughRecoveryAndCircleChanges()
+    {
+        var f = new Fixture();
+        var movies = new FakeMovies();
+        var api = new HttpApi(f.Directory, f.Diary, f.Groups, movies, f.Throttle, new(f.Store, f.Directory, movies));
+        foreach (var automated in new[] { false, true })
+        {
+            var response = await api.Run(new Request("POST", automated ? """{"automatedTest":true}""" : "{}"), "identity");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var payload = Read(response);
+            Assert.DoesNotContain("automatedTest", payload);
+            var identity = JsonSerializer.Deserialize<IdentityResult>(payload, Json.Options)!;
+            var group = await f.Directory.CreateGroup(identity.IdentityId, "Friday", "Owner");
+            var recovery = JsonSerializer.Serialize(new { identity.RecoveryCode, automatedTest = !automated }, Json.Options);
+            var recovered = await api.Run(new Request("POST", recovery), "identity/recover");
+            Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+            var result = JsonSerializer.Deserialize<IdentityResult>(Read(recovered), Json.Options)!;
+            var state = await f.Directory.Authenticate("Bearer " + result.Credential);
+            Assert.Equal(automated, state.AutomatedTest);
+            Assert.Equal(group.Id, (await f.Directory.Me(state.Id)).Group!.Id);
+        }
+        var invalid = await api.Run(new Request("POST", """{"automatedTest":"true"}"""), "identity");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
     public async Task InvalidInputsHaveSafeErrorsAndMissingFieldsAreRejected()
     {
         var f = new Fixture();

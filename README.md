@@ -268,7 +268,7 @@ JSON uses camelCase. Dates use ISO 8601 UTC; movie release dates use `YYYY-MM-DD
 
 | Method | Route (under `/api/v1`) | Operation |
 | --- | --- | --- |
-| POST | `/identity` | Create anonymous identity; returns credential and recovery code |
+| POST | `/identity` | Create anonymous identity with `{}` (or `{"automatedTest":true}` for test environments); returns credential and recovery code |
 | POST | `/identity/recover` | Recover stable identity and rotate credentials/codes |
 | GET / DELETE | `/me` | Current identity and circle memberships, or delete personal data after transferring or deleting all owned circles |
 | POST | `/groups` | Create group and owner membership |
@@ -367,6 +367,8 @@ The manual **Deploy Azure** workflow checks regional runtime availability, tests
 6. Run **Deploy Azure**, then configure the iOS API URL from the deployment output.
 
 There are no publish-profile credentials. Storage shared-key access and anonymous blob access are disabled. The app uses managed identity for tables, Functions host storage, deployment packages, and Application Insights ingestion. RBAC propagation can delay an initial deployment; retry once assignments have propagated.
+
+To explore aggregate API activity, errors, and current totals for viewing logs, circles, and accounts in Copilot, see the [TheaterLog App Analytics canvas](./.github/extensions/theaterlog-app-analytics/README.md). Each teammate selects their Azure resources privately using their own Azure CLI sign-in.
 
 ### Cost controls
 

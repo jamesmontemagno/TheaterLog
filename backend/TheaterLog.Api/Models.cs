@@ -30,6 +30,10 @@ public record MembershipRef(string GroupId, string MembershipId);
 public record IdentityState(string Id, string CredentialHash, string RecoveryHash, string? GroupId,
     IReadOnlyList<MembershipRef>? Memberships = null)
 {
+    // Self-reported at creation for analytics only, never for authorization or throttling.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutomatedTest { get; init; }
+
     // Legacy rows have only GroupId. Callers must also verify the live roster incarnation.
     public bool HasMembership(string groupId, string membershipId) => Memberships is null
         ? GroupId == groupId

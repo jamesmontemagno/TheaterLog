@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" data-theme="CANVAS_THEME">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="analytics-nonce" content="CANVAS_NONCE">
+    <title>TheaterLog App Analytics</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+    <main>
+        <header class="masthead">
+            <h1>TheaterLog analytics</h1>
+            <p class="lead">API activity from Application Insights and current totals from Table Storage. Activity counts requests, not people or sessions.</p>
+        </header>
+
+        <fieldset id="controls" class="sources" disabled>
+            <legend class="visually-hidden">Data sources and time range</legend>
+            <div class="source">
+                <div class="source-text">
+                    <h2 class="source-title">Activity</h2>
+                    <p id="source" class="source-name"></p>
+                </div>
+                <div class="source-actions">
+                    <div id="range" class="segmented" role="radiogroup" aria-label="Activity time range" hidden>
+                        <label><input type="radio" name="days" value="1"><span>24 hours</span></label>
+                        <label><input type="radio" name="days" value="7" checked><span>7 days</span></label>
+                        <label><input type="radio" name="days" value="30"><span>30 days</span></label>
+                    </div>
+                    <button id="refresh" type="button" hidden>Refresh</button>
+                    <button id="browse" type="button" class="quiet">Choose Azure resource</button>
+                    <button id="clear" type="button" class="quiet" hidden>Forget</button>
+                </div>
+            </div>
+            <div class="source">
+                <div class="source-text">
+                    <h2 class="source-title">Data totals</h2>
+                    <p id="storage-source" class="source-name"></p>
+                </div>
+                <div class="source-actions">
+                    <button id="storage-refresh" type="button" hidden>Count records</button>
+                    <button id="storage-browse" type="button" class="quiet">Choose Storage account</button>
+                    <button id="storage-clear" type="button" class="quiet" hidden>Forget</button>
+                </div>
+            </div>
+            <div id="picker" class="picker" hidden>
+                <label>Subscription <select id="subscriptions"></select></label>
+                <label>Filter by name or resource group <input id="filter" type="search" maxlength="200" autocomplete="off" disabled></label>
+                <label><span id="resource-label">Application Insights resource</span> <select id="resources" disabled></select></label>
+                <div class="picker-actions">
+                    <button id="use" type="button" class="primary" disabled>Use this resource</button>
+                    <button id="cancel" type="button" class="quiet">Cancel</button>
+                </div>
+            </div>
+        </fieldset>
+
+        <p id="status" class="status" role="status"></p>
+        <p id="error" class="error" role="alert" hidden></p>
+
+        <section id="dashboard" class="block" aria-labelledby="activity-heading" hidden>
+            <div class="block-head">
+                <h2 id="activity-heading">API activity</h2>
+                <p id="window" class="note"></p>
+            </div>
+            <dl id="totals" class="stats"></dl>
+
+            <figure class="chart-figure">
+                <figcaption>
+                    <span>Requests over time</span>
+                    <span class="legend" aria-hidden="true">
+                        <span><span class="swatch ok"></span>Not an error</span>
+                        <span><span class="swatch client"></span>4xx</span>
+                        <span><span class="swatch server"></span>5xx</span>
+                    </span>
+                </figcaption>
+                <div id="chart" class="trend" aria-hidden="true"></div>
+                <details>
+                    <summary>Show as a table</summary>
+                    <div class="table-wrap">
+                        <table>
+                            <caption class="visually-hidden">Requests per UTC time bucket</caption>
+                            <thead><tr><th scope="col">UTC bucket</th><th scope="col">Events</th><th scope="col">4xx</th><th scope="col">5xx</th></tr></thead>
+                            <tbody id="trend-rows"></tbody>
+                        </table>
+                    </div>
+                </details>
+            </figure>
+
+            <div class="pair">
+                <section aria-labelledby="areas-heading">
+                    <h3 id="areas-heading">By feature area</h3>
+                    <ol id="areas" class="bars"></ol>
+                </section>
+                <section aria-labelledby="status-heading">
+                    <h3 id="status-heading">Status codes</h3>
+                    <ol id="statuses" class="bars"></ol>
+                </section>
+            </div>
+
+            <section aria-labelledby="operations-heading">
+                <h3 id="operations-heading">Operations</h3>
+                <div class="table-wrap">
+                    <table class="operations">
+                        <caption class="visually-hidden">Requests and error rates by API operation</caption>
+                        <thead><tr><th scope="col">Operation</th><th scope="col">Share</th><th scope="col">Events</th><th scope="col">4xx</th><th scope="col">5xx</th><th scope="col">Error rate</th></tr></thead>
+                        <tbody id="operation-rows"></tbody>
+                    </table>
+                </div>
+            </section>
+        </section>
+
+        <section id="storage-dashboard" class="block" aria-labelledby="storage-heading" hidden>
+            <div class="block-head">
+                <h2 id="storage-heading">Your data today</h2>
+                <label class="test-filter">
+                    <input id="include-automated" type="checkbox" autocomplete="off" aria-controls="storage-totals engagement distribution">
+                    Include automated test accounts <span id="automated-count"></span>
+                </label>
+            </div>
+            <dl id="storage-totals" class="stats"></dl>
+            <div class="pair">
+                <section aria-labelledby="engagement-heading">
+                    <h3 id="engagement-heading">Shared activity</h3>
+                    <dl id="engagement" class="ledger"></dl>
+                </section>
+                <section aria-labelledby="distribution-heading">
+                    <h3 id="distribution-heading">Logs per account</h3>
+                    <ol id="distribution" class="columns"></ol>
+                </section>
+            </div>
+            <p class="note"><span id="storage-checked"></span> Totals reflect synced records from a live scan, not a point-in-time snapshot. The test account filter only affects these totals and charts, not API activity.</p>
+        </section>
+    </main>
+</body>
+</html>

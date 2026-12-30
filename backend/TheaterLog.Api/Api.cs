@@ -59,8 +59,8 @@ public sealed class HttpApi(DirectoryService directory, DiaryService diary, Grou
         var method = request.Method.ToUpperInvariant();
         if (method == "POST" && path is ["identity"])
         {
-            await Body<EmptyRequest>(request);
-            return await directory.CreateIdentity();
+            var input = await Body<CreateIdentityInput>(request);
+            return await directory.CreateIdentity(input.AutomatedTest);
         }
         if (method == "POST" && path is ["identity", "recover"])
             return await directory.Recover((await Body<RecoverInput>(request)).RecoveryCode);

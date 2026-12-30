@@ -281,6 +281,7 @@ public sealed record SessionState
 [JsonSerializable(typeof(FeedItem))]
 [JsonSerializable(typeof(PutViewing))]
 [JsonSerializable(typeof(DeleteViewing))]
+[JsonSerializable(typeof(CreateIdentityInput))]
 [JsonSerializable(typeof(RecoverInput))]
 [JsonSerializable(typeof(CreateGroupInput))]
 [JsonSerializable(typeof(JoinInput))]

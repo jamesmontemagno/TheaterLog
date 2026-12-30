@@ -11,9 +11,26 @@ public record Stored(string Key, string Value, string ETag)
 }
 public record Write(string Key, string? Value, string? ETag)
 {
-    public static Write Put<T>(string key, T value, string? etag = null) => new(key, JsonSerializer.Serialize(value, Json.Options), etag);
+    // Project on every replacement so analytics never needs credential hashes or reply text.
+    internal bool AutomatedTest { get; init; }
+    internal string? CommentAuthorId { get; init; }
+    internal SharedIncarnations? Shared { get; init; }
+
+    public static Write Put<T>(string key, T value, string? etag = null) => new(key, JsonSerializer.Serialize(value, Json.Options), etag)
+    {
+        AutomatedTest = value is IdentityState { AutomatedTest: true },
+        CommentAuthorId = (value as LogComment)?.AuthorIdentityId,
+        Shared = value switch
+        {
+            LogReaction r => new(r.ReactorMembershipId, r.GroupId, r.OwnerMembershipId),
+            LogComment c => new(c.AuthorMembershipId, c.GroupId, c.OwnerMembershipId),
+            _ => null
+        }
+    };
     public static Write Delete(Stored row) => new(row.Key, null, row.ETag);
 }
+/// <summary>The circle and membership incarnations a reaction or reply was written under.</summary>
+internal record SharedIncarnations(string AuthorMembershipId, string GroupId, string OwnerMembershipId);
 public interface IStore
 {
     Task<Stored?> Get(string partition, string key);
@@ -74,6 +91,14 @@ public sealed class TableStore : IStore
         {
             var row = new TableEntity(partition, w.Key);
             if (w.Value is not null) row["Json"] = w.Value;
+            if (w.AutomatedTest) row["AutomatedTest"] = true;
+            if (w.CommentAuthorId is not null) row["CommentAuthorId"] = w.CommentAuthorId;
+            if (w.Shared is { } shared)
+            {
+                row["AuthorMembershipId"] = shared.AuthorMembershipId;
+                row["GroupId"] = shared.GroupId;
+                row["OwnerMembershipId"] = shared.OwnerMembershipId;
+            }
             return new TableTransactionAction(w.Value is null ? TableTransactionActionType.Delete :
                 w.ETag is null ? TableTransactionActionType.Add : TableTransactionActionType.UpdateReplace,
                 row, w.ETag is null ? default : new ETag(w.ETag));

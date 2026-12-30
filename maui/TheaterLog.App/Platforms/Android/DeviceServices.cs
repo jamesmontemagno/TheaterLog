@@ -15,6 +15,23 @@ public static class DeviceServices
     private static int secureScreens;
     private static MediaPlayer? wrappedMusic;
 
+    public static bool IsTestEnvironment
+    {
+        get
+        {
+            if (DeviceInfo.Current.DeviceType == DeviceType.Virtual) return true;
+            try
+            {
+                return Android.Provider.Settings.System.GetString(Android.App.Application.Context.ContentResolver, "firebase.test.lab") == "true";
+            }
+            catch (Java.Lang.SecurityException)
+            {
+                Android.Util.Log.Warn("TheaterLog", "Test Lab setting unavailable. New accounts will be untagged.");
+                return false;
+            }
+        }
+    }
+
     /// <summary>Starts the locally bundled Wrapped soundtrack in a loop.</summary>
     public static void StartWrappedMusic()
     {

@@ -276,7 +276,7 @@ import CryptoKit
             if let recovery {
                 result = try await api.send("POST", "identity/recover", body: RecoveryBody(recoveryCode: recovery))
             } else {
-                result = try await api.send("POST", "identity", body: EmptyBody())
+                result = try await api.send("POST", "identity", body: CreateIdentityBody())
             }
             recoveryCode = RecoveryCode(identityId: result.identityId, code: result.recoveryCode)
             pendingPushMembership = nil

@@ -9,6 +9,7 @@ namespace TheaterLog.App.Services;
 
 public static class DeviceServices
 {
+    public static bool IsTestEnvironment => false;
     public static Task ShareExportAsync(string json) => throw new PlatformNotSupportedException();
     public static void StartWrappedMusic() => throw new PlatformNotSupportedException();
     public static void SetWrappedMusicMuted(bool muted) => throw new PlatformNotSupportedException();

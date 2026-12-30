@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "initialization": "module",
+    "canvases": [
+        {
+            "id": "theaterlog-app-analytics",
+            "displayName": "TheaterLog App Analytics",
+            "description": "Explore aggregate TheaterLog API activity and errors from a privately selected Azure resource.",
+            "actions": [
+                {
+                    "name": "get_status",
+                    "description": "Check whether this workspace has an Azure resource selected without reading or exposing analytics or resource identifiers."
+                }
+            ]
+        }
+    ]
+}

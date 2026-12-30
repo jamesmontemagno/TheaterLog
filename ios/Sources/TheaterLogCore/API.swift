@@ -142,6 +142,12 @@ public actor APIClient {
 }
 
 public struct EmptyBody: Encodable, Sendable { public init() {} }
+public struct CreateIdentityBody: Encodable, Sendable {
+    #if targetEnvironment(simulator)
+    let automatedTest = true
+    #endif
+    public init() {}
+}
 public struct RecoveryBody: Encodable, Sendable {
     public let recoveryCode: String
     public init(recoveryCode: String) { self.recoveryCode = recoveryCode }

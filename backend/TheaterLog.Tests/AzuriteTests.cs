@@ -7,6 +7,48 @@ namespace TheaterLog.Tests;
 public sealed class AzuriteTests
 {
     [AzuriteFact]
+    public async Task AnalyticsProjectionsSurviveIdentityReplacementsAndDisappearWithTheSourceRows()
+    {
+        var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";
+        var table = new TableClient(connection, "TheaterLogAnalytics" + Guid.NewGuid().ToString("N"));
+        await table.CreateIfNotExistsAsync();
+        try
+        {
+            var store = new TableStore(table);
+            var f = new Fixture(store);
+            var owner = await f.Directory.CreateIdentity();
+            var member = await f.Directory.CreateIdentity();
+            var key = "i_" + member.IdentityId;
+            var original = (await store.Get("directory", key))!;
+            await store.Commit("directory", [Write.Put(key, original.As<IdentityState>() with { AutomatedTest = true }, original.ETag)]);
+            var group = await f.Directory.CreateGroup(owner.IdentityId, "Friday", "Owner");
+            await f.Directory.JoinGroup(member.IdentityId, group.JoinCode!, "Guest");
+            await f.Directory.Recover(member.RecoveryCode);
+            var tagged = await table.GetEntityAsync<TableEntity>("directory", key, ["AutomatedTest"]);
+            Assert.True(tagged.Value.GetBoolean("AutomatedTest"));
+            var log = await f.Diary.Put(owner.IdentityId, Security.Id(), f.Input(group));
+            var comment = Security.Id();
+            await f.Groups.Comment(member.IdentityId, group.Id, owner.IdentityId, log.Id, comment, "Reply");
+            await f.Groups.React(member.IdentityId, group.Id, owner.IdentityId, log.Id, ReactionKinds.Popcorn);
+            var roster = (await store.Get("directory", "g_" + group.Id))!.As<GroupState>().Members;
+            string[] incarnations = [roster.Single(m => m.IdentityId == member.IdentityId).MembershipId, group.Id,
+                roster.Single(m => m.IdentityId == owner.IdentityId).MembershipId];
+            string[] columns = ["CommentAuthorId", "AuthorMembershipId", "GroupId", "OwnerMembershipId"];
+            var commentKey = $"c_{log.Id}_{comment}";
+            var reply = (await table.GetEntityAsync<TableEntity>(owner.IdentityId, commentKey, columns)).Value;
+            Assert.Equal<string?>([member.IdentityId, .. incarnations], columns.Select(reply.GetString));
+            var reactionKey = $"k_{log.Id}_{member.IdentityId}";
+            var reaction = (await table.GetEntityAsync<TableEntity>(owner.IdentityId, reactionKey, columns)).Value;
+            Assert.Equal<string?>([null, .. incarnations], columns.Select(reaction.GetString));
+            await f.Groups.DeleteComment(member.IdentityId, group.Id, owner.IdentityId, log.Id, comment);
+            await f.Directory.DeleteIdentity(member.IdentityId);
+            Assert.Null(await store.Get("directory", key));
+            Assert.Null(await store.Get(owner.IdentityId, commentKey));
+        }
+        finally { await table.DeleteAsync(); }
+    }
+
+    [AzuriteFact]
     public async Task ConcurrentCircleChangesPreserveBothDirectoryProjections()
     {
         var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";

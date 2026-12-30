@@ -1,3 +1,5 @@
+using Azure.Identity;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -52,6 +54,13 @@ var host = builder
             options.EnableHeartbeat = false;
             options.EnableAdaptiveSampling = false;
         });
+        // The isolated worker sends these events directly, independently of the Functions host.
+        if (string.Equals(Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_AUTHENTICATION_STRING"),
+                "Authorization=AAD", StringComparison.OrdinalIgnoreCase))
+        {
+            services.Configure<TelemetryConfiguration>(configuration =>
+                configuration.SetAzureTokenCredential(new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned)));
+        }
         services.AddApplicationInsightsTelemetryProcessor<SafeTelemetryProcessor>();
         services.AddSingleton<IAppEvents, AppEvents>();
     })

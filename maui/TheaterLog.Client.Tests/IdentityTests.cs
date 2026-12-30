@@ -5,6 +5,25 @@ namespace TheaterLog.Client.Tests;
 
 public sealed class IdentityTests
 {
+    [Theory]
+    [InlineData(false, "{}")]
+    [InlineData(true, """{"automatedTest":true}""")]
+    public async Task OnlyNewTestIdentitiesSendTheAnalyticsTag(bool isTestEnvironment, string expected)
+    {
+        var server = new FakeServer(new ManualClock(TestData.Start));
+        using var http = new HttpClient(server);
+        await using var session = new ClientSession(new ApiClient(http, TestData.Endpoint), new MemoryVault(), new LocalStore(":memory:"))
+        {
+            IsTestEnvironment = isTestEnvironment,
+            AutomaticSync = false
+        };
+        await session.InitializeAsync();
+        await session.AuthenticateAsync();
+        Assert.Equal(expected, Assert.Single(server.Requests(HttpMethod.Post, "identity")).Body);
+        await session.AuthenticateAsync(TestData.User.RecoveryCode);
+        Assert.DoesNotContain("automatedTest", Assert.Single(server.Requests(HttpMethod.Post, "identity/recover")).Body);
+    }
+
     [Fact]
     public async Task NewIdentityAndDiarySurviveRestart()
     {

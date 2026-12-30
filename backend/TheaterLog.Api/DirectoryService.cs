@@ -6,13 +6,18 @@ public sealed class DirectoryService(IStore store, Throttle throttle, InviteCode
     public const int CircleLimit = 5;
     private const string Partition = "directory";
 
-    public async Task<IdentityResult> CreateIdentity()
+    public Task<IdentityResult> CreateIdentity() => CreateIdentity(automatedTest: false);
+
+    internal async Task<IdentityResult> CreateIdentity(bool automatedTest)
     {
         await throttle.Check("identity", "global", 30);
         var id = Security.Id();
         var result = Credentials(id);
         await store.Commit(Partition, [Write.Put("i_" + id,
-            new IdentityState(id, Security.Hash(result.Credential), Security.Hash(result.RecoveryCode), null, []))]);
+            new IdentityState(id, Security.Hash(result.Credential), Security.Hash(result.RecoveryCode), null, [])
+            {
+                AutomatedTest = automatedTest
+            })]);
         return result;
     }
 

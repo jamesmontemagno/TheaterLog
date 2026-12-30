@@ -91,7 +91,7 @@ public sealed class SessionHost(ILogger<SessionHost> logger)
                     return StartResult.InvalidEndpoint;
                 }
                 var store = await Task.Run(() => new LocalStore(Path.Combine(FileSystem.AppDataDirectory, "theaterlog.db3")));
-                opened = new ClientSession(api, new IdentityVault(), store);
+                opened = new ClientSession(api, new IdentityVault(), store) { IsTestEnvironment = DeviceServices.IsTestEnvironment };
                 opened.StateChanged += OnStateChanged;
                 await opened.InitializeAsync();
                 opened.SetOnline(IsOnline(Connectivity.Current.NetworkAccess));

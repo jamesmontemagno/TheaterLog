@@ -364,6 +364,17 @@ actor StubTransport: HTTPTransport {
 
 @Suite("Authenticated networking")
 struct NetworkTests {
+    @Test func onlySimulatorSignupsSendTheAnalyticsTag() throws {
+        let body = try Wire.encoder().encode(CreateIdentityBody())
+        #if targetEnvironment(simulator)
+        #expect(body == Data(#"{"automatedTest":true}"#.utf8))
+        #else
+        #expect(body == Data("{}".utf8))
+        #endif
+        let recovery = try Wire.encoder().encode(RecoveryBody(recoveryCode: "example"))
+        #expect(recovery == Data(#"{"recoveryCode":"example"}"#.utf8))
+    }
+
     @Test func authenticatedSearchEscapesQuery() async throws {
         let transport = StubTransport(response: #"{"items":[],"page":1,"hasMore":false}"#)
         let client = APIClient(baseURL: URL(string: "https://example.com/api/v1")!, transport: transport)

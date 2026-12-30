@@ -7,6 +7,40 @@ namespace TheaterLog.Tests;
 public sealed class AzuriteTests
 {
     [AzuriteFact]
+    public async Task AnalyticsProjectionsSurviveIdentityReplacementsAndDisappearWithTheSourceRows()
+    {
+        var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";
+        var table = new TableClient(connection, "TheaterLogAnalytics" + Guid.NewGuid().ToString("N"));
+        await table.CreateIfNotExistsAsync();
+        try
+        {
+            var store = new TableStore(table);
+            var f = new Fixture(store);
+            var owner = await f.Directory.CreateIdentity();
+            var member = await f.Directory.CreateIdentity();
+            var key = "i_" + member.IdentityId;
+            var original = (await store.Get("directory", key))!;
+            await store.Commit("directory", [Write.Put(key, original.As<IdentityState>() with { AutomatedTest = true }, original.ETag)]);
+            var group = await f.Directory.CreateGroup(owner.IdentityId, "Friday", "Owner");
+            await f.Directory.JoinGroup(member.IdentityId, group.JoinCode!, "Guest");
+            await f.Directory.Recover(member.RecoveryCode);
+            var tagged = await table.GetEntityAsync<TableEntity>("directory", key, ["AutomatedTest"]);
+            Assert.True(tagged.Value.GetBoolean("AutomatedTest"));
+            var log = await f.Diary.Put(owner.IdentityId, Security.Id(), f.Input(group));
+            var comment = Security.Id();
+            await f.Groups.Comment(member.IdentityId, group.Id, owner.IdentityId, log.Id, comment, "Reply");
+            var commentKey = $"c_{log.Id}_{comment}";
+            var reply = await table.GetEntityAsync<TableEntity>(owner.IdentityId, commentKey, ["CommentAuthorId"]);
+            Assert.Equal(member.IdentityId, reply.Value.GetString("CommentAuthorId"));
+            await f.Groups.DeleteComment(member.IdentityId, group.Id, owner.IdentityId, log.Id, comment);
+            await f.Directory.DeleteIdentity(member.IdentityId);
+            Assert.Null(await store.Get("directory", key));
+            Assert.Null(await store.Get(owner.IdentityId, commentKey));
+        }
+        finally { await table.DeleteAsync(); }
+    }
+
+    [AzuriteFact]
     public async Task ConcurrentCircleChangesPreserveBothDirectoryProjections()
     {
         var connection = Environment.GetEnvironmentVariable("AZURITE_CONNECTION_STRING") ?? "UseDevelopmentStorage=true";

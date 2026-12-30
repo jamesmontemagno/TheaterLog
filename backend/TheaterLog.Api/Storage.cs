@@ -11,7 +11,15 @@ public record Stored(string Key, string Value, string ETag)
 }
 public record Write(string Key, string? Value, string? ETag)
 {
-    public static Write Put<T>(string key, T value, string? etag = null) => new(key, JsonSerializer.Serialize(value, Json.Options), etag);
+    // Project on every replacement so analytics never needs credential hashes or reply text.
+    internal bool AutomatedTest { get; init; }
+    internal string? CommentAuthorId { get; init; }
+
+    public static Write Put<T>(string key, T value, string? etag = null) => new(key, JsonSerializer.Serialize(value, Json.Options), etag)
+    {
+        AutomatedTest = value is IdentityState { AutomatedTest: true },
+        CommentAuthorId = (value as LogComment)?.AuthorIdentityId
+    };
     public static Write Delete(Stored row) => new(row.Key, null, row.ETag);
 }
 public interface IStore
@@ -74,6 +82,8 @@ public sealed class TableStore : IStore
         {
             var row = new TableEntity(partition, w.Key);
             if (w.Value is not null) row["Json"] = w.Value;
+            if (w.AutomatedTest) row["AutomatedTest"] = true;
+            if (w.CommentAuthorId is not null) row["CommentAuthorId"] = w.CommentAuthorId;
             return new TableTransactionAction(w.Value is null ? TableTransactionActionType.Delete :
                 w.ETag is null ? TableTransactionActionType.Add : TableTransactionActionType.UpdateReplace,
                 row, w.ETag is null ? default : new ETag(w.ETag));

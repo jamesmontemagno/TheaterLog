@@ -85,6 +85,8 @@ public sealed partial class ClientSession : IAsyncDisposable
 
     public bool IsDemo => demo is not null;
 
+    public bool IsTestEnvironment { get; init; }
+
     /// <summary>The adopted credential, including the recovery code the user may reveal in Settings.</summary>
     public IdentityResult? Identity => identity;
 
@@ -176,7 +178,7 @@ public sealed partial class ClientSession : IAsyncDisposable
             try
             {
                 result = recoveryCode is null
-                    ? await api.PostAnonymousAsync("identity", new EmptyRequest(), ClientJson.Default.EmptyRequest,
+                    ? await api.PostAnonymousAsync("identity", new CreateIdentityInput(IsTestEnvironment), ClientJson.Default.CreateIdentityInput,
                         ClientJson.Default.IdentityResult, cancellation)
                     : await api.PostAnonymousAsync("identity/recover", new RecoverInput(recoveryCode.Trim()),
                         ClientJson.Default.RecoverInput, ClientJson.Default.IdentityResult, cancellation);

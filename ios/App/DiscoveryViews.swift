@@ -637,7 +637,7 @@ struct SearchView: View {
         .theaterBackground()
         .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
         .searchable(text: $query,
-                    placement: loggingMode ? .navigationBarDrawer(displayMode: .always) : .automatic,
+                    placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Search movies")
         .task(id: currentRequest) {
             // Returning from a detail view restarts this task; keep loaded results and scroll position.

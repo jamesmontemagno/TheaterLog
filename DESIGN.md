@@ -104,6 +104,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 ### Buttons
 - **Character:** Native, quietly tactile, and state-aware.
 - **Primary:** Use SwiftUI `.glassProminent` for the principal action in onboarding and group setup. Let iOS supply its material, shape, and interaction states.
+- **Log Movie:** Use untinted native `.glass` with a semibold system foreground and room above the tab bar.
 - **Secondary:** Use `.glass` for supporting actions such as recovery and continuation.
 - **Content actions:** Use `.plain` when the whole poster, feed card, or diary row is the tappable target; use `.bordered` for compact secondary choices where already present.
 - **States:** Keep native disabled, selected, destructive, and accessibility states. Do not simulate hover behavior in touch-first surfaces.
@@ -120,6 +121,7 @@ The sidecar's HTML/CSS items are panel-only structural previews of custom SwiftU
 ### Inputs
 - Use native `Form` sections with SwiftUI `TextField`, `SecureField`, `Picker`, `DatePicker`, and `Toggle` controls. Keep section headings and footers for context, and preserve the system's validation, keyboard, and accessibility behavior.
 - Use `.searchable` for movie search. Do not build a visually separate search field over the native search interaction.
+- Keep the Discover search field visible in the navigation bar without a pull-down gesture.
 
 ### Loading
 - At launch, pair the ticket symbol with native progress while the diary opens. For in-page loading, pair a contextual SF Symbol and status label with a compact native spinner. Keep saved content visible during refresh.

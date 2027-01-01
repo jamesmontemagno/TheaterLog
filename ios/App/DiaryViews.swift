@@ -128,14 +128,17 @@ struct DiaryView: View {
                     Spacer()
                     NavigationLink(value: Destination.logMovie) {
                         Label("Log Movie", systemImage: "plus")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 48)
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(theme.accent)
+                    .buttonStyle(.glass)
                     .accessibilityIdentifier("openLogMovie")
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.bottom, 20)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

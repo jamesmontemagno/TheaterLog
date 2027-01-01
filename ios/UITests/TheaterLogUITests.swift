@@ -765,6 +765,22 @@ import XCTest
         XCTAssertTrue(app.buttons["movie-329865"].waitForExistence(timeout: 5))
     }
 
+    func testDiscoverSearchIsAvailableWithoutPullingDown() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-ui-testing-demo"]
+        app.launch()
+        app.tabBars.buttons["Discover"].tap()
+
+        let search = app.searchFields["Search movies"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.isHittable)
+        app.swipeUp()
+        XCTAssertTrue(search.isHittable)
+        search.tap()
+        search.typeText("Tideglass")
+        XCTAssertTrue(app.buttons[DemoTideglassFixture.buttonIdentifier].waitForExistence(timeout: 5))
+    }
+
     func testLogEditAndDeleteIsolatedDiaryVisits() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]

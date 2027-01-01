@@ -47,9 +47,9 @@ public static class MauiProgram
         builder.Services.AddTransient<WelcomePage>();
         builder.Services.AddTransient<CirclePage>();
         builder.Services.AddTransient<DiscoverPage>();
-        builder.Services.AddTransient<LogPage>();
         builder.Services.AddTransient<DiaryPage>();
         Route<MovieDetailPage>(builder, Routes.Movie);
+        Route<LogPage>(builder, Routes.Log);
         Route<EditorPage>(builder, Routes.Editor);
         Route<SettingsPage>(builder, Routes.Settings);
         Route<ManageCirclesPage>(builder, Routes.ManageCircles);

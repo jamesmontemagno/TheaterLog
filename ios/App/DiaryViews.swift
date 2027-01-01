@@ -4,15 +4,28 @@ import TheaterLogCore
 struct DiaryView: View {
     private enum Destination: Hashable {
         case favorites
+        case logMovie
     }
 
     @Environment(AppModel.self) private var model
     @Environment(\.appTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var editing: AppModel.ViewingEdit?
     @State private var deleting: Viewing?
     @State private var sort = DiarySort.newestSeen
     @State private var showWrapped = false
+    @State private var dismissedWrappedYear: Int?
     private var sortedEntries: [Viewing] { sort.sorted(model.diaryEntries, favoriteMovieIDs: model.favorites) }
+    private var wrappedYear: Int { WrappedPresentation.defaultYear(.now) }
+    private var wrappedDismissalKey: String {
+        let identity = model.identityId ?? (model.isDemo ? "demo" : "anonymous")
+        return "theaterlog.wrapped.dismissed.diary.\(identity).\(wrappedYear)"
+    }
+    private var hasWrappedEntries: Bool {
+        model.diaryEntries.contains {
+            !$0.deleted && Calendar.current.component(.year, from: $0.seenDate) >= WrappedPresentation.archiveStartYear
+        }
+    }
     private var years: [Int] {
         let values = Array(Set(sortedEntries.map { Calendar.current.component(.year, from: $0.seenDate) }))
         return values.sorted { sort == .oldestSeen ? $0 < $1 : $0 > $1 }
@@ -28,22 +41,31 @@ struct DiaryView: View {
                         Spacer()
                     }.padding(.vertical, 12)
                 }.listRowBackground(Color.clear)
-                if !model.diaryEntries.isEmpty {
+                if hasWrappedEntries && dismissedWrappedYear != wrappedYear {
                     Section {
-                        Button { showWrapped = true } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Year in review · \(String(WrappedPresentation.defaultYear(.now))) Wrapped")
-                                        .foregroundStyle(.primary)
-                                    Text(WrappedPresentation.inSeason(.now) ? "Your year in film is ready to play" : "Your year in film so far")
-                                        .font(.subheadline).foregroundStyle(theme.secondary)
+                        HStack(spacing: 4) {
+                            Button { showWrapped = true } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Year in review · \(String(wrappedYear)) Wrapped")
+                                            .foregroundStyle(.primary)
+                                        Text(WrappedPresentation.inSeason(.now) ? "Your year in film is ready to play" : "Your year in film so far")
+                                            .font(.subheadline).foregroundStyle(theme.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "sparkles").foregroundStyle(theme.accent)
                                 }
-                            } icon: {
-                                Image(systemName: "sparkles").foregroundStyle(theme.accent)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .accessibilityHint("Opens your year in review")
+                            .accessibilityIdentifier("openDiaryWrapped")
+                            Button { dismissWrappedBanner() } label: {
+                                Image(systemName: "xmark").font(.caption.weight(.semibold))
+                                    .frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("Dismiss \(wrappedYear) Wrapped banner")
+                            .accessibilityIdentifier("dismissDiaryWrapped")
                         }
-                        .accessibilityHint("Opens your year in review")
-                        .accessibilityIdentifier("openDiaryWrapped")
                     }
                 }
                 Section {
@@ -89,12 +111,31 @@ struct DiaryView: View {
             .navigationDestination(for: Destination.self) { destination in
                 switch destination {
                 case .favorites: FavoritesView()
+                case .logMovie: SearchView(loggingMode: true, embeddedInNavigationStack: true)
                 }
             }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .refreshable { await model.sync() }
             .onAppear { sort = model.store.diarySort }
             .onChange(of: sort) { _, value in model.store.diarySort = value }
+            .task(id: wrappedDismissalKey) { refreshWrappedDismissal() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { refreshWrappedDismissal() }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
+                    Spacer()
+                    NavigationLink(value: Destination.logMovie) {
+                        Label("Log Movie", systemImage: "plus")
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(theme.accent)
+                    .accessibilityIdentifier("openLogMovie")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -109,6 +150,11 @@ struct DiaryView: View {
                     .foregroundStyle(theme.accent)
                     .accessibilityIdentifier("sortDiary")
                     .accessibilityValue(sort.title)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Year in Review", systemImage: "sparkles") { showWrapped = true }
+                    .foregroundStyle(theme.accent)
+                    .accessibilityIdentifier("diaryYearInReview")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: model.diaryExport) { Label("Export log", systemImage: "square.and.arrow.up") }
@@ -132,6 +178,13 @@ struct DiaryView: View {
                 } else { Text("It will be removed from your log. Deletion cannot be undone.") }
             }
         }
+    }
+    private func refreshWrappedDismissal() {
+        dismissedWrappedYear = UserDefaults.standard.bool(forKey: wrappedDismissalKey) ? wrappedYear : nil
+    }
+    private func dismissWrappedBanner() {
+        UserDefaults.standard.set(true, forKey: wrappedDismissalKey)
+        dismissedWrappedYear = wrappedYear
     }
     private func openEditor(_ entry: Viewing) {
         do { editing = try model.beginViewingEdit(entry) }

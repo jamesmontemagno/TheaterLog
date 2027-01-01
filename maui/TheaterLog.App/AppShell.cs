@@ -3,7 +3,7 @@ using TheaterLog.App.Pages;
 
 namespace TheaterLog.App;
 
-/// <summary>The four-destination Material navigation bar. Selected destinations use filled icons.</summary>
+/// <summary>The three-destination Material navigation bar. Selected destinations use filled icons.</summary>
 public sealed class MainShell : Shell
 {
     private readonly List<(Tab Tab, string Glyph)> tabs = [];
@@ -24,8 +24,7 @@ public sealed class MainShell : Shell
             Items =
             {
                 Destination<CirclePage>(services, "Circle", "circle", Icons.Groups),
-                Destination<DiscoverPage>(services, "Discover", "discover", Icons.Search),
-                Destination<LogPage>(services, "Log", "log", Icons.AddCircle),
+                Destination<DiscoverPage>(services, "Discover", "discover", Icons.Theaters),
                 Destination<DiaryPage>(services, "My Log", "diary", Icons.Ticket)
             }
         };

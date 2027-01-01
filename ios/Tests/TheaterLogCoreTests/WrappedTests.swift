@@ -95,11 +95,14 @@ struct WrappedTests {
         #expect(WrappedPresentation.inSeason(january, calendar: calendar))
         #expect(!WrappedPresentation.inSeason(date("2026-11-30T17:00:00Z"), calendar: calendar))
         #expect(WrappedPresentation.defaultYear(january, calendar: calendar) == 2026)
-        #expect(WrappedPresentation.circleYearChoices(date("2026-12-01T17:00:00Z"), calendar: calendar) == [2026, 2025, 2024])
+        #expect(WrappedPresentation.defaultYear(date("2027-12-01T17:00:00Z"), calendar: calendar) == 2027)
+        #expect(WrappedPresentation.defaultYear(date("2028-01-15T17:00:00Z"), calendar: calendar) == 2027)
+        #expect(WrappedPresentation.circleYearChoices(date("2027-12-01T17:00:00Z"), calendar: calendar) == [2027, 2026])
+        #expect(WrappedPresentation.circleYearChoices(date("2028-01-15T17:00:00Z"), calendar: calendar) == [2027, 2026])
         #expect(WrappedPresentation.offsetMinutes(year: 2026, timeZone: eastern) == -300)
         let old = [Viewing(movieId: 1, seenDate: date("2024-06-01T12:00:00Z"))]
-        #expect(WrappedPresentation.diaryYears(old, timeZone: eastern, now: january) == [2026, 2024])
-        #expect(WrappedPresentation.diaryStartYear(old, timeZone: eastern, now: january) == 2024)
+        #expect(WrappedPresentation.diaryYears(old, timeZone: eastern, now: january) == [2026])
+        #expect(WrappedPresentation.diaryStartYear(old, timeZone: eastern, now: january) == 2026)
         let empty = WrappedPresentation.diary([], movies: [:], year: 2026, timeZone: eastern)
         #expect(WrappedPresentation.slides(empty, kind: .diary, timeZone: eastern, locale: english).map(\.id) == ["empty"])
     }

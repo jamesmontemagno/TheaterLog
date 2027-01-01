@@ -13,6 +13,13 @@ struct FeedView: View {
     @State private var pushIntro: PushIntroMode?
     @State private var section = "Watched"
     @State private var showWrapped = false
+    @State private var dismissedWrappedYear: Int?
+    private var wrappedYear: Int { WrappedPresentation.defaultYear(.now) }
+    private var wrappedDismissalKey: String? {
+        guard let group = model.group else { return nil }
+        let identity = model.identityId ?? (model.isDemo ? "demo" : "anonymous")
+        return "theaterlog.wrapped.dismissed.circle.\(identity).\(group.membershipId).\(wrappedYear)"
+    }
 
     private var pushIntroMembership: String? {
         guard isSelected, scenePhase == .active, path.isEmpty, !showSettings, !managing, !setup,
@@ -35,7 +42,7 @@ struct FeedView: View {
                                     .accessibilityIdentifier("refreshingCircle")
                             }
                         }.padding(.vertical)
-                        if WrappedPresentation.inSeason(.now) {
+                        if WrappedPresentation.inSeason(.now) && dismissedWrappedYear != wrappedYear {
                             wrappedBanner(model.directory.name(for: group))
                         }
                         Picker("Circle content", selection: $section) {
@@ -113,6 +120,10 @@ struct FeedView: View {
                     await model.syncWishlist()
                 }
             }
+            .task(id: wrappedDismissalKey) { refreshWrappedDismissal() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { refreshWrappedDismissal() }
+            }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .navigationDestination(isPresented: $showSettings) { SettingsView() }
             .navigationDestination(isPresented: $managing) { ManageCirclesView() }
@@ -150,23 +161,47 @@ struct FeedView: View {
     }
 
     private func wrappedBanner(_ name: String) -> some View {
-        Button { showWrapped = true } label: {
+        HStack(spacing: 4) {
+            Button { showWrapped = true } label: {
             HStack(spacing: 12) {
                 Image(systemName: "sparkles").font(.title2).foregroundStyle(theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(String(WrappedPresentation.defaultYear(.now))) Wrapped is here").font(.headline)
+                    Text("\(String(wrappedYear)) Wrapped is here").font(.headline)
                     Text("Relive \(name)'s year at the movies").font(.subheadline).foregroundStyle(theme.secondary)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").foregroundStyle(theme.secondary)
             }
-            .padding(14)
-            .background(theme.surface, in: .rect(cornerRadius: theme.radius(18)))
-            .contentShape(.rect)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens your circle's year in review")
+            .accessibilityIdentifier("openCircleWrapped")
+            Button { dismissWrappedBanner() } label: {
+                Image(systemName: "xmark").font(.caption.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Dismiss \(wrappedYear) Wrapped banner")
+            .accessibilityIdentifier("dismissCircleWrapped")
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens your circle's year in review")
-        .accessibilityIdentifier("openCircleWrapped")
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .background(theme.surface, in: .rect(cornerRadius: theme.radius(18)))
+    }
+
+    private func refreshWrappedDismissal() {
+        guard let key = wrappedDismissalKey else {
+            dismissedWrappedYear = nil
+            return
+        }
+        dismissedWrappedYear = UserDefaults.standard.bool(forKey: key) ? wrappedYear : nil
+    }
+
+    private func dismissWrappedBanner() {
+        guard let key = wrappedDismissalKey else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        dismissedWrappedYear = wrappedYear
     }
 
     private var circleMenu: some View {
@@ -457,6 +492,7 @@ struct SearchView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appTheme) private var theme
     var loggingMode = false
+    var embeddedInNavigationStack = false
     @State private var query = ""
     @State private var section: BrowseSection = .upcoming
     @State private var results: [Movie] = []
@@ -506,10 +542,20 @@ struct SearchView: View {
         if model.isDemo { return "SAMPLE FILMS" }
         return showingSavedUpcomingFallback ? "SAVED FILMS" : "UPCOMING IN THEATERS"
     }
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+    @ViewBuilder var body: some View {
+        if embeddedInNavigationStack {
+            searchContent
+        } else {
+            NavigationStack {
+                searchContent
+                    .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
+            }
+        }
+    }
+
+    private var searchContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
                     if query.trimmed.isEmpty {
                         Text(loggingMode ? "What did you see?" : "Find your next\nbig-screen memory.")
                             .font(.system(.largeTitle, design: theme.isRetro ? .rounded : .serif).bold()).padding(.vertical, 20)
@@ -536,7 +582,7 @@ struct SearchView: View {
                     }
                     if loggingMode && query.trimmed.isEmpty && displayedMovies.isEmpty {
                         ContentUnavailableView("Nothing on your radar yet", systemImage: "gift",
-                            description: Text("Search for a movie, open its details, and tap Wishlist to save it here."))
+                            description: Text("Search above to find a movie and log a visit. To save one for later, open its details and tap Wishlist."))
                     }
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
                         ForEach(displayedMovies) { movie in
@@ -586,27 +632,27 @@ struct SearchView: View {
                             .buttonStyle(.glass).disabled(loading).frame(maxWidth: .infinity)
                     }
                     TMDBAttribution()
-                }.padding(20)
-            }
-            .theaterBackground()
-            .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
-            .searchable(text: $query, prompt: "Search movies")
-            .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
-            .task(id: currentRequest) {
-                // Returning from a detail view restarts this task; keep loaded results and scroll position.
-                if loadedRequest == currentRequest { return }
-                await search()
-            }
-            .onChange(of: matchesAvailable) {
-                // Leaving the circle removes the segment; typed search is kept.
-                if !matchesAvailable && section == .matches { section = .upcoming }
-            }
-            .refreshable {
-                if loggingMode && query.trimmed.isEmpty {
-                    await model.sync()
-                    crewRefresh = UUID()
-                } else { await search() }
-            }
+            }.padding(20)
+        }
+        .theaterBackground()
+        .navigationTitle(loggingMode ? "Log a movie viewing" : "Discover")
+        .searchable(text: $query,
+                    placement: loggingMode ? .navigationBarDrawer(displayMode: .always) : .automatic,
+                    prompt: "Search movies")
+        .task(id: currentRequest) {
+            // Returning from a detail view restarts this task; keep loaded results and scroll position.
+            if loadedRequest == currentRequest { return }
+            await search()
+        }
+        .onChange(of: matchesAvailable) {
+            // Leaving the circle removes the segment; typed search is kept.
+            if !matchesAvailable && section == .matches { section = .upcoming }
+        }
+        .refreshable {
+            if loggingMode && query.trimmed.isEmpty {
+                await model.sync()
+                crewRefresh = UUID()
+            } else { await search() }
         }
     }
     private func search() async {

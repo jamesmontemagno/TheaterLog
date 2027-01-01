@@ -25,21 +25,35 @@ public sealed record WrappedSlide(string Id, string Eyebrow, string Headline, st
 /// </summary>
 public static class WrappedPresentation
 {
-    public const int CircleYears = 3;
+    public const int ArchiveStartYear = 2026;
 
     public static bool InSeason(DateTime localNow) => localNow.Month is 12 or 1;
 
     /// <summary>The year to show by default: the current year, or last year during January.</summary>
-    public static int DefaultYear(DateTime localNow) => localNow.Month == 1 ? localNow.Year - 1 : localNow.Year;
+    public static int DefaultYear(DateTime localNow) =>
+        Math.Max(ArchiveStartYear, localNow.Month == 1 ? localNow.Year - 1 : localNow.Year);
 
     /// <summary>The default year and every year with a diary visit, newest first.</summary>
-    public static IReadOnlyList<int> DiaryYears(IEnumerable<DiaryEntry> diary, TimeZoneInfo zone, DateTime localNow) =>
-        diary.Where(e => !e.Value.Deleted).Select(e => TimeZoneInfo.ConvertTime(e.Value.SeenDate, zone).Year)
-            .Append(DefaultYear(localNow)).Distinct().OrderDescending().ToList();
+    public static IReadOnlyList<int> DiaryYears(IEnumerable<DiaryEntry> diary, TimeZoneInfo zone, DateTime localNow)
+    {
+        var year = DefaultYear(localNow);
+        return diary.Where(e => !e.Value.Deleted).Select(e => TimeZoneInfo.ConvertTime(e.Value.SeenDate, zone).Year)
+            .Where(loggedYear => loggedYear >= ArchiveStartYear && loggedYear <= year)
+            .Append(year).Distinct().OrderDescending().ToList();
+    }
 
-    /// <summary>The default year and the two before it; circles may have visits from before you joined.</summary>
+    /// <summary>The latest year with an eligible diary visit, or the default year when there is none.</summary>
+    public static int DiaryStartYear(IEnumerable<DiaryEntry> diary, TimeZoneInfo zone, DateTime localNow)
+    {
+        var year = DefaultYear(localNow);
+        var logged = diary.Where(e => !e.Value.Deleted).Select(e => TimeZoneInfo.ConvertTime(e.Value.SeenDate, zone).Year)
+            .Where(loggedYear => loggedYear >= ArchiveStartYear).ToHashSet();
+        return logged.Contains(year) ? year : logged.Where(loggedYear => loggedYear < year).DefaultIfEmpty(year).Max();
+    }
+
+    /// <summary>The archive from 2026 through the default year; circles may have visits from before you joined.</summary>
     public static IReadOnlyList<int> CircleYearChoices(DateTime localNow) =>
-        Enumerable.Range(0, CircleYears).Select(i => DefaultYear(localNow) - i).ToList();
+        Enumerable.Range(ArchiveStartYear, DefaultYear(localNow) - ArchiveStartYear + 1).Reverse().ToList();
 
     /// <summary>The UTC offset sent with a circle request; year boundaries use the offset on January 1.</summary>
     public static int OffsetMinutes(int year, TimeZoneInfo zone) =>

@@ -20,6 +20,7 @@ public sealed class DiaryPage : DestinationPage
     private readonly Label favoritesText = Ui.Text(null, TextRole.LabelLarge);
     private readonly PressableView wrappedLink;
     private readonly View wrapped;
+    private readonly ImageButton wrappedDismiss;
     private readonly Label wrappedText = Ui.Text(null, TextRole.LabelLarge);
     private readonly Label wrappedDetail = Ui.Secondary(null, TextRole.BodySmall);
     private readonly Label attentionText = Ui.Text(null, TextRole.LabelLarge, Palette.OnGoldContainer);
@@ -65,16 +66,20 @@ public sealed class DiaryPage : DestinationPage
 
         var wrappedRow = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
             ColumnSpacing = 12,
             Padding = new Thickness(16, 12)
         };
         wrappedRow.Add(Icons.Glyph(Icons.Slideshow, Palette.Gold, 20), 0);
         wrappedRow.Add(new VerticalStackLayout { Spacing = 2, Children = { wrappedText, wrappedDetail } }, 1);
-        wrappedRow.Add(Icons.Glyph(Icons.ChevronRight, Palette.OnSurfaceVariant), 2);
         wrappedLink = Ui.Pressable(wrappedRow, "", async (_, _) => await Nav.OpenWrapped(WrappedKind.Diary), hint: "Opens your year in review");
         wrappedLink.ActionAutomationId = "OpenDiaryWrapped";
-        wrapped = Ui.Card(wrappedLink, new Thickness(0), radius: 16);
+        wrappedDismiss = Ui.IconButton(Icons.Close, "Dismiss Wrapped banner", (_, _) => DismissWrappedBanner());
+        wrappedDismiss.AutomationId = "DismissDiaryWrapped";
+        var wrappedContent = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
+        wrappedContent.Add(wrappedLink);
+        wrappedContent.Add(wrappedDismiss, 1);
+        wrapped = Ui.Card(wrappedContent, new Thickness(0), radius: 16);
 
         var stats = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 12 };
         stats.Add(Stat(visits, "cinema visits"), 0);
@@ -88,19 +93,29 @@ public sealed class DiaryPage : DestinationPage
             GroupHeaderTemplate = new DataTemplate(() => new SectionHeader()),
             ItemTemplate = new DataTemplate(() => new DiaryRow(() => Host.State, Edit, entry => _ = Menu(entry),
                 () => sort is DiarySort.HighestRating or DiarySort.LowestRating)),
-            Footer = new BoxView { HeightRequest = 24, Color = Colors.Transparent },
+            Footer = new BoxView { HeightRequest = 88, Color = Colors.Transparent },
             EmptyView = Ui.EmptyState(Icons.Ticket, "Your opening night awaits",
                 "Find a film in Discover, then log your first cinema visit. Repeat visits get their own ticket.")
         };
         var export = Ui.IconButton(Icons.Share, "Export log", async (_, _) => await Run(() => DeviceServices.ShareExportAsync(Session.Export())));
         export.AutomationId = "ExportDiary";
+        var yearReview = Ui.IconButton(Icons.Slideshow, "Year in review", async (_, _) => await Nav.OpenWrapped(WrappedKind.Diary));
+        yearReview.AutomationId = "DiaryYearInReview";
         sortButton = Ui.IconButton(Icons.Swap, "Sort log", async (_, _) => await Run(ChooseSort));
         sortButton.AutomationId = "SortDiary";
-        Body = new Grid
+        var logMovie = Ui.Button("Log Movie", ButtonKind.Filled, Icons.Add, async (_, _) => await Nav.OpenLog());
+        logMovie.AutomationId = "LogMovie";
+        logMovie.HorizontalOptions = LayoutOptions.End;
+        logMovie.VerticalOptions = LayoutOptions.End;
+        logMovie.Margin = new Thickness(0, 0, 20, 20);
+        var body = new Grid
         {
-            RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
-            Children = { Header("My Log", sortButton, export), Row(list) }
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)]
         };
+        body.Add(Header("My Log", sortButton, export, yearReview), 0, 0);
+        body.Add(Row(list), 0, 1);
+        body.Add(logMovie, 0, 1);
+        Body = body;
     }
 
     protected override void Render(SessionState state)
@@ -120,10 +135,14 @@ public sealed class DiaryPage : DestinationPage
         favoritesText.Text = $"Favorites · {Formats.Plural(state.Favorites.Count, "film", "films")}";
         favoritesLink.Description = favoritesText.Text;
         var now = DateTime.Now;
-        wrapped.IsVisible = state.Diary.Count > 0;
-        wrappedText.Text = $"Year in review · {WrappedPresentation.DefaultYear(now)} Wrapped";
+        var year = WrappedPresentation.DefaultYear(now);
+        var hasWrappedEntries = state.Diary.Any(e => !e.Value.Deleted &&
+            TimeZoneInfo.ConvertTime(e.Value.SeenDate, TimeZoneInfo.Local).Year >= WrappedPresentation.ArchiveStartYear);
+        wrapped.IsVisible = hasWrappedEntries && !Preferences.Default.Get(WrappedDismissalKey(state.IdentityId, year), false);
+        wrappedText.Text = $"Year in review · {year} Wrapped";
         wrappedDetail.Text = WrappedPresentation.InSeason(now) ? "Your year in film is ready to play" : "Your year in film so far";
         wrappedLink.Description = $"{wrappedText.Text}. {wrappedDetail.Text}";
+        SemanticProperties.SetDescription(wrappedDismiss, $"Dismiss {year} Wrapped banner");
         attention.IsVisible = state.AttentionCount > 0;
         attentionText.Text = state.AttentionCount == 1 ? "1 change needs your decision" : $"{state.AttentionCount} changes need your decision";
         if (attention is Border { Content: PressableView pressable }) pressable.Description = attentionText.Text;
@@ -150,6 +169,16 @@ public sealed class DiaryPage : DestinationPage
                 [new DiaryDisplayGroup($"{DiaryPresentation.SortTitle(sort)} · unrated last", entries)];
         }
     }
+
+    private void DismissWrappedBanner()
+    {
+        var year = WrappedPresentation.DefaultYear(DateTime.Now);
+        Preferences.Default.Set(WrappedDismissalKey(State.IdentityId, year), true);
+        wrapped.IsVisible = false;
+    }
+
+    private static string WrappedDismissalKey(string? identity, int year) =>
+        $"theaterlog.wrapped.dismissed.diary.{identity ?? "anonymous"}.{year}";
 
     private async Task ChooseSort()
     {

@@ -23,8 +23,18 @@ import XCTest
         if keep.waitForExistence(timeout: 2) { keep.tap() }
     }
 
+    private func openLogMovie(in app: XCUIApplication) {
+        app.tabBars.buttons["My Log"].tap()
+        app.buttons["openLogMovie"].tap()
+    }
+
+    private func returnToMyLog(in app: XCUIApplication) {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+    }
+
     private func checkTabSelections(in app: XCUIApplication, theme: String) {
-        for name in ["Discover", "Log", "My Log", "Circle"] {
+        for name in ["Discover", "My Log", "Circle"] {
             let tab = app.tabBars.buttons[name]
             XCTAssertTrue(tab.waitForExistence(timeout: 5))
             tab.tap()
@@ -400,10 +410,11 @@ import XCTest
         XCTAssertTrue(app.staticTexts["demoModeBanner"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["createIdentity"].exists)
         XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Log"].exists)
         app.buttons["openSettings"].tap()
         XCTAssertTrue(app.buttons["Reset demo data"].waitForExistence(timeout: 5))
         app.navigationBars.buttons["Your circle"].tap()
-        app.tabBars.buttons["Log"].tap()
+        openLogMovie(in: app)
         XCTAssertTrue(app.staticTexts["Nothing on your radar yet"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Discover"].tap()
         let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "movie-")).firstMatch
@@ -491,7 +502,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
         app.launch()
-        app.tabBars.buttons["Log"].tap()
+        openLogMovie(in: app)
         app.buttons["log-movie-42"].tap()
         app.buttons["logVisit"].tap()
 
@@ -558,7 +569,7 @@ import XCTest
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
         keepNewWishlistMoviePrivate(in: app)
-        app.tabBars.buttons["Log"].tap()
+        openLogMovie(in: app)
         let saved = app.buttons["log-movie-329865"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         reveal(saved, in: app)
@@ -582,7 +593,7 @@ import XCTest
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
         keepNewWishlistMoviePrivate(in: app)
-        app.tabBars.buttons["Log"].tap()
+        openLogMovie(in: app)
         let saved = app.buttons["log-movie-329865"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertTrue(saved.label.contains("Crew viewing status unavailable offline"))
@@ -758,8 +769,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-testing-diary"]
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Log"].waitForExistence(timeout: 10))
-        app.tabBars.buttons["Log"].tap()
+        openLogMovie(in: app)
         XCTAssertTrue(app.buttons["log-movie-42"].waitForExistence(timeout: 5))
         app.buttons["log-movie-42"].tap()
         app.buttons["logVisit"].tap()
@@ -769,7 +779,7 @@ import XCTest
             predicate: NSPredicate(format: "exists == false"), object: app.buttons["saveVisit"])
         XCTAssertEqual(XCTWaiter.wait(for: [sheetDismissed], timeout: 15), .completed)
         XCTAssertTrue(app.tabBars.buttons["My Log"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["My Log"].tap()
+        returnToMyLog(in: app)
 
         let entries = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-"))
         let twoEntries = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: entries)

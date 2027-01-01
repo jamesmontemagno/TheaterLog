@@ -216,13 +216,10 @@ struct RootView: View {
                     Tab("Circle", systemImage: "person.3.fill", value: 0) {
                         FeedView(showSettings: $settings, isSelected: selectedTab == 0).theaterContentColors(theme: theme)
                     }
-                    Tab("Discover", systemImage: "magnifyingglass", value: 1) {
+                    Tab("Discover", systemImage: "safari.fill", value: 1) {
                         SearchView().theaterContentColors(theme: theme)
                     }
-                    Tab("Log", systemImage: "plus.circle.fill", value: 2) {
-                        SearchView(loggingMode: true).theaterContentColors(theme: theme)
-                    }
-                    Tab("My Log", systemImage: "ticket.fill", value: 3) {
+                    Tab("My Log", systemImage: "ticket.fill", value: 2) {
                         DiaryView().theaterContentColors(theme: theme)
                     }
                 }

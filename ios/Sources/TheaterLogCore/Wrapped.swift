@@ -279,7 +279,7 @@ public struct WrappedSlide: Sendable, Hashable, Identifiable {
 /// Year in review for the diary (computed on the device) and story cards for both the diary and a circle's
 /// server-computed summary. Wrapped season runs through December and January; January looks back at last year.
 public enum WrappedPresentation {
-    public static let circleYears = 3
+    public static let archiveStartYear = 2026
 
     public static func inSeason(_ now: Date, calendar: Calendar = .current) -> Bool {
         [12, 1].contains(calendar.component(.month, from: now))
@@ -288,14 +288,17 @@ public enum WrappedPresentation {
     /// The year to show by default: the current year, or last year during January.
     public static func defaultYear(_ now: Date, calendar: Calendar = .current) -> Int {
         let year = calendar.component(.year, from: now)
-        return calendar.component(.month, from: now) == 1 ? year - 1 : year
+        return max(archiveStartYear, calendar.component(.month, from: now) == 1 ? year - 1 : year)
     }
 
     /// The default year and every year with a diary visit, newest first.
     public static func diaryYears(_ entries: [Viewing], timeZone: TimeZone = .current, now: Date) -> [Int] {
         let calendar = WrappedMath.gregorian(timeZone)
-        let years = Set(entries.filter { !$0.deleted }.map { calendar.component(.year, from: $0.seenDate) })
-            .union([defaultYear(now, calendar: calendar)])
+        let latestYear = defaultYear(now, calendar: calendar)
+        let years = Set(entries.filter { !$0.deleted }
+            .map { calendar.component(.year, from: $0.seenDate) }
+            .filter { $0 >= archiveStartYear && $0 <= latestYear })
+            .union([latestYear])
         return years.sorted(by: >)
     }
 
@@ -303,14 +306,16 @@ public enum WrappedPresentation {
     public static func diaryStartYear(_ entries: [Viewing], timeZone: TimeZone = .current, now: Date) -> Int {
         let calendar = WrappedMath.gregorian(timeZone)
         let year = defaultYear(now, calendar: calendar)
-        let logged = Set(entries.filter { !$0.deleted }.map { calendar.component(.year, from: $0.seenDate) })
+        let logged = Set(entries.filter { !$0.deleted }
+            .map { calendar.component(.year, from: $0.seenDate) }
+            .filter { $0 >= archiveStartYear })
         return logged.contains(year) ? year : logged.filter { $0 < year }.max() ?? year
     }
 
-    /// The default year and the two before it; circles may have visits from before you joined.
+    /// The archive from 2026 through the default year; circles may have visits from before you joined.
     public static func circleYearChoices(_ now: Date, calendar: Calendar = .current) -> [Int] {
         let year = defaultYear(now, calendar: calendar)
-        return (0..<circleYears).map { year - $0 }
+        return Array(stride(from: year, through: archiveStartYear, by: -1))
     }
 
     /// The UTC offset sent with a circle request; year boundaries use the offset on January 1.

@@ -50,7 +50,7 @@ public sealed class WrappedTests
         Assert.Equal([new WrappedTally("Streaming", 1)], wrapped.HomeWays);
         Assert.Equal(film.Id, Assert.Single(wrapped.MostWatched).Movie.Id);
         Assert.Empty(wrapped.Members);
-        Assert.Equal([2026, 2027], WrappedPresentation.DiaryYears(h.State.Diary, Eastern, new DateTime(2027, 1, 15)).Order());
+        Assert.Equal([2026], WrappedPresentation.DiaryYears(h.State.Diary, Eastern, new DateTime(2027, 1, 15)).Order());
 
         var slides = WrappedPresentation.Slides(wrapped, WrappedKind.Diary, Eastern);
         Assert.Equal(["intro", "months", "places", "topRated", "mostWatched", "genres", "feelings", "moments", "outro"],
@@ -70,7 +70,15 @@ public sealed class WrappedTests
         Assert.True(WrappedPresentation.InSeason(new DateTime(2027, 1, 31)));
         Assert.False(WrappedPresentation.InSeason(new DateTime(2026, 11, 30)));
         Assert.Equal(2026, WrappedPresentation.DefaultYear(new DateTime(2027, 1, 2)));
-        Assert.Equal([2026, 2025, 2024], WrappedPresentation.CircleYearChoices(new DateTime(2026, 12, 1)));
+        Assert.Equal(2027, WrappedPresentation.DefaultYear(new DateTime(2027, 12, 1)));
+        Assert.Equal(2027, WrappedPresentation.DefaultYear(new DateTime(2028, 1, 2)));
+        Assert.Equal([2027, 2026], WrappedPresentation.CircleYearChoices(new DateTime(2027, 12, 1)));
+        Assert.Equal([2027, 2026], WrappedPresentation.CircleYearChoices(new DateTime(2028, 1, 2)));
+        var oldYearViewing = new Viewing("old", 1, new DateTimeOffset(2024, 6, 1, 12, 0, 0, TimeSpan.Zero),
+            null, null, null, null, null, null, "v1", new DateTimeOffset(2024, 6, 1, 12, 0, 0, TimeSpan.Zero), false);
+        var old = new[] { new DiaryEntry(oldYearViewing, null, EntryStatus.Synced, null, null) };
+        Assert.Equal([2026], WrappedPresentation.DiaryYears(old, Eastern, new DateTime(2027, 1, 2)));
+        Assert.Equal(2026, WrappedPresentation.DiaryStartYear(old, Eastern, new DateTime(2027, 1, 2)));
         Assert.Equal(-300, WrappedPresentation.OffsetMinutes(2026, Eastern));
     }
 

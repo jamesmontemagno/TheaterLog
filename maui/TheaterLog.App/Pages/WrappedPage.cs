@@ -148,12 +148,7 @@ public sealed partial class WrappedPage : AppPage, IQueryAttributable
         if (query.TryGetValue("kind", out var value) && value is WrappedKind requested) kind = requested;
         year = WrappedPresentation.DefaultYear(DateTime.Now);
         if (kind == WrappedKind.Diary)
-        {
-            // Open on the latest year you logged anything, if this year has nothing yet.
-            var logged = State.Diary.Where(e => !e.Value.Deleted)
-                .Select(e => TimeZoneInfo.ConvertTime(e.Value.SeenDate, TimeZoneInfo.Local).Year).ToHashSet();
-            if (!logged.Contains(year)) year = logged.Where(y => y < year).DefaultIfEmpty(year).Max();
-        }
+            year = WrappedPresentation.DiaryStartYear(State.Diary, TimeZoneInfo.Local, DateTime.Now);
         loadedScope = null;
         _ = LoadAsync();
     }

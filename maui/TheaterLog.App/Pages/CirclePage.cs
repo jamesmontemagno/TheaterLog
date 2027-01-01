@@ -26,6 +26,7 @@ public sealed class CirclePage : DestinationPage
     private readonly HorizontalStackLayout refreshingCircle = Busy("Refreshing visits…");
     private readonly PressableView wrappedBanner;
     private readonly Border wrappedCard;
+    private readonly ImageButton wrappedDismiss;
     private readonly Label wrappedTitle = Ui.Text(null, TextRole.LabelLarge, Palette.OnGoldContainer);
     private readonly Label wrappedDetail = Ui.Text(null, TextRole.BodySmall, Palette.OnGoldContainer);
     private readonly ImageButton wrapped;
@@ -63,17 +64,21 @@ public sealed class CirclePage : DestinationPage
         refreshingCircle.AutomationId = "RefreshingCircle";
         var wrappedRow = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
             ColumnSpacing = 12,
             Padding = new Thickness(16, 12)
         };
         wrappedRow.Add(Icons.Glyph(Icons.Slideshow, Palette.OnGoldContainer, 22), 0);
         wrappedRow.Add(new VerticalStackLayout { Spacing = 2, Children = { wrappedTitle, wrappedDetail } }, 1);
-        wrappedRow.Add(Icons.Glyph(Icons.ChevronRight, Palette.OnGoldContainer), 2);
         wrappedBanner = Ui.Pressable(wrappedRow, "", async (_, _) => await Nav.OpenWrapped(WrappedKind.Circle), Theme.CardRadius,
             hint: "Opens your circle's year in review");
         wrappedBanner.ActionAutomationId = "OpenCircleWrapped";
-        wrappedCard = Ui.Card(wrappedBanner, new Thickness(0), Palette.GoldContainer);
+        wrappedDismiss = Ui.IconButton(Icons.Close, "Dismiss Wrapped banner", (_, _) => DismissWrappedBanner());
+        wrappedDismiss.AutomationId = "DismissCircleWrapped";
+        var wrappedContent = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
+        wrappedContent.Add(wrappedBanner);
+        wrappedContent.Add(wrappedDismiss, 1);
+        wrappedCard = Ui.Card(wrappedContent, new Thickness(0), Palette.GoldContainer);
         wrappedCard.IsVisible = false;
 
         feed = new CollectionView
@@ -188,6 +193,17 @@ public sealed class CirclePage : DestinationPage
         };
     }
 
+    private void DismissWrappedBanner()
+    {
+        if (State.Group is not { } group) return;
+        var year = WrappedPresentation.DefaultYear(DateTime.Now);
+        Preferences.Default.Set(WrappedDismissalKey(State.IdentityId, group.MembershipId, year), true);
+        wrappedCard.IsVisible = false;
+    }
+
+    private static string WrappedDismissalKey(string? identity, string membershipId, int year) =>
+        $"theaterlog.wrapped.dismissed.circle.{identity ?? "anonymous"}.{membershipId}.{year}";
+
     private static HorizontalStackLayout Busy(string text)
     {
         var label = Ui.Secondary(text, TextRole.BodyMedium);
@@ -271,7 +287,10 @@ public sealed class CirclePage : DestinationPage
         wrapped.IsVisible = hasGroup;
         SetBusy(refreshingCircle, hasGroup && state.Sync.RefreshingCircle == state.Group?.MembershipId);
         var now = DateTime.Now;
-        wrappedCard.IsVisible = hasGroup && WrappedPresentation.InSeason(now);
+        var wrappedYear = WrappedPresentation.DefaultYear(now);
+        var wrappedDismissed = state.Group is { } active &&
+            Preferences.Default.Get(WrappedDismissalKey(state.IdentityId, active.MembershipId, wrappedYear), false);
+        wrappedCard.IsVisible = hasGroup && WrappedPresentation.InSeason(now) && !wrappedDismissed;
         var showingWishlist = sections.SelectedIndex == 1;
         feedError.Text = state.Sync.LastError ?? (showingWishlist ? Session.WishlistError : state.Sync.FeedError);
         feedError.IsVisible = feedError.Text is not null;
@@ -291,9 +310,10 @@ public sealed class CirclePage : DestinationPage
             return;
         }
         groupName.Text = state.CircleLabel(group);
-        wrappedTitle.Text = $"{WrappedPresentation.DefaultYear(now)} Wrapped is here";
+        wrappedTitle.Text = $"{wrappedYear} Wrapped is here";
         wrappedDetail.Text = $"Relive {groupName.Text}'s year at the movies";
         wrappedBanner.Description = $"{wrappedTitle.Text}. {wrappedDetail.Text}";
+        SemanticProperties.SetDescription(wrappedDismiss, $"Dismiss {wrappedYear} Wrapped banner");
         choose.Description = $"Active circle: {groupName.Text}";
         members.Text = $"{Formats.Plural(group.Members.Count, "person", "people")} · a shared love of the big screen";
         if (!state.Sync.IsOnline) members.Text += " · Offline · Cached";

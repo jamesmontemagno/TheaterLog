@@ -8,7 +8,13 @@ namespace TheaterLog.App.Pages;
 
 public sealed class DiscoverPage(SessionHost host) : BrowsePage(host, logging: false);
 
-public sealed class LogPage(SessionHost host) : BrowsePage(host, logging: true);
+public sealed class LogPage : BrowsePage
+{
+    public LogPage(SessionHost host) : base(host, logging: true)
+    {
+        Shell.SetNavBarIsVisible(this, true);
+    }
+}
 
 /// <summary>
 /// Film search shared by Discover and Log. Empty queries show upcoming releases, recent results, Circle Matches (for
@@ -428,7 +434,8 @@ public abstract class BrowsePage : DestinationPage
 
         View? state = null;
         if (logging && term.Length == 0 && results.Count == 0)
-            state = Ui.EmptyState(Icons.Gift, "Nothing on your radar yet", "Search for a movie, open its details, and tap the gift to save it privately to your wishlist.");
+            state = Ui.EmptyState(Icons.Gift, "Nothing on your radar yet",
+                "Search above to find a movie and log a visit. To save one for later, open its details and tap Wishlist.");
         else if (!loading && term.Length > 0 && results.Count == 0 && message.Text is null)
             state = Ui.EmptyState(Icons.Search, $"No results for \u201C{term}\u201D", "Check the spelling or try a new search.");
         else if (ShowingRecent && term.Length == 0 && results.Count == 0)

@@ -8,6 +8,7 @@ namespace TheaterLog.App.Pages;
 public static class Routes
 {
     public const string Movie = "movie";
+    public const string Log = "log";
     public const string Editor = "editor";
     public const string Settings = "settings";
     public const string ManageCircles = "managecircles";
@@ -27,6 +28,8 @@ public static class Nav
     private static bool navigating;
 
     public static Task OpenMovie(Movie movie) => Go(Routes.Movie, new ShellNavigationQueryParameters { ["movie"] = movie });
+
+    public static Task OpenLog() => Go(Routes.Log);
 
     public static Task OpenWrapped(WrappedKind kind) => Go(Routes.Wrapped, new ShellNavigationQueryParameters { ["kind"] = kind });
 

@@ -66,6 +66,7 @@ struct DiaryView: View {
                             .accessibilityLabel("Dismiss \(wrappedYear) Wrapped banner")
                             .accessibilityIdentifier("dismissDiaryWrapped")
                         }
+                        .buttonStyle(.borderless)
                     }
                 }
                 Section {

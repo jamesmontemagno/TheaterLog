@@ -8,7 +8,13 @@ namespace TheaterLog.App.Pages;
 
 public sealed class DiscoverPage(SessionHost host) : BrowsePage(host, logging: false);
 
-public sealed class LogPage(SessionHost host) : BrowsePage(host, logging: true);
+public sealed class LogPage : BrowsePage
+{
+    public LogPage(SessionHost host) : base(host, logging: true)
+    {
+        Shell.SetNavBarIsVisible(this, true);
+    }
+}
 
 /// <summary>
 /// Film search shared by Discover and Log. Empty queries show upcoming releases, recent results, Circle Matches (for
